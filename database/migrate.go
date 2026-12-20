@@ -1,0 +1,160 @@
+package database
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var migrationName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+const createMigrations = "CREATE TABLE IF NOT EXISTS migrations " +
+	"(name VARCHAR(255) PRIMARY KEY, applied_at VARCHAR(32) NOT NULL)"
+
+// Migration is a file of dir, and when it was applied (UTC, "" while pending).
+type Migration struct {
+	Name      string `json:"name"`
+	AppliedAt string `json:"applied_at"`
+}
+
+// Migrate applies, in name order, each file of dir not applied yet, every one in a transaction. It returns the
+// names of the files it applied.
+func Migrate(db *sql.DB, dialect, dir string) ([]string, error) {
+	status, err := Status(db, dir)
+	applied := []string{}
+
+	for _, migration := range status {
+		if err != nil || migration.AppliedAt != "" {
+			continue
+		}
+
+		if err = apply(db, dialect, dir, migration.Name); err == nil {
+			applied = append(applied, migration.Name)
+		}
+	}
+
+	return applied, err
+}
+
+// Status lists the files of dir in name order, with when each was applied.
+func Status(db *sql.DB, dir string) ([]Migration, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
+
+	if err != nil {
+		return nil, err
+	}
+
+	done, err := appliedAt(db)
+	migrations := make([]Migration, len(files))
+
+	for i, file := range files {
+		migrations[i] = Migration{Name: filepath.Base(file), AppliedAt: done[filepath.Base(file)]}
+	}
+
+	return migrations, err
+}
+
+// Create writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
+func Create(dir, name string) (string, error) {
+	if !migrationName.MatchString(name) {
+		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
+	}
+
+	files, _ := filepath.Glob(filepath.Join(dir, "*.sql"))
+	next := 1
+
+	for _, file := range files {
+		number, _ := strconv.Atoi(strings.SplitN(filepath.Base(file), "_", 2)[0])
+		next = max(next, number+1)
+	}
+
+	file := filepath.Join(dir, fmt.Sprintf("%04d_%s.sql", next, name))
+	content := "-- " + name + ": applied once by orbel migrate, in a transaction.\n"
+
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+
+	return file, os.WriteFile(file, []byte(content), 0o600)
+}
+
+func apply(db *sql.DB, dialect, dir, name string) error {
+	content, err := read(dir, name)
+
+	if err != nil {
+		return err
+	}
+
+	tx, err := db.Begin()
+
+	if err != nil {
+		return err
+	}
+
+	if _, err = tx.Exec(string(content)); err == nil {
+		_, err = tx.Exec(insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime))
+	}
+
+	if err != nil {
+		return errors.Join(fmt.Errorf("%s: %w", name, err), tx.Rollback())
+	}
+
+	return tx.Commit()
+}
+
+func appliedAt(db *sql.DB) (map[string]string, error) {
+	if _, err := db.Exec(createMigrations); err != nil {
+		return nil, err
+	}
+
+	rows, err := db.Query("SELECT name, applied_at FROM migrations")
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	done := map[string]string{}
+
+	for rows.Next() {
+		var name, at string
+
+		if err := rows.Scan(&name, &at); err != nil {
+			return nil, err
+		}
+
+		done[name] = at
+	}
+
+	return done, rows.Err()
+}
+
+// read reads a migration file without leaving dir.
+func read(dir, name string) ([]byte, error) {
+	file, err := os.OpenInRoot(dir, name)
+
+	if err != nil {
+		return nil, err
+	}
+
+	content, err := io.ReadAll(file)
+
+	return content, errors.Join(err, file.Close())
+}
+
+// insertMigration records a migration, with the placeholders of the dialect.
+func insertMigration(dialect string) string {
+	if dialect == "pgsql" {
+		return "INSERT INTO migrations (name, applied_at) VALUES ($1, $2)"
+	}
+
+	return "INSERT INTO migrations (name, applied_at) VALUES (?, ?)"
+}

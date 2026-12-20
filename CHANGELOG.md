@@ -5,6 +5,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A SQL database with `database/sql`: `DB_CONNECTION` (`sqlite`, `pgsql` or `mysql`) with `DB_DATABASE`,
+  `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD` opens `app.DB`. The project imports the driver:
+  `modernc.org/sqlite`, `github.com/jackc/pgx/v5/stdlib` or `github.com/go-sql-driver/mysql`.
+- `STORAGE_DRIVER=database` keeps the tables of every `Repository[T]` in the database instead of JSON files, with
+  the same filters, sort, pages and `unique` rule.
+- `orbel migrate` applies the `.sql` files of `database/migrations` not applied yet, each in a transaction;
+  `orbel migrate:status` lists them; `orbel make:migration create_posts` writes the next one.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added
