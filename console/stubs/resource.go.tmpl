@@ -11,3 +11,6 @@ func Resource({{.Variable}} {{.Name}}) orbel.JSON {
 {{- end}}
 	}
 }
+
+// Example is {{.A}} as the API shows it, for the documentation of the routes.
+var Example = Resource({{.Name}}{ID: 1 {{- range .Fields}}, {{.Go}}: {{.Example}}{{end}}})

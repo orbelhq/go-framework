@@ -28,11 +28,13 @@ type Client struct {
 	app *orbel.App
 }
 
-// New builds the API for the test, with its storage in a temporary folder that is removed after the test.
+// New builds the API for the test, with its storage, uploads and cache in temporary folders that are removed after
+// the test.
 func New(t testing.TB, build func() *orbel.App) *Client {
 	t.Helper()
 	t.Setenv("STORAGE_PATH", t.TempDir())
 	t.Setenv("UPLOAD_PATH", t.TempDir())
+	t.Setenv("CACHE_PATH", t.TempDir())
 
 	return &Client{t: t, app: build()}
 }

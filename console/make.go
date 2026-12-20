@@ -82,7 +82,7 @@ func newDomain(name string, definitions []string) (domain, error) {
 		Variable: strings.ToLower(name[:1]) + name[1:],
 	}
 	d.Plural, d.File, d.A, d.Module = d.Singular+"s", snake, "a "+d.Singular, module()
-	d.Routes = d.Variable + "s"
+	d.Routes = d.Variable + "Routes"
 
 	if strings.ContainsAny(snake[:1], "aeiou") {
 		d.A = "an " + d.Singular
