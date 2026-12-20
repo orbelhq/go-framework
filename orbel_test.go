@@ -171,7 +171,7 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 				in := r.Input()
 
 				return orbel.JSON{
-					"post": r.Int("post_id"), "slug": r.Param("slug"),
+					"post": r.Int("post_id"), "slug": r.PathValue("slug"),
 					"name": in.String("name"), "rank": in.Int("rank"), "pinned": in.Bool("pinned"),
 				}, nil
 			}).Rules(orbel.Rules{"name": "string", "rank": "integer", "pinned": "boolean"})

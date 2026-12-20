@@ -17,7 +17,7 @@
 
 This is the core of Orbel for Go, the module `github.com/orbelhq/go-framework`: a lightweight, open source
 framework for building JSON APIs, with the standard library only. You write one line per endpoint and a short
-action; the framework validates the input, shapes the response and formats every error.
+handler; the framework validates the input, shapes the response and formats every error.
 
 ## Getting Started
 
@@ -32,16 +32,16 @@ go run ./cmd/orbel serve
 A route is one line in `routes/v1.go`:
 
 ```go
-r.Post("/users", user.Store).
+r.Post("/users", user.Create).
 	Summary("Create a user").
 	Rules(orbel.Rules{"email": "required|email|unique:users", "name": "required|string|max:80"})
 ```
 
-and its action returns a resource:
+and its handler returns a resource:
 
 ```go
-func (c *Controller) Store(r *orbel.Request) (any, error) {
-	user, err := c.users.Create(r.Input())
+func (h *Handler) Create(r *orbel.Request) (any, error) {
+	user, err := h.users.Create(r.Input())
 
 	return Resource(user), err
 }

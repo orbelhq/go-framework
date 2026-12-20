@@ -107,15 +107,19 @@ func unmatched(w http.ResponseWriter, method, path string, same []*Route) error 
 	return err
 }
 
-// serve validates the input, calls the action and writes its result.
+// serve validates the input, calls the handler and writes its result.
 func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params map[string]string) error {
-	request, err := a.request(r, route, params)
+	for name, value := range params {
+		r.SetPathValue(name, value)
+	}
+
+	request, err := a.request(r, route)
 
 	if err != nil {
 		return err
 	}
 
-	result, err := route.action(request)
+	result, err := route.handler(request)
 
 	if err == nil {
 		write(w, r.Method, route.path(params), result)
@@ -152,8 +156,8 @@ func write(w http.ResponseWriter, method, path string, result any) {
 	writeJSON(w, status, "application/json", body(result))
 }
 
-func (a *App) request(r *http.Request, route *Route, params map[string]string) (*Request, error) {
-	request := &Request{Request: r, params: params, page: data.Page{Number: 1, Size: data.DefaultSize}}
+func (a *App) request(r *http.Request, route *Route) (*Request, error) {
+	request := &Request{Request: r, page: data.Page{Number: 1, Size: data.DefaultSize}}
 	raw, err := readInput(r, route.rules)
 
 	if err == nil && (r.Method == "GET" || r.Method == "HEAD") {
@@ -164,7 +168,7 @@ func (a *App) request(r *http.Request, route *Route, params map[string]string) (
 		return nil, err
 	}
 
-	id, _ := strconv.Atoi(params["id"])
+	id, _ := strconv.Atoi(r.PathValue("id"))
 	validator := validation.Validator{Unique: a.Storage.Unique}
 	valid, errs, err := validator.Validate(raw, route.rules, id)
 

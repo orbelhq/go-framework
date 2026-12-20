@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+### Changed
+
+- Path parameters are read the standard way, with `r.PathValue("slug")`; `Request.Param()` is removed.
+  `r.ID()` and `r.Int("user_id")` stay.
+- The function that answers a route is an `orbel.Handler` (was `orbel.Action`), and `orbel routes` names it
+  `users.Handler.Get`.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
@@ -14,7 +23,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `404`, `405` with `Allow`, `OPTIONS` answered with `204` and `Allow`, `HEAD` answered by the `GET` route.
 - Validation on the route (`required`, `nullable`, `string`, `integer`, `numeric`, `boolean`, `array`, `email`,
   `url`, `date`, `uuid`, `min`, `max`, `in`, `unique`), with `422` errors listing every failing field.
-- Actions `func(*orbel.Request) (any, error)`: `{"data": ...}` envelope, `201` with `Location` for a `POST`,
+- Handlers `func(*orbel.Request) (any, error)`: `{"data": ...}` envelope, `201` with `Location` for a `POST`,
   `204` for `nil`, pages with `meta` (`?page=2&per_page=20`, 100 at most).
 - `data.Repository[T]`: a model stored in a JSON table named after it (`User` in `storage/data/users.json`),
   with `Paginate` (filters and `sort`), `Get`, `Create`, `Update` and `Delete`; an unknown id answers `404`.
@@ -26,5 +35,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/orbelhq/go-framework/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/orbelhq/go-framework/releases/tag/v0.1.0

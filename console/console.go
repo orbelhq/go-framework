@@ -46,7 +46,7 @@ func commands() []command {
 	return []command{
 		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
 		{"list", "List the commands", runList},
-		{"routes", "List the routes by version, with their rules and action", runRoutes},
+		{"routes", "List the routes by version, with their rules and handler", runRoutes},
 		{"serve", "Serve the API on http://localhost:8000 (PORT)", runServe},
 	}
 }
@@ -97,10 +97,10 @@ func runRoutes(c *Console) int {
 	var routes []map[string]any
 
 	for _, route := range c.app.Routes() {
-		summary, rules, action := route.Describe()
+		summary, rules, handler := route.Describe()
 		routes = append(routes, map[string]any{
 			"method": route.Method, "path": route.Path, "version": route.Version,
-			"handler": action, "summary": summary, "rules": rules,
+			"handler": handler, "summary": summary, "rules": rules,
 		})
 	}
 
