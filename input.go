@@ -141,21 +141,16 @@ func readBody(r *http.Request) ([]byte, error) {
 // bind fills a new value of the input type with the validated fields: the files as they are, the others through
 // their json tags.
 func bind(input reflect.Type, valid map[string]any) (any, error) {
-	files, values := map[string]any{}, map[string]any{}
-
-	for name, value := range valid {
-		if _, ok := value.(*multipart.FileHeader); ok {
-			files[name] = value
-		} else {
-			values[name] = value
-		}
-	}
-
+	files, values := splitFiles(valid)
 	target := reflect.New(input)
 	content, err := json.Marshal(values)
 
 	if err == nil {
 		err = json.Unmarshal(content, target.Interface())
+	}
+
+	if mismatch := (*json.UnmarshalTypeError)(nil); errors.As(err, &mismatch) {
+		return nil, invalidField(strings.SplitN(mismatch.Field, ".", 2)[0])
 	}
 
 	if err != nil {
@@ -169,4 +164,30 @@ func bind(input reflect.Type, valid map[string]any) (any, error) {
 	}
 
 	return target.Elem().Interface(), nil
+}
+
+// invalidField answers 422 for a value that passed the rules but does not fit the Go type of its field, such as
+// ["a", 1] for a []string.
+func invalidField(field string) error {
+	invalid := problem.New(http.StatusUnprocessableEntity, "The request is invalid.")
+	invalid.Extensions = map[string]any{"errors": map[string][]string{
+		field: {fmt.Sprintf("The %s field holds a value of the wrong type.", field)},
+	}}
+
+	return invalid
+}
+
+// splitFiles separates the uploaded files, set by reflection, from the values decoded through json.
+func splitFiles(valid map[string]any) (files, values map[string]any) {
+	files, values = map[string]any{}, map[string]any{}
+
+	for name, value := range valid {
+		if _, ok := value.(*multipart.FileHeader); ok {
+			files[name] = value
+		} else {
+			values[name] = value
+		}
+	}
+
+	return files, values
 }

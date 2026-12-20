@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A value that passes the rules but does not fit the Go type of its field, such as `["a", 1]` for a `[]string`,
+  answers `422` with the error of the field, not `500`.
+- `numeric` refuses `Inf` and `-Inf`: `?weight=Inf` answers `422`, not `500`.
+
 ## [0.9.0] - 2026-12-20
 
 ### Changed
