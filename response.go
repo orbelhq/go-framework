@@ -73,7 +73,7 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 
 	if !errors.As(err, &known) {
 		a.Log.Error("internal error", slog.Any("error", err), slog.String("method", r.Method),
-			slog.String("path", r.URL.Path))
+			slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
 		known = problem.New(http.StatusInternalServerError, "")
 
 		if a.Debug {
