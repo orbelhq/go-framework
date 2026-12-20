@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Middlewares, the standard way: `app.Use(...)` takes `func(next http.Handler) http.Handler`, first one
+  outermost. They also wrap the 404, 405 and OPTIONS answers, not `GET /health`.
+- `orbel.CORS()` lets browsers call the API from other origins (any origin by default, or
+  `orbel.CORS("https://app.example.com")`): it answers preflight requests and adds the CORS headers to every
+  other response, errors included.
+
 ## [0.2.1] - 2026-12-20
 
 ### Fixed
