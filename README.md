@@ -58,7 +58,9 @@ func (h *Handler) Create(r *orbel.Request) (any, error) {
 ```
 
 `POST /v1/users` answers `201` with `{"data": {...}}` and a `Location` header, an invalid body answers `422`
-with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details.
+with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details. A `GET` answers an
+`ETag`: sent back in `If-Match` on a `PATCH`, `PUT` or `DELETE`, it answers `412` when someone changed the resource
+in between, so that no client overwrites a change it has not seen.
 
 ## Requirements
 

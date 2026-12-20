@@ -46,7 +46,7 @@ func TestMiddlewaresWrapTheRoutesInOrder(t *testing.T) {
 func TestCorsAllowsAnyOriginByDefault(t *testing.T) {
 	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
 
-	want(t, client.Get("/v1/users", "Origin", "https://app.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", "*"), header("Access-Control-Expose-Headers", "Location, Deprecation, Sunset, Retry-After, "+
+	want(t, client.Get("/v1/users", "Origin", "https://app.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", "*"), header("Access-Control-Expose-Headers", "Location, ETag, Deprecation, Sunset, Retry-After, "+
 		"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"), header("Vary", ""))
 	want(t, client.Get("/v1/missing", "Origin", "https://app.example.com"), http.StatusNotFound, header("Access-Control-Allow-Origin", "*"))
 	want(t, client.Get("/v1/users"), http.StatusOK, header("Access-Control-Allow-Origin", ""))

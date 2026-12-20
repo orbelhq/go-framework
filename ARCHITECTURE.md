@@ -13,8 +13,10 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in 
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
   7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
   8. validate it with route rules   → 422 with every failing field
-  9. call the handler               → (result, error)
- 10. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...}
+  9. If-Match of PUT, PATCH, DELETE → 412 when it does not name the ETag of the GET (conditional.go)
+ 10. call the handler               → (result, error)
+ 11. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...};
+                                       a GET has an ETag and answers 304 to a matching If-None-Match
 Any error                           → application/problem+json (response.go)
 ```
 
