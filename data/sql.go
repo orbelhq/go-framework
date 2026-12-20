@@ -138,7 +138,7 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]R
 
 // placeholders turns each ? into $1, $2... on PostgreSQL.
 func (t sqlTable) placeholders(statement string) string {
-	if t.dialect != "pgsql" {
+	if t.dialect != "postgres" {
 		return statement
 	}
 

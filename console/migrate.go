@@ -94,7 +94,7 @@ func runMakeMigration(_ context.Context, c *Console) int {
 }
 
 func (c *Console) noDatabase() int {
-	c.line("No database: set DB_CONNECTION in .env (sqlite, pgsql or mysql).")
+	c.line("No database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite.")
 
 	return 1
 }

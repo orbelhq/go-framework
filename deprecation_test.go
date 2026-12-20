@@ -3,6 +3,7 @@ package orbel_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
@@ -19,7 +20,7 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
 			r.Get("/ping", func(*orbel.Request) (any, error) { return orbel.JSON{"pong": true}, nil })
 		})
-		app.Deprecate(1, "2026-12-20", "2027-07-01")
+		app.Deprecate(1, day(2026, time.December, 20), day(2027, time.July, 1))
 
 		return app, nil
 	})
@@ -37,7 +38,7 @@ func TestDeprecateWithoutSunset(t *testing.T) {
 			return nil, err
 		}
 
-		app.Deprecate(1, "2026-12-20", "")
+		app.Deprecate(1, day(2026, time.December, 20), time.Time{})
 
 		return app, nil
 	})
@@ -45,12 +46,6 @@ func TestDeprecateWithoutSunset(t *testing.T) {
 	want(t, client.Get("/v1/users"), http.StatusOK, header("Deprecation", "@1797724800"), header("Sunset", ""))
 }
 
-func TestDeprecateRefusesAWrongDate(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("Deprecate accepted 20/12/2026")
-		}
-	}()
-
-	built(t, api).Deprecate(1, "20/12/2026", "")
+func day(year int, month time.Month, d int) time.Time {
+	return time.Date(year, month, d, 0, 0, 0, 0, time.UTC)
 }

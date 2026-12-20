@@ -153,7 +153,7 @@ func read(dir, name string) ([]byte, error) {
 
 // insertMigration records a migration, with the placeholders of the dialect.
 func insertMigration(dialect string) string {
-	if dialect == "pgsql" {
+	if dialect == "postgres" {
 		return "INSERT INTO migrations (name, applied_at) VALUES ($1, $2)"
 	}
 

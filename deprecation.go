@@ -12,32 +12,18 @@ type deprecation struct {
 	sunset time.Time
 }
 
-// Deprecate announces that a version is deprecated since a date, and optionally its sunset date, both as
-// YYYY-MM-DD: app.Deprecate(1, "2026-12-20", "2027-07-01"). Every response of that version then carries the
-// Deprecation header (RFC 9745) and the Sunset header (RFC 8594). It panics on a wrong date, as the dates are
-// written in the code.
-func (a *App) Deprecate(version int, since string, sunset string) {
-	policy := deprecation{since: date(since)}
-
-	if sunset != "" {
-		policy.sunset = date(sunset)
-	}
-
+// Deprecate announces that a version is deprecated since a date, and when it stops answering; a zero sunset
+// means not decided yet:
+//
+//	app.Deprecate(1, time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC))
+//
+// Every response of that version then carries the Deprecation header (RFC 9745) and the Sunset header (RFC 8594).
+func (a *App) Deprecate(version int, since, sunset time.Time) {
 	if a.deprecated == nil {
 		a.deprecated = map[int]deprecation{}
 	}
 
-	a.deprecated[version] = policy
-}
-
-func date(value string) time.Time {
-	parsed, err := time.Parse(time.DateOnly, value)
-
-	if err != nil {
-		panic("orbel: give the dates of Deprecate as YYYY-MM-DD, not " + strconv.Quote(value))
-	}
-
-	return parsed
+	a.deprecated[version] = deprecation{since: since, sunset: sunset}
 }
 
 // announceDeprecation adds the Deprecation and Sunset headers when the version of the route is deprecated.

@@ -7,16 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/config"
 	"github.com/orbelhq/go-framework/database"
 	_ "modernc.org/sqlite"
 )
 
 func open(t *testing.T) *sql.DB {
 	t.Helper()
-	t.Setenv("DB_DATABASE", filepath.Join(t.TempDir(), "database.sqlite"))
-	env, _ := config.Load(".env")
-	db, dialect, err := database.Open(env)
+	db, dialect, err := database.Open("sqlite:" + filepath.Join(t.TempDir(), "database.sqlite"))
 
 	if err != nil || dialect != "sqlite" {
 		t.Fatalf("Open = %q, %v", dialect, err)
@@ -79,12 +76,21 @@ func TestCreateWritesTheNextMigration(t *testing.T) {
 }
 
 func TestOpenNeedsTheDriver(t *testing.T) {
-	for connection, driver := range map[string]string{"pgsql": "pgx", "postgres": "pgx", "mysql": "mysql"} {
-		t.Setenv("DB_CONNECTION", connection)
-		env, _ := config.Load(".env")
+	for databaseURL, driver := range map[string]string{
+		"postgres://ada:secret@localhost/shop": "pgx", "postgresql://localhost/shop": "pgx", "mysql://localhost/shop": "mysql",
+	} {
+		if _, _, err := database.Open(databaseURL); err == nil || !strings.Contains(err.Error(), "import the "+driver+" driver") {
+			t.Errorf("Open(%s) = %v", databaseURL, err)
+		}
+	}
+}
 
-		if _, _, err := database.Open(env); err == nil || !strings.Contains(err.Error(), "import the "+driver+" driver") {
-			t.Errorf("Open(%s) = %v", connection, err)
+func TestOpenNeedsAURLOfAKnownDatabase(t *testing.T) {
+	for databaseURL, want := range map[string]string{
+		"oracle://localhost/shop": `not "oracle:"`, "storage/database.sqlite": `not ":"`, "::": "is not a URL",
+	} {
+		if _, _, err := database.Open(databaseURL); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("Open(%s) = %v, want %s", databaseURL, err, want)
 		}
 	}
 }

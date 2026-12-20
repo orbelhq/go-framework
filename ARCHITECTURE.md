@@ -27,7 +27,7 @@ Any error                           → application/problem+json (response.go)
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `sql.go`, `store.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, pages, seeds and fake values |
-| `database` | `database.go`, `migrate.go` | Opens `DB_CONNECTION` with `database/sql`; applies `database/migrations/*.sql` |
+| `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `internal/file` | `file.go` | Writes a file through a temporary file and a rename, for the cache and the JSON tables |

@@ -12,8 +12,7 @@ const createUsers = "CREATE TABLE users (id INTEGER);"
 
 func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 	t.Chdir(t.TempDir())
-	t.Setenv("DB_CONNECTION", "sqlite")
-	t.Setenv("DB_DATABASE", "database.sqlite")
+	t.Setenv("DATABASE_URL", "sqlite:database.sqlite")
 
 	out, code := run(t, []string{"make:migration", "create_users"}, nil)
 
@@ -51,7 +50,7 @@ func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 func TestMigrationErrorsExitWithOne(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if out, code := run(t, []string{"migrate"}, nil); code != 1 || !strings.HasPrefix(out, "No database: set DB_CONNECTION") {
+	if out, code := run(t, []string{"migrate"}, nil); code != 1 || !strings.HasPrefix(out, "No database: set DATABASE_URL") {
 		t.Errorf("migrate = %d %s", code, out)
 	}
 
@@ -71,8 +70,7 @@ func TestMigrationErrorsExitWithOne(t *testing.T) {
 		t.Errorf("make:migration --json = %s", out)
 	}
 
-	t.Setenv("DB_CONNECTION", "sqlite")
-	t.Setenv("DB_DATABASE", "missing/database.sqlite")
+	t.Setenv("DATABASE_URL", "sqlite:missing/database.sqlite")
 
 	if _, code := run(t, []string{"migrate"}, nil); code != 1 {
 		t.Errorf("migrate on a missing folder = %d", code)

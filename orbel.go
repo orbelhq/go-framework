@@ -46,8 +46,8 @@ type App struct {
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
-// internal errors, unless APP_ENV=production. DB_CONNECTION opens the database, and STORAGE_DRIVER=database keeps
-// the tables of the repositories in it. It returns an error for a setting that is wrong.
+// internal errors, unless APP_ENV=production. DATABASE_URL opens the database, and STORAGE_DRIVER=database keeps
+// the tables of the stores in it. It returns an error for a setting that is wrong.
 func New() (*App, error) {
 	env, err := config.Load(".env")
 
@@ -81,10 +81,10 @@ func New() (*App, error) {
 	return app, nil
 }
 
-// useDatabase opens DB_CONNECTION, if set, and stores the tables in it with STORAGE_DRIVER=database.
+// useDatabase opens DATABASE_URL, if set, and stores the tables in it with STORAGE_DRIVER=database.
 func (a *App) useDatabase() error {
-	if a.Env.Get("DB_CONNECTION", "") != "" {
-		db, dialect, err := database.Open(a.Env)
+	if databaseURL := a.Env.Get("DATABASE_URL", ""); databaseURL != "" {
+		db, dialect, err := database.Open(databaseURL)
 
 		if err != nil {
 			return err
@@ -98,7 +98,7 @@ func (a *App) useDatabase() error {
 	}
 
 	if a.DB == nil {
-		return errors.New("orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
+		return errors.New("orbel: STORAGE_DRIVER=database needs DATABASE_URL")
 	}
 
 	a.Storage = data.NewSQLStorage(a.DB, a.Dialect)
