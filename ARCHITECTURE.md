@@ -3,7 +3,8 @@
 ## Request flow
 
 ```text
-net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in debug (requestid.go)
+net/http → App.ServeHTTP (handler.go): X-Request-Id, one log line in debug (requestid.go), default headers
+                                       (semantics.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}
   2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. middlewares of app.Use         → CORS (middleware.go), Throttle (throttle.go), first one outermost
@@ -16,15 +17,16 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in 
   9. If-Match of PUT, PATCH, DELETE → 412 when it does not name the ETag of the GET (conditional.go)
  10. call the handler               → (result, error)
  11. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...};
-                                       a GET has an ETag and answers 304 to a matching If-None-Match
-Any error                           → application/problem+json (response.go)
+                                       a GET has an ETag and answers 304 to a matching If-None-Match;
+                                       a JSON or text body of 1 KB or more is gzipped by Accept-Encoding
+Any error                           → application/problem+json (response.go), Cache-Control: no-store on a 401
 ```
 
 ## Packages
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `semantics.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
 | `mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |

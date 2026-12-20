@@ -20,14 +20,14 @@ func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) bool {
 	switch r.URL.Path {
 	case "/openapi.json":
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, "application/json", a.OpenAPI())
+		writeJSON(w, r, http.StatusOK, "application/json", a.OpenAPI())
 	case "/docs":
 		nonce := hex.EncodeToString(randomBytes(16))
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+
 			"'; style-src 'nonce-"+nonce+"'; connect-src 'self'")
-		_, _ = w.Write([]byte(strings.ReplaceAll(docsPage, "{{nonce}}", nonce)))
+		writeBody(w, r, http.StatusOK, []byte(strings.ReplaceAll(docsPage, "{{nonce}}", nonce)))
 	default:
 		return false
 	}

@@ -44,7 +44,7 @@ func location(path string, result any) string {
 	return path + "/" + strings.Trim(string(created.ID), `"`)
 }
 
-func writeJSON(w http.ResponseWriter, status int, contentType string, value any) {
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, contentType string, value any) {
 	content, err := encodeJSON(value)
 
 	if err != nil {
@@ -54,8 +54,7 @@ func writeJSON(w http.ResponseWriter, status int, contentType string, value any)
 	}
 
 	w.Header().Set("Content-Type", contentType)
-	w.WriteHeader(status)
-	_, _ = w.Write(content)
+	writeBody(w, r, status, content)
 }
 
 // encodeJSON is the JSON of a response, with <, > and & kept as they are.
@@ -93,5 +92,9 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set(name, value)
 	}
 
-	writeJSON(w, known.Status, "application/problem+json", known.Body())
+	if known.Status == http.StatusUnauthorized {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+
+	writeJSON(w, r, known.Status, "application/problem+json", known.Body())
 }

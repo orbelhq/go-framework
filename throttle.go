@@ -47,7 +47,7 @@ func (a *App) Throttle(requests int, window time.Duration) Middleware {
 			setRateLimit(w.Header(), requests, count, reset)
 
 			if count > requests {
-				tooMany(w, reset)
+				tooMany(w, r, reset)
 
 				return
 			}
@@ -92,9 +92,9 @@ func setRateLimit(header http.Header, requests, count int, reset string) {
 	header.Set("RateLimit-Reset", reset)
 }
 
-func tooMany(w http.ResponseWriter, reset string) {
+func tooMany(w http.ResponseWriter, r *http.Request, reset string) {
 	w.Header().Set("Retry-After", reset)
-	writeJSON(w, http.StatusTooManyRequests, "application/problem+json",
+	writeJSON(w, r, http.StatusTooManyRequests, "application/problem+json",
 		problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").Body())
 }
 
