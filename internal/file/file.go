@@ -3,7 +3,6 @@ package file
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -30,12 +29,8 @@ func Write(path string, content []byte) error {
 		err = os.Rename(temporary.Name(), path)
 	}
 
-	return errors.Join(err, removeIfLeft(temporary.Name()))
-}
-
-func removeIfLeft(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	if err != nil {
+		return errors.Join(err, os.Remove(temporary.Name()))
 	}
 
 	return nil

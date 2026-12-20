@@ -14,7 +14,7 @@ import (
 var schemaTypes = [][2]string{
 	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"uuid", "string"},
 	{"file", "string"}, {"image", "string"}, {"integer", "integer"}, {"numeric", "number"},
-	{"boolean", "boolean"}, {"array", "array"}, {"in", "string"},
+	{"boolean", "boolean"}, {"array", "array"},
 }
 
 var formats = map[string]string{
@@ -160,12 +160,8 @@ func fieldSchema(rule string) (bool, JSON) {
 		rules[parsed.Name] = parsed.Arguments
 	}
 
-	schema := JSON{}
 	kind := schemaType(rules)
-
-	if kind != "" {
-		schema["type"] = nullable(kind, rules)
-	}
+	schema := JSON{"type": nullable(kind, rules)}
 
 	for name, format := range formats {
 		if _, ok := rules[name]; ok {
@@ -191,14 +187,15 @@ func nullable(kind string, rules map[string][]string) any {
 	return kind
 }
 
+// schemaType is the JSON schema type of the rules. Every field has the rule of its Go type, so one always matches.
 func schemaType(rules map[string][]string) string {
-	for _, pair := range schemaTypes {
-		if _, ok := rules[pair[0]]; ok {
-			return pair[1]
-		}
-	}
+	match := slices.IndexFunc(schemaTypes, func(pair [2]string) bool {
+		_, ok := rules[pair[0]]
 
-	return ""
+		return ok
+	})
+
+	return schemaTypes[match][1]
 }
 
 // mediaType is multipart/form-data when a field is a file, application/json otherwise.

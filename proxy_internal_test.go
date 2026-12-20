@@ -22,6 +22,8 @@ func TestTheClientIPIsReadFromTrustedProxiesOnly(t *testing.T) {
 		{"192.0.2.1:4000", "10.9.9.9, 10.1.2.3", "10.9.9.9"},
 		{"192.0.2.1:4000", "198.51.100.7, not-an-ip", "192.0.2.1"},
 		{"[::ffff:192.0.2.1]:4000", "2001:db8::1", "2001:db8::1"},
+		{"192.0.2.1", "198.51.100.7", "198.51.100.7"},
+		{"@", "198.51.100.7", "@"},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
 		r.RemoteAddr = test.remote

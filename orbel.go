@@ -159,24 +159,28 @@ func (a *App) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	address := net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000"))
-	server := a.server(address)
-	listener, err := net.Listen("tcp", address)
+	listener, err := net.Listen("tcp", net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000")))
 
 	if err != nil {
 		return err
 	}
 
+	return a.serveOn(ctx, listener)
+}
+
+// serveOn serves the API on the listener until ctx ends or the server fails, then shuts it down.
+func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
+	server := a.server(listener.Addr().String())
 	failed := make(chan error, 1)
 
 	go func() { failed <- server.Serve(listener) }()
-	go a.pruneCache(ctx)
+	go a.pruneCache(ctx, time.Hour)
 
 	a.Log.Info("Serving " + a.Name + " on http://" + listener.Addr().String())
 
 	select {
 	case err := <-failed:
-		return err
+		return errors.Join(err, a.closeDB())
 	case <-ctx.Done():
 	}
 
@@ -194,9 +198,9 @@ func (a *App) server(address string) *http.Server {
 	}
 }
 
-// pruneCache removes the expired entries of the cache every hour while the API runs.
-func (a *App) pruneCache(ctx context.Context) {
-	ticker := time.NewTicker(time.Hour)
+// pruneCache removes the expired entries of the cache at each interval while the API runs.
+func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	for {
