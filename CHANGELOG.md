@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
 ### Added
 
 - `orbel make:api openapi.json`, design first: each `POST /v1/products` of an OpenAPI document (JSON) with a JSON
@@ -148,7 +150,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/orbelhq/go-framework/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/orbelhq/go-framework/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/orbelhq/go-framework/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/orbelhq/go-framework/compare/v0.3.0...v0.4.0
