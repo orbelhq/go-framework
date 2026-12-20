@@ -33,6 +33,9 @@ an error or a command. Read it before a change and update it when a package or a
   reach is dead or badly shaped: remove it or reshape it. A system failure is reached through what the code already
   takes (a `net.Listener`, a `context.Context`, a `*sql.DB`, a folder that is a file), never through a hook added
   for the tests. A test that needs a non-root user skips as root; CI runs as non-root.
+- The `Mutation` workflow runs Gremlins every Monday and lists the mutants the tests let live
+  (`go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2 unleash .`). A living mutant means a test that does
+  not check the result: assert it. The workflow informs and blocks no pull request.
 - Every behaviour change has a test. The HTTP behaviour is the same as the PHP core: same paths, statuses,
   bodies and messages. The code is not: it follows the conventions of Go (structs with tags rather than maps,
   explicit dependencies, the names of the Go ecosystem), never a port of the PHP code or of its names.
