@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
 ### Added
 
 - `orbel ai:install` copies the skills of `.ai/skills` to `.claude/skills` and `.agents/skills`, for the agents
@@ -127,7 +129,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/orbelhq/go-framework/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/orbelhq/go-framework/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/orbelhq/go-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/orbelhq/go-framework/compare/v0.2.1...v0.3.0
