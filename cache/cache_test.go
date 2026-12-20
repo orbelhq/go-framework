@@ -2,6 +2,8 @@ package cache_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -123,6 +125,30 @@ func TestAnUnreadableEntryIsAnError(t *testing.T) {
 
 	if _, err := store.Get(t.Context(), "number", &text); err == nil {
 		t.Error("Get read a number into a string")
+	}
+}
+
+func TestADamagedEntryIsMissingUntilItIsReplaced(t *testing.T) {
+	dir := t.TempDir()
+	store := cache.New(dir)
+	sum := sha256.Sum256([]byte("count"))
+
+	if err := os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), []byte("{garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var count int
+
+	if found, err := store.Get(t.Context(), "count", &count); found || err != nil {
+		t.Fatalf("Get of a damaged entry = %v, %v, want missing", found, err)
+	}
+
+	if err := store.Set(t.Context(), "count", 1, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if found, err := store.Get(t.Context(), "count", &count); !found || err != nil || count != 1 {
+		t.Errorf("Get after Set = %v, %v, %d, want 1", found, err, count)
 	}
 }
 

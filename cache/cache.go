@@ -36,8 +36,8 @@ func New(dir string) *Cache {
 	return &Cache{dir: dir}
 }
 
-// Get reads the value of key into target, as json.Unmarshal does. It returns false when the key is missing or
-// expired.
+// Get reads the value of key into target, as json.Unmarshal does. It returns false when the key is missing,
+// expired or its file is damaged: the next Set replaces it.
 func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -49,14 +49,14 @@ func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 		return false, nil
 	}
 
-	var stored entry
-
-	if err == nil {
-		err = json.Unmarshal(content, &stored)
-	}
-
 	if err != nil {
 		return false, err
+	}
+
+	var stored entry
+
+	if json.Unmarshal(content, &stored) != nil {
+		return false, nil
 	}
 
 	if !stored.Expires.IsZero() && !time.Now().Before(stored.Expires) {
