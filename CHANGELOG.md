@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `GET` answers a strong `ETag`, the SHA-256 of its JSON, and `304` without a body when `If-None-Match` names it.
+- `If-Match` on a `PUT`, `PATCH` or `DELETE` answers `412` when it does not name the current `ETag` of the `GET` of
+  the same path, or when the resource is gone (RFC 9110): no client overwrites a change it has not seen. CORS
+  exposes `ETag`.
+
 ### Security
 
 - `app.Run` removes the expired and damaged entries of the cache every hour with the new `Cache.Prune`: a session

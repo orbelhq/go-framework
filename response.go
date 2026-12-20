@@ -45,12 +45,9 @@ func location(path string, result any) string {
 }
 
 func writeJSON(w http.ResponseWriter, status int, contentType string, value any) {
-	var buffer bytes.Buffer
+	content, err := encodeJSON(value)
 
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-
-	if err := encoder.Encode(value); err != nil {
+	if err != nil {
 		http.Error(w, `{"title":"Internal Server Error","status":500}`, http.StatusInternalServerError)
 
 		return
@@ -58,7 +55,18 @@ func writeJSON(w http.ResponseWriter, status int, contentType string, value any)
 
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(status)
-	_, _ = w.Write(buffer.Bytes())
+	_, _ = w.Write(content)
+}
+
+// encodeJSON is the JSON of a response, with <, > and & kept as they are.
+func encodeJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+
+	return buffer.Bytes(), err
 }
 
 // writeError renders the error as a problem document (RFC 9457). Any error that is not a *problem.Error is a

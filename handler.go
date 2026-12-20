@@ -149,57 +149,82 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 		r.SetPathValue(name, value)
 	}
 
-	session, err := a.authenticate(r, route)
-
-	if err != nil {
-		return err
-	}
-
-	request, err := a.request(r, route)
-
-	if err != nil {
-		return err
-	}
-
 	defer removeFiles(r)
 
-	request.session, request.writer = session, w
+	request, err := a.prepare(w, r, route)
+
+	if err != nil {
+		return err
+	}
 
 	result, err := route.handler(request)
 
 	if err == nil {
-		write(w, r.Method, route.path(params), result)
+		write(w, r, route.path(params), result)
 	}
 
 	return err
 }
 
-// write answers 204 for nil, 201 with the Location of what a POST created, 200 otherwise.
-func write(w http.ResponseWriter, method, path string, result any) {
+// prepare checks the session, the input and the If-Match of the request, then gives it to the handler.
+func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
+	session, err := a.authenticate(r, route)
+
+	if err != nil {
+		return nil, err
+	}
+
+	request, err := a.request(r, route)
+
+	if err != nil {
+		return nil, err
+	}
+
+	request.session, request.writer = session, w
+
+	return request, a.precondition(w, r, request)
+}
+
+// write answers 204 for nil, 201 with the Location of what a POST created, 200 otherwise. A GET answers with the
+// ETag of its body, and 304 without a body when If-None-Match already names it.
+func write(w http.ResponseWriter, r *http.Request, path string, result any) {
 	if result == nil {
 		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}
 
-	status := http.StatusOK
+	content, err := encodeJSON(body(result))
 
-	if method == http.MethodPost {
-		status = http.StatusCreated
-
-		if url := location(path, result); url != "" {
-			w.Header().Set("Location", url)
-		}
-	}
-
-	if method == http.MethodHead {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
+	if err != nil {
+		http.Error(w, `{"title":"Internal Server Error","status":500}`, http.StatusInternalServerError)
 
 		return
 	}
 
-	writeJSON(w, status, "application/json", body(result))
+	if notModified(w, r, content) {
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status(r.Method, w.Header(), path, result))
+
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(content)
+	}
+}
+
+// status is 201 for a POST, with the Location of what it created, and 200 otherwise.
+func status(method string, header http.Header, path string, result any) int {
+	if method != http.MethodPost {
+		return http.StatusOK
+	}
+
+	if url := location(path, result); url != "" {
+		header.Set("Location", url)
+	}
+
+	return http.StatusCreated
 }
 
 func (a *App) request(r *http.Request, route *Route) (*Request, error) {
