@@ -1,7 +1,9 @@
-// Package data stores models in tables: a JSON file per table, enough to prototype without a database.
+// Package data stores models in tables: a JSON file per table, enough to prototype without a database, or the
+// tables of a SQL database.
 package data
 
 import (
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -10,10 +12,13 @@ import (
 
 var tableName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
-// Storage holds the tables of the API under one folder, storage/data by default (STORAGE_PATH).
+// Storage holds the tables of the API: JSON files under one folder, storage/data by default (STORAGE_PATH), or the
+// tables of a database.
 type Storage struct {
-	path string
-	lock *sync.Mutex
+	path    string
+	lock    *sync.Mutex
+	db      *sql.DB
+	dialect string
 }
 
 // NewStorage returns the storage of the folder. Every table of a storage shares one lock, so concurrent requests
@@ -22,13 +27,24 @@ func NewStorage(path string) *Storage {
 	return &Storage{path: path, lock: &sync.Mutex{}}
 }
 
-// Table returns the table, storage/data/users.json for "users". It panics on a name that is not snake_case.
+// NewSQLStorage returns the storage of a database: each table is the table of the same name, created by a
+// migration. The dialect is "sqlite", "pgsql" or "mysql".
+func NewSQLStorage(db *sql.DB, dialect string) *Storage {
+	return &Storage{db: db, dialect: dialect}
+}
+
+// Table returns the table, storage/data/users.json or the database table users for "users". It panics on a name
+// that is not snake_case.
 func (s *Storage) Table(name string) Table {
 	if !tableName.MatchString(name) {
 		panic(fmt.Sprintf("orbel: %q is not a valid table name", name))
 	}
 
-	return Table{file: filepath.Join(s.path, name+".json"), lock: s.lock}
+	if s.db != nil {
+		return sqlTable{db: s.db, dialect: s.dialect, name: name}
+	}
+
+	return jsonTable{file: filepath.Join(s.path, name+".json"), lock: s.lock}
 }
 
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.

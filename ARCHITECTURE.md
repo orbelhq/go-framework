@@ -25,11 +25,12 @@ Any error                           → application/problem+json (response.go)
 | `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
-| `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |
+| `data` | `storage.go`, `table.go`, `sql.go`, `repository.go`, `page.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Repository[T]`, pages |
+| `database` | `database.go`, `migrate.go` | Opens `DB_CONNECTION` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `orbeltest` | `orbeltest.go` | Requests without a server and chained assertions |
-| `console` | `console.go`, `check.go` | The project command: `list`, `routes`, `openapi`, `cache:clear`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go`, `migrate.go` | The project command: `list`, `routes`, `openapi`, `cache:clear`, `migrate`, `migrate:status`, `make:migration`, `check`, `serve`, with `--json` |
 
 ## Extension points
 

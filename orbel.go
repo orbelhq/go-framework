@@ -4,6 +4,7 @@ package orbel
 
 import (
 	"cmp"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -14,16 +15,19 @@ import (
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/config"
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/database"
 )
 
 // Version is the version of Orbel.
 const Version = "0.4.0"
 
-// App is an Orbel API: its settings, its storage, its cache, its logger and its routes.
+// App is an Orbel API: its settings, its database, its storage, its cache, its logger and its routes.
 type App struct {
 	Name     string
 	Env      config.Env
 	Debug    bool
+	DB       *sql.DB
+	Dialect  string
 	Storage  *data.Storage
 	Cache    *cache.Cache
 	Sessions *Sessions
@@ -36,7 +40,8 @@ type App struct {
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
-// internal errors, unless APP_ENV=production.
+// internal errors, unless APP_ENV=production. DB_CONNECTION opens the database, and STORAGE_DRIVER=database keeps
+// the tables of the repositories in it.
 func New() *App {
 	env, err := config.Load(".env")
 
@@ -52,10 +57,34 @@ func New() *App {
 		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
 		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
 	}
+	app.useDatabase()
 	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(env.Int("SESSION_LIFETIME", 7200)) * time.Second}
 	app.chain = http.HandlerFunc(app.route)
 
 	return app
+}
+
+// useDatabase opens DB_CONNECTION, if set, and stores the tables in it with STORAGE_DRIVER=database.
+func (a *App) useDatabase() {
+	if a.Env.Get("DB_CONNECTION", "") != "" {
+		db, dialect, err := database.Open(a.Env)
+
+		if err != nil {
+			panic(err.Error())
+		}
+
+		a.DB, a.Dialect = db, dialect
+	}
+
+	if a.Env.Get("STORAGE_DRIVER", "json") != "database" {
+		return
+	}
+
+	if a.DB == nil {
+		panic("orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
+	}
+
+	a.Storage = data.NewSQLStorage(a.DB, a.Dialect)
 }
 
 // Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).

@@ -1,0 +1,99 @@
+package console
+
+import (
+	"cmp"
+	"fmt"
+	"text/tabwriter"
+
+	"github.com/orbelhq/go-framework/database"
+)
+
+// migrations is the folder of the .sql migrations of a project.
+const migrations = "database/migrations"
+
+func runMigrate(c *Console) int {
+	if c.app.DB == nil {
+		return c.noDatabase()
+	}
+
+	applied, err := database.Migrate(c.app.DB, c.app.Dialect, migrations)
+
+	if c.json && err == nil {
+		return c.print(map[string][]string{"applied": applied})
+	}
+
+	for _, name := range applied {
+		c.line("Applied: %s", name)
+	}
+
+	if err != nil {
+		c.line("%v", err)
+
+		return 1
+	}
+
+	if len(applied) == 0 {
+		c.line("Nothing to migrate.")
+	}
+
+	return 0
+}
+
+func runMigrateStatus(c *Console) int {
+	if c.app.DB == nil {
+		return c.noDatabase()
+	}
+
+	status, err := database.Status(c.app.DB, migrations)
+
+	if err != nil {
+		c.line("%v", err)
+
+		return 1
+	}
+
+	if c.json {
+		return c.print(map[string][]database.Migration{"migrations": status})
+	}
+
+	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "MIGRATION\tAPPLIED AT")
+
+	for _, migration := range status {
+		fmt.Fprintf(table, "%s\t%s\n", migration.Name, cmp.Or(migration.AppliedAt, "pending"))
+	}
+
+	_ = table.Flush()
+
+	return 0
+}
+
+func runMakeMigration(c *Console) int {
+	if len(c.args) < 2 {
+		c.line("Usage: orbel make:migration <name>, such as create_posts")
+
+		return 2
+	}
+
+	file, err := database.Create(migrations, c.args[1])
+
+	if err != nil {
+		c.line("%v", err)
+
+		return 1
+	}
+
+	if c.json {
+		return c.print(map[string]string{"created": file})
+	}
+
+	c.line("Created: %s", file)
+
+	return 0
+}
+
+func (c *Console) noDatabase() int {
+	c.line("No database: set DB_CONNECTION in .env (sqlite, pgsql or mysql).")
+
+	return 1
+}

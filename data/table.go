@@ -18,14 +18,29 @@ import (
 // Row is one stored item, with its "id".
 type Row = map[string]any
 
-// Table is a table stored in a JSON file, keyed by an integer id: enough to prototype without a database.
-type Table struct {
+// Table stores rows keyed by an integer id: a JSON file, or a table of the database.
+type Table interface {
+	// Find returns the row, or nil when it does not exist.
+	Find(id int) (Row, error)
+	// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
+	// "-name" for descending, "id" by default.
+	Paginate(page Page, query map[string]any) (Paginated[Row], error)
+	// Insert stores a new row and returns it with its id.
+	Insert(values Row) (Row, error)
+	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
+	Update(id int, values Row) (Row, error)
+	// Delete removes a row and tells whether it existed.
+	Delete(id int) (bool, error)
+}
+
+// jsonTable is a table stored in a JSON file: enough to prototype without a database.
+type jsonTable struct {
 	file string
 	lock *sync.Mutex
 }
 
 // Find returns the row, or nil when it does not exist.
-func (t Table) Find(id int) (Row, error) {
+func (t jsonTable) Find(id int) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -36,7 +51,7 @@ func (t Table) Find(id int) (Row, error) {
 
 // Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 // "-name" for descending, "id" by default.
-func (t Table) Paginate(page Page, query map[string]any) (Paginated[Row], error) {
+func (t jsonTable) Paginate(page Page, query map[string]any) (Paginated[Row], error) {
 	t.lock.Lock()
 	rows, err := t.read()
 	t.lock.Unlock()
@@ -62,7 +77,7 @@ func (t Table) Paginate(page Page, query map[string]any) (Paginated[Row], error)
 }
 
 // Insert stores a new row and returns it with its id.
-func (t Table) Insert(values Row) (Row, error) {
+func (t jsonTable) Insert(values Row) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -84,7 +99,7 @@ func (t Table) Insert(values Row) (Row, error) {
 }
 
 // Update changes the given fields of a row and returns the row, or nil when it does not exist.
-func (t Table) Update(id int, values Row) (Row, error) {
+func (t jsonTable) Update(id int, values Row) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -102,7 +117,7 @@ func (t Table) Update(id int, values Row) (Row, error) {
 }
 
 // Delete removes a row and tells whether it existed.
-func (t Table) Delete(id int) (bool, error) {
+func (t jsonTable) Delete(id int) (bool, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -117,7 +132,7 @@ func (t Table) Delete(id int) (bool, error) {
 	return true, t.write(rows)
 }
 
-func (t Table) read() (map[int]Row, error) {
+func (t jsonTable) read() (map[int]Row, error) {
 	content, err := os.ReadFile(t.file)
 
 	if errors.Is(err, fs.ErrNotExist) {
@@ -145,7 +160,7 @@ func (t Table) read() (map[int]Row, error) {
 	return rows, nil
 }
 
-func (t Table) write(rows map[int]Row) error {
+func (t jsonTable) write(rows map[int]Row) error {
 	if err := os.MkdirAll(filepath.Dir(t.file), 0o750); err != nil {
 		return err
 	}

@@ -52,7 +52,7 @@ with every failing field, and an unknown id answers `404`, all as RFC 9457 probl
 
 ## Requirements
 
-Go 1.26 or later. No other dependency.
+Go 1.26 or later. No other dependency, except the driver of your database when you use one.
 
 ## Contributing
 
