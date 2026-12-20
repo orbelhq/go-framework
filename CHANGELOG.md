@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `Throttle` counts concurrent requests of a process under a lock: parallel requests could read the same count and
+  go past the limit. Each client now has one cache entry, which expires with its window, instead of one file per
+  window that was never deleted.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added
