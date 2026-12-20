@@ -1,0 +1,13 @@
+package {{.Package}}
+
+import orbel "github.com/orbelhq/go-framework"
+
+// Resource is the JSON shape of {{.A}}.
+func Resource({{.Variable}} {{.Name}}) orbel.JSON {
+	return orbel.JSON{
+		"id": {{.Variable}}.ID,
+{{- range .Fields}}
+		"{{.JSON}}": {{$.Variable}}.{{.Go}},
+{{- end}}
+	}
+}

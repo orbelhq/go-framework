@@ -1,0 +1,72 @@
+package console_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestMakeResourceWritesADomain(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if err := os.WriteFile("go.mod", []byte("module shop\n\ngo 1.26.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Mkdir("routes", 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	out, code := run([]string{"make:resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
+
+	if code != 0 || !strings.Contains(out, "Add orderItems(r, app) to V1") {
+		t.Fatalf("make:resource = %d %s", code, out)
+	}
+
+	files := map[string]string{
+		"internal/orderitems/order_item.go":      "\tUserID int     `json:\"user_id\"`",
+		"internal/orderitems/resource.go":        `"price":   orderItem.Price,`,
+		"internal/orderitems/handler.go":         "orderitems *data.Repository[OrderItem]",
+		"internal/orderitems/orderitems_test.go": `"shop/routes"`,
+		"routes/order_items.go":                  `Summary("Show an order item")`,
+	}
+
+	root, _ := os.OpenRoot(".")
+
+	for file, want := range files {
+		if content, err := root.ReadFile(file); err != nil || !strings.Contains(string(content), want) {
+			t.Errorf("%s has no %s:\n%s", file, want, content)
+		}
+	}
+
+	if out, _ := run([]string{"make:resource", "Tag", "name:string", "--json"}, nil); !strings.Contains(out, `"routes":"tags(r, app)"`) {
+		t.Errorf("make:resource --json = %s", out)
+	}
+
+	if _, code := run([]string{"make:resource", "OrderItem", "name:string"}, nil); code != 1 {
+		t.Errorf("a second make:resource = %d", code)
+	}
+}
+
+func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, args := range [][]string{
+		{"make:resource"}, {"make:resource", "order", "name:string"}, {"make:resource", "Order"},
+		{"make:resource", "Order", "name:text"}, {"make:resource", "Order", "id:int"},
+	} {
+		if out, code := run(args, nil); code != 2 || !strings.Contains(out, "Usage: orbel make:resource") {
+			t.Errorf("%v = %d %s", args, code, out)
+		}
+	}
+
+	out, code := run([]string{"make:resource", "Type", "name:string", "--json"}, nil)
+
+	if code != 1 || !strings.Contains(out, "open routes/types.go") {
+		t.Errorf("without routes/ = %d %s", code, out)
+	}
+
+	if content, _ := os.ReadFile("internal/types/handler.go"); !strings.Contains(string(content), "item, err := h.types.Get") {
+		t.Errorf("a keyword is not a variable:\n%s", content)
+	}
+}
