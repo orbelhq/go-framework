@@ -5,6 +5,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Uploads: a `multipart/form-data` body (10 MB at most) gives its fields, typed by their rules, and its files.
+  The rules `file` and `image` (JPEG, PNG, GIF or WebP, read from the content), `max:2048` in KB for a file,
+  `r.Input().File("avatar")`, and `app.Upload(file, "avatars")` that stores it in `storage/uploads/avatars`
+  (`UPLOAD_PATH`) under a random name, without an extension a server or a browser could run.
+- `orbeltest`: `api.PostForm(path, orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", content)})`.
+- OpenAPI: a route with a file takes `multipart/form-data`, the file is a `binary` string.
+
+### Changed
+
+- `415` reads "Send the body as application/json, or multipart/form-data with files.", as in the PHP core.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added

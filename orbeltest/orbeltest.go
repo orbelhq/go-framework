@@ -7,10 +7,14 @@ package orbeltest
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,6 +32,7 @@ type Client struct {
 func New(t testing.TB, build func() *orbel.App) *Client {
 	t.Helper()
 	t.Setenv("STORAGE_PATH", t.TempDir())
+	t.Setenv("UPLOAD_PATH", t.TempDir())
 
 	return &Client{t: t, app: build()}
 }
@@ -50,6 +55,62 @@ func (c *Client) Put(path string, body any, headers ...string) *Response {
 // Patch sends body as JSON.
 func (c *Client) Patch(path string, body any, headers ...string) *Response {
 	return c.Request("PATCH", path, body, headers...)
+}
+
+// PostForm sends a multipart/form-data body: text fields and files.
+//
+//	api.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", png)})
+func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
+	c.t.Helper()
+
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+
+	for _, field := range slices.Sorted(maps.Keys(form)) {
+		if err := writeField(writer, field, form[field]); err != nil {
+			c.t.Fatalf("cannot write the form: %v", err)
+		}
+	}
+
+	if err := writer.Close(); err != nil {
+		c.t.Fatalf("cannot write the form: %v", err)
+	}
+
+	request := httptest.NewRequest("POST", path, &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+
+	return c.send(request, headers)
+}
+
+// Form is the body of PostForm: a string per text field, a File per file.
+type Form map[string]any
+
+// FormFile is a file of a Form.
+type FormFile struct {
+	Name    string
+	Content []byte
+}
+
+// File returns a file of a Form, named as the client would send it.
+func File(name string, content []byte) FormFile {
+	return FormFile{Name: name, Content: content}
+}
+
+func writeField(writer *multipart.Writer, field string, value any) error {
+	file, ok := value.(FormFile)
+
+	if !ok {
+		return writer.WriteField(field, fmt.Sprint(value))
+	}
+
+	part, err := writer.CreateFormFile(field, file.Name)
+
+	if err == nil {
+		_, err = part.Write(file.Content)
+	}
+
+	return err
 }
 
 // Delete sends a DELETE request.
@@ -79,6 +140,10 @@ func (c *Client) Request(method, path string, body any, headers ...string) *Resp
 		request.Header.Set("Content-Type", "application/json")
 	}
 
+	return c.send(request, headers)
+}
+
+func (c *Client) send(request *http.Request, headers []string) *Response {
 	for i := 0; i+1 < len(headers); i += 2 {
 		request.Header.Set(headers[i], headers[i+1])
 	}

@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"mime/multipart"
 	"net/http"
 	"strconv"
 
@@ -62,4 +63,11 @@ func (in Input) Bool(field string) bool {
 	value, _ := in[field].(bool)
 
 	return value
+}
+
+// File returns an uploaded file of a multipart/form-data request, validated with file or image, or nil.
+func (in Input) File(field string) *multipart.FileHeader {
+	file, _ := in[field].(*multipart.FileHeader)
+
+	return file
 }

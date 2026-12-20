@@ -2,11 +2,6 @@ package orbel
 
 import (
 	"cmp"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -19,8 +14,11 @@ import (
 
 var versionPrefix = regexp.MustCompile(`^/v[0-9]+(/|$)`)
 
-// maxBody is the largest body read, 1 MB.
-const maxBody = 1 << 20
+// maxBody is the largest JSON body read, 1 MB; maxForm the largest multipart/form-data body, 10 MB.
+const (
+	maxBody = 1 << 20
+	maxForm = 10 << 20
+)
 
 // ServeHTTP answers a request with an X-Request-Id: GET /health, then the middlewares and the route that matches
 // the path and the method.
@@ -141,6 +139,8 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 		return err
 	}
 
+	defer removeFiles(r)
+
 	request.session = session
 
 	result, err := route.handler(request)
@@ -210,70 +210,4 @@ func (a *App) request(r *http.Request, route *Route) (*Request, error) {
 	request.input = valid
 
 	return request, nil
-}
-
-// readInput reads the query string of a GET or HEAD, the JSON body otherwise.
-func readInput(r *http.Request, rules Rules) (map[string]any, error) {
-	if r.Method == "GET" || r.Method == "HEAD" {
-		return validation.Query(r.URL.Query(), rules), nil
-	}
-
-	content, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
-
-	if err != nil {
-		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
-	}
-
-	if strings.TrimSpace(string(content)) == "" {
-		return map[string]any{}, nil
-	}
-
-	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); !strings.HasSuffix(media, "json") {
-		return nil, problem.New(http.StatusUnsupportedMediaType, "Send the body as application/json.")
-	}
-
-	return decode(content)
-}
-
-func decode(content []byte) (map[string]any, error) {
-	var input map[string]any
-
-	if err := json.Unmarshal(content, &input); err != nil {
-		var syntax *json.SyntaxError
-
-		if errors.As(err, &syntax) {
-			return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
-		}
-
-		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
-	}
-
-	return input, nil
-}
-
-func readPage(r *http.Request) (data.Page, error) {
-	number, numberErr := positive(r.URL.Query().Get("page"), 1)
-	size, sizeErr := positive(r.URL.Query().Get("per_page"), data.DefaultSize)
-
-	if numberErr != nil || sizeErr != nil || size > data.MaxSize {
-		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxSize)
-
-		return data.Page{}, problem.New(http.StatusBadRequest, detail)
-	}
-
-	return data.Page{Number: number, Size: size}, nil
-}
-
-func positive(value string, fallback int) (int, error) {
-	if value == "" {
-		return fallback, nil
-	}
-
-	number, err := strconv.Atoi(value)
-
-	if err == nil && number < 1 {
-		err = errors.New("not positive")
-	}
-
-	return number, err
 }
