@@ -4,34 +4,19 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/problem"
 )
 
-// JSON is a JSON object, the usual shape of a resource: orbel.JSON{"id": user.ID, "name": user.Name}.
+// JSON is a JSON object of any shape, such as the data of a session: orbel.JSON{"user_id": 7}.
 type JSON = map[string]any
 
-// Rules maps a field to its validation rules: orbel.Rules{"email": "required|email", "name": "string|max:80"}.
-type Rules = map[string]string
-
-// Collection turns a page of models into a page of resources: orbel.Collection(users, Resource). It is
-// rendered as {"data": [...], "meta": {"page": 1, "per_page": 20, "total": 53, "last_page": 3}}.
-func Collection[T, U any](page data.Paginated[T], resource func(T) U) data.Paginated[U] {
-	items := make([]U, len(page.Items))
-
-	for i, item := range page.Items {
-		items[i] = resource(item)
-	}
-
-	return data.Paginated[U]{Items: items, Total: page.Total, Page: page.Page}
-}
-
 type paginated interface {
-	Meta() map[string]int
+	Meta() data.Meta
 	Data() any
 }
 
@@ -46,13 +31,17 @@ func body(result any) map[string]any {
 
 // location is the URL of what a POST created, when it has an "id": POST /v1/users → /v1/users/3.
 func location(path string, result any) string {
-	object, ok := result.(map[string]any)
+	var created struct {
+		ID json.RawMessage `json:"id"`
+	}
 
-	if !ok || object["id"] == nil {
+	content, err := json.Marshal(result)
+
+	if err != nil || json.Unmarshal(content, &created) != nil || len(created.ID) == 0 || string(created.ID) == "null" {
 		return ""
 	}
 
-	return fmt.Sprintf("%s/%v", path, object["id"])
+	return path + "/" + strings.Trim(string(created.ID), `"`)
 }
 
 func writeJSON(w http.ResponseWriter, status int, contentType string, value any) {

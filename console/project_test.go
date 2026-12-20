@@ -37,10 +37,16 @@ func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Se
 	return out.String(), code
 }
 
+// player is a row of the seeds of the tests.
+type player struct {
+	Name string `json:"name"`
+	Rank int    `json:"rank"`
+}
+
 func TestDbSeedFillsTheTables(t *testing.T) {
 	users := func(ctx context.Context, seed *data.Seeder) {
-		seed.Table(ctx, "users", 3, func(fake *data.Fake, n int) data.Row {
-			return data.Row{"name": fake.Name(), "rank": n}
+		seed.Table(ctx, "users", 3, func(fake *data.Fake, n int) any {
+			return player{Name: fake.Name(), Rank: n}
 		})
 	}
 	var out bytes.Buffer
@@ -74,7 +80,7 @@ func TestDbSeedWithoutSeeds(t *testing.T) {
 
 func TestDbSeedStopsAtTheFirstError(t *testing.T) {
 	broken := func(ctx context.Context, seed *data.Seeder) {
-		seed.Table(ctx, "users", 2, func(*data.Fake, int) data.Row { return data.Row{"bad": make(chan int)} })
+		seed.Table(ctx, "users", 2, func(*data.Fake, int) any { return data.Row{"bad": make(chan int)} })
 	}
 	calls := 0
 	counted := func(context.Context, *data.Seeder) { calls++ }

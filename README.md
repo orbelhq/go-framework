@@ -32,21 +32,28 @@ orbel serve
 
 Without the orbel command, `git clone https://github.com/orbelhq/go my-api`, then `go run ./cmd/orbel serve`.
 
-A route is one line in `routes/v1.go`:
+A route is one line in `routes/users.go`, with the struct of its input:
 
 ```go
 r.Post("/users", user.Create).
 	Summary("Create a user").
-	Rules(orbel.Rules{"email": "required|email|unique:users", "name": "required|string|max:80"})
+	Input(users.CreateParams{})
 ```
 
-and its handler returns a resource:
+```go
+type CreateParams struct {
+	Email string `json:"email" validate:"required,email,unique=users"`
+	Name  string `json:"name" validate:"required,max=80"`
+}
+```
+
+and its handler returns a response:
 
 ```go
 func (h *Handler) Create(r *orbel.Request) (any, error) {
-	user, err := h.users.Create(r.Context(), r.Input())
+	user, err := h.users.Create(r.Context(), orbel.Input[CreateParams](r))
 
-	return Resource(user), err
+	return NewResponse(user), err
 }
 ```
 

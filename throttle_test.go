@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -27,15 +28,15 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOK().AssertHeader("RateLimit-Limit", "2").AssertHeader("RateLimit-Remaining", "1")
-	client.Get("/v1/missing").AssertNotFound().AssertHeader("RateLimit-Remaining", "0")
+	want(t, client.Get("/v1/users"), http.StatusOK, header("RateLimit-Limit", "2"), header("RateLimit-Remaining", "1"))
+	want(t, client.Get("/v1/missing"), http.StatusNotFound, header("RateLimit-Remaining", "0"))
 
-	limited := client.Get("/v1/users").AssertStatus(429).AssertHeader("RateLimit-Remaining", "0").
-		AssertHeader("Content-Type", "application/problem+json")
-	reset := limited.Recorder.Header().Get("RateLimit-Reset")
+	limited := client.Get("/v1/users")
+	want(t, limited, 429, header("RateLimit-Remaining", "0"), header("Content-Type", "application/problem+json"))
+	reset := limited.Header.Get("RateLimit-Reset")
 
-	limited.AssertHeader("Retry-After", reset).AssertJSONPath("detail", "Retry in "+reset+" seconds.")
-	client.Get("/health").AssertOK().AssertHeader("RateLimit-Limit", "")
+	want(t, limited, 0, header("Retry-After", reset), body("detail", "Retry in "+reset+" seconds."))
+	want(t, client.Get("/health"), http.StatusOK, header("RateLimit-Limit", ""))
 }
 
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
@@ -57,7 +58,7 @@ func TestThrottleCountsConcurrentRequests(t *testing.T) {
 
 	for range 20 {
 		wait.Go(func() {
-			if app.Get("/v1/users").Recorder.Code == 429 {
+			if app.Get("/v1/users").Status == 429 {
 				lock.Lock()
 				limited++
 				lock.Unlock()
@@ -86,9 +87,9 @@ func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
 	})
 
 	dir := os.Getenv("CACHE_PATH")
-	client.Get("/v1/users").AssertOK()
+	want(t, client.Get("/v1/users"), http.StatusOK)
 	time.Sleep(1100 * time.Millisecond)
-	client.Get("/v1/users").AssertOK().AssertHeader("RateLimit-Remaining", "4")
+	want(t, client.Get("/v1/users"), http.StatusOK, header("RateLimit-Remaining", "4"))
 
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(files) != 1 {
 		t.Errorf("cache files = %v, want one", files)
@@ -115,5 +116,5 @@ func TestThrottleAnswers500WhenTheCacheFails(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertStatus(500).AssertHeader("RateLimit-Limit", "")
+	want(t, client.Get("/v1/users"), 500, header("RateLimit-Limit", ""))
 }

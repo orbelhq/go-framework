@@ -1,0 +1,23 @@
+package {{.Package}}
+
+// Response is the JSON of {{.A}}: the public contract of the API.
+type Response struct {
+	ID int `json:"id"`
+{{- range .Fields}}
+	{{.Go}} {{.CreateType}} `json:"{{.JSON}}"`
+{{- end}}
+}
+
+// NewResponse is the response of {{.A}}. A conversion works while both types have the same fields: once the
+// response hides or adds one, fill it field by field.
+func NewResponse({{.Variable}} {{.Name}}) Response {
+	return Response({{.Variable}})
+}
+
+// Example is {{.A}} as the API shows it, for the documentation of the routes.
+var Example = Response{
+	ID: 1,
+{{- range .Fields}}{{if not .Nullable}}
+	{{.Go}}: {{.Example}},
+{{- end}}{{end}}
+}

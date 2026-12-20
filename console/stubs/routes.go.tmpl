@@ -6,28 +6,13 @@ import (
 	"{{.Module}}/internal/{{.Package}}"
 )
 
-// create{{.Name}}Rules are the rules of the body of POST /{{.Path}}; change{{.Name}}Rules, of PATCH, takes the same
-// fields, each optional.
-var (
-	create{{.Name}}Rules = orbel.Rules{
-{{- range .Fields}}
-		"{{.JSON}}": "{{if .Required}}required|{{end}}{{.Rule}}",
-{{- end}}
-	}
-	change{{.Name}}Rules = orbel.Rules{
-{{- range .Fields}}
-		"{{.JSON}}": "{{.Rule}}",
-{{- end}}
-	}
-)
-
 // {{.Routes}} declares the routes of {{.Plural}} in a version: {{.Routes}}(r, app) in V{{.Version}}.
 func {{.Routes}}(r *orbel.Router, app *orbel.App) {
-	{{.Variable}} := {{.Package}}.NewHandler(app)
+	{{.Variable}} := {{.Package}}.NewHandler(app.Storage)
 
 	r.Get("/{{.Path}}", {{.Variable}}.List).
 		Summary("List the {{.Plural}}").
-		Returns([]orbel.JSON{ {{- .Package}}.Example})
+		Returns([]{{.Package}}.Response{ {{- .Package}}.Example})
 
 	r.Get("/{{.Path}}/{id}", {{.Variable}}.Get).
 		Summary("Show {{.A}}").
@@ -35,12 +20,12 @@ func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 
 	r.Post("/{{.Path}}", {{.Variable}}.Create).
 		Summary("Create {{.A}}").
-		Rules(create{{.Name}}Rules).
+		Input({{.Package}}.CreateParams{}).
 		Returns({{.Package}}.Example)
 
 	r.Patch("/{{.Path}}/{id}", {{.Variable}}.Update).
 		Summary("Change {{.A}}").
-		Rules(change{{.Name}}Rules).
+		Input({{.Package}}.UpdateParams{}).
 		Returns({{.Package}}.Example)
 
 	r.Delete("/{{.Path}}/{id}", {{.Variable}}.Delete).

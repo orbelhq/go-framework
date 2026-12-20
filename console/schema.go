@@ -40,9 +40,9 @@ func schemaFields(body schema) []field {
 			rule = "string"
 		}
 
-		f := field{Go: goName(name), JSON: name, Required: slices.Contains(body.Required, name)}
+		f := field{Go: goName(name), JSON: name, Required: slices.Contains(body.Required, name), Nullable: nullable}
 		f.Type, f.Example = cmp.Or(goTypes[rule], "string"), property.example(rule)
-		f.Rule = strings.Join(slices.Concat(nullableRule(nullable), []string{rule}, property.bounds()), "|")
+		f.Tag = strings.Join(slices.Concat(nullableRule(nullable), formatTag(rule), property.bounds()), ",")
 		fields = append(fields, f)
 	}
 
@@ -70,7 +70,16 @@ func (s schema) kind() (string, bool) {
 	return kind, nullable
 }
 
-// bounds are the min, max and in rules of the schema.
+// formatTag is the validate tag of a format such as email; the other rules come from the Go type.
+func formatTag(rule string) []string {
+	if slices.Contains(slices.Collect(maps.Values(formatRules)), rule) {
+		return []string{rule}
+	}
+
+	return nil
+}
+
+// bounds are the min, max and oneof rules of the schema, as validate tags.
 func (s schema) bounds() []string {
 	var rules []string
 
@@ -82,7 +91,7 @@ func (s schema) bounds() []string {
 		{"max", s.MaxLength}, {"max", s.Maximum}, {"max", s.MaxItems},
 	} {
 		if bound.value != nil {
-			rules = append(rules, bound.rule+":"+strconv.FormatFloat(*bound.value, 'f', -1, 64))
+			rules = append(rules, bound.rule+"="+strconv.FormatFloat(*bound.value, 'f', -1, 64))
 		}
 	}
 
@@ -93,7 +102,7 @@ func (s schema) bounds() []string {
 			values[i] = fmt.Sprint(value)
 		}
 
-		rules = append(rules, "in:"+strings.Join(values, ","))
+		rules = append(rules, "oneof="+strings.Join(values, " "))
 	}
 
 	return rules

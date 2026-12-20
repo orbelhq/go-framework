@@ -5,6 +5,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking.** The input of a route is a struct: `.Input(users.CreateParams{})` replaces `.Rules(orbel.Rules{...})`.
+  Its rules come from the Go types and the `validate` tags of its fields (`validate:"required,email,max=80"`,
+  `oneof=draft published`, `unique=users`), and the handler reads it with `orbel.Input[users.CreateParams](r)`.
+  `orbel.Rules`, `orbel.Input` (the map) and `r.Input()` are gone.
+- **Breaking.** `data.Repository[T]` is `data.Store[T]` (`data.NewStore[User](app.Storage)`); `Create`, `Update`,
+  `Paginate` and the rows of `Seeder.Table` take structs, read through their json tags.
+- **Breaking.** `orbel.Collection(page, Resource)` is `data.MapPage(page, NewResponse)`: a response is a struct with
+  json tags, so the JSON keys keep the order of its fields.
+- **Breaking.** `orbeltest.Response` gives `Status`, `Header` and `Body`, and `Decode(&v)` reads its JSON: tests
+  compare them with plain `if`, the assertions `AssertOK`, `AssertJSONPath`... are gone.
+- `make:resource` and `make:api` write the model, `CreateParams` and `UpdateParams` with their tags, the `Response`
+  and a test of plain Go.
+
+### Fixed
+
+- The `meta` of a page keeps the order `page`, `per_page`, `total`, `last_page`.
+
 ## [0.8.3] - 2026-12-20
 
 ### Fixed

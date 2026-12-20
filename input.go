@@ -8,7 +8,9 @@ import (
 	"io"
 	"math"
 	"mime"
+	"mime/multipart"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -19,7 +21,7 @@ import (
 
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
 // otherwise.
-func readInput(r *http.Request, rules Rules) (map[string]any, error) {
+func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) {
 	if reads(r.Method) {
 		return validation.Cast(r.URL.Query(), rules), nil
 	}
@@ -51,7 +53,7 @@ func readInput(r *http.Request, rules Rules) (map[string]any, error) {
 
 // readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
 // of each field.
-func readForm(r *http.Request, rules Rules) (map[string]any, error) {
+func readForm(r *http.Request, rules validation.Rules) (map[string]any, error) {
 	r.Body = http.MaxBytesReader(nil, r.Body, maxForm)
 
 	if err := r.ParseMultipartForm(maxBody); err != nil {
@@ -134,4 +136,37 @@ func readBody(r *http.Request) ([]byte, error) {
 	}
 
 	return content, err
+}
+
+// bind fills a new value of the input type with the validated fields: the files as they are, the others through
+// their json tags.
+func bind(input reflect.Type, valid map[string]any) (any, error) {
+	files, values := map[string]any{}, map[string]any{}
+
+	for name, value := range valid {
+		if _, ok := value.(*multipart.FileHeader); ok {
+			files[name] = value
+		} else {
+			values[name] = value
+		}
+	}
+
+	target := reflect.New(input)
+	content, err := json.Marshal(values)
+
+	if err == nil {
+		err = json.Unmarshal(content, target.Interface())
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("the input does not fit %s: %w", input, err)
+	}
+
+	for i := range input.NumField() {
+		if file, ok := files[validation.JSONName(input.Field(i))]; ok {
+			target.Elem().Field(i).Set(reflect.ValueOf(file))
+		}
+	}
+
+	return target.Elem().Interface(), nil
 }

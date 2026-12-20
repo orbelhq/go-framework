@@ -23,8 +23,9 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 
 	files := map[string]string{
 		"internal/orderitems/order_item.go":      "\tUserID int     `json:\"user_id\"`",
-		"internal/orderitems/resource.go":        `"price":   orderItem.Price,`,
-		"internal/orderitems/handler.go":         "orderitems *data.Repository[OrderItem]",
+		"internal/orderitems/params.go":          "Price  float64 `json:\"price\" validate:\"required\"`",
+		"internal/orderitems/response.go":        "return Response(orderItem)",
+		"internal/orderitems/handler.go":         "orderitems *data.Store[OrderItem]",
 		"internal/orderitems/orderitems_test.go": `"shop/routes"`,
 		"routes/order_items.go":                  `Summary("Show an order item")`,
 		"routes/v1.go":                           "\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}",

@@ -10,8 +10,8 @@ import (
 // Returns documents the response of the route in the OpenAPI document with an example: its schema is read from
 // the example. A slice documents a page, with its meta:
 //
-//	r.Get("/users/{id}", user.Get).Returns(users.Resource(users.User{ID: 1, Name: "Ada"}))
-//	r.Get("/users", user.List).Returns([]orbel.JSON{users.Resource(users.User{ID: 1, Name: "Ada"})})
+//	r.Get("/users/{id}", user.Get).Returns(users.Response{ID: 1, Name: "Ada"})
+//	r.Get("/users", user.List).Returns([]users.Response{{ID: 1, Name: "Ada"}})
 func (route *Route) Returns(example any) *Route {
 	route.example = example
 

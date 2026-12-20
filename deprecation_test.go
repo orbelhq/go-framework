@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"net/http"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -23,11 +24,9 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOK().
-		AssertHeader("Deprecation", "@1797724800").
-		AssertHeader("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT")
-	client.Get("/v1/users/99").AssertNotFound().AssertHeader("Deprecation", "@1797724800")
-	client.Get("/v2/ping").AssertOK().AssertHeader("Deprecation", "").AssertHeader("Sunset", "")
+	want(t, client.Get("/v1/users"), http.StatusOK, header("Deprecation", "@1797724800"), header("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT"))
+	want(t, client.Get("/v1/users/99"), http.StatusNotFound, header("Deprecation", "@1797724800"))
+	want(t, client.Get("/v2/ping"), http.StatusOK, header("Deprecation", ""), header("Sunset", ""))
 }
 
 func TestDeprecateWithoutSunset(t *testing.T) {
@@ -43,7 +42,7 @@ func TestDeprecateWithoutSunset(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOK().AssertHeader("Deprecation", "@1797724800").AssertHeader("Sunset", "")
+	want(t, client.Get("/v1/users"), http.StatusOK, header("Deprecation", "@1797724800"), header("Sunset", ""))
 }
 
 func TestDeprecateRefusesAWrongDate(t *testing.T) {

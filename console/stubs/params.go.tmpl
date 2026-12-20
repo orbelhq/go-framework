@@ -1,0 +1,15 @@
+package {{.Package}}
+
+// CreateParams is the body of POST /v{{.Version}}/{{.Path}}.
+type CreateParams struct {
+{{- range .Fields}}
+	{{.Go}} {{.CreateType}} `json:"{{.JSON}}{{if not .Required}},omitempty{{end}}"{{with .CreateTag}} validate:"{{.}}"{{end}}`
+{{- end}}
+}
+
+// UpdateParams is the body of PATCH /v{{.Version}}/{{.Path}}/1: only the fields sent change.
+type UpdateParams struct {
+{{- range .Fields}}
+	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},omitempty"{{with .Tag}} validate:"{{.}}"{{end}}`
+{{- end}}
+}

@@ -1,22 +1,50 @@
 package {{.Package}}_test
 
 import (
+	"net/http"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
+	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/orbeltest"
 
+	"{{.Module}}/internal/{{.Package}}"
 	"{{.Module}}/routes"
 )
 
-func Test{{.Name}}IsCreatedShownThenDeleted(t *testing.T) {
+func Test{{.Name}}IsCreatedShownListedThenDeleted(t *testing.T) {
 	api := orbeltest.New(t, routes.API)
 
-	api.Post("/v{{.Version}}/{{.Path}}", orbel.JSON{ {{- range $i, $f := .Fields}}{{if $i}}, {{end}}"{{$f.JSON}}": {{$f.Example}}{{end -}} }).
-		AssertCreated().
-		AssertHeader("Location", "/v{{.Version}}/{{.Path}}/1")
-	api.Get("/v{{.Version}}/{{.Path}}/1").AssertOK().AssertJSONPath("data.id", 1)
-	api.Get("/v{{.Version}}/{{.Path}}").AssertOK().AssertJSONPath("meta.total", 1)
-	api.Delete("/v{{.Version}}/{{.Path}}/1").AssertNoContent()
-	api.Get("/v{{.Version}}/{{.Path}}/1").AssertNotFound()
+	created := api.Post("/v{{.Version}}/{{.Path}}", {{.Package}}.CreateParams{
+{{- range .Fields}}{{if not .Nullable}}
+		{{.Go}}: {{.Example}},
+{{- end}}{{end}}
+	})
+
+	if created.Status != http.StatusCreated || created.Header.Get("Location") != "/v{{.Version}}/{{.Path}}/1" {
+		t.Fatalf("POST /v{{.Version}}/{{.Path}} = %d, Location %q; body: %s", created.Status, created.Header.Get("Location"), created.Body)
+	}
+
+	var shown struct{ Data {{.Package}}.Response }
+
+	api.Get("/v{{.Version}}/{{.Path}}/1").Decode(&shown)
+
+	if shown.Data.ID != 1 {
+		t.Errorf("GET /v{{.Version}}/{{.Path}}/1 = %+v, want id 1", shown.Data)
+	}
+
+	var list struct{ Meta data.Meta }
+
+	api.Get("/v{{.Version}}/{{.Path}}").Decode(&list)
+
+	if list.Meta.Total != 1 {
+		t.Errorf("GET /v{{.Version}}/{{.Path}} total = %d, want 1", list.Meta.Total)
+	}
+
+	if deleted := api.Delete("/v{{.Version}}/{{.Path}}/1"); deleted.Status != http.StatusNoContent {
+		t.Errorf("DELETE /v{{.Version}}/{{.Path}}/1 = %d, want 204", deleted.Status)
+	}
+
+	if missing := api.Get("/v{{.Version}}/{{.Path}}/1"); missing.Status != http.StatusNotFound {
+		t.Errorf("GET of a deleted {{.Singular}} = %d, want 404", missing.Status)
+	}
 }

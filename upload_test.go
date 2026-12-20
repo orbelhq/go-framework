@@ -2,6 +2,8 @@ package orbel_test
 
 import (
 	"encoding/json"
+	"mime/multipart"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -14,6 +16,18 @@ import (
 // png is the smallest PNG header that content sniffing reads as image/png.
 var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
 
+// Avatar is the form of POST /v1/avatars; Attachment the form of POST /v1/files.
+type (
+	Avatar struct {
+		Name   string                `json:"name" validate:"required"`
+		Rank   int                   `json:"rank"`
+		Avatar *multipart.FileHeader `json:"avatar" validate:"required,image,max=1"`
+	}
+	Attachment struct {
+		File *multipart.FileHeader `json:"file" validate:"required"`
+	}
+)
+
 func avatars() (*orbel.App, error) {
 	app, err := orbel.New()
 
@@ -23,13 +37,14 @@ func avatars() (*orbel.App, error) {
 
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
 		r.Post("/avatars", func(r *orbel.Request) (any, error) {
-			path, err := app.Upload(r.Input().File("avatar"), "avatars")
+			in := orbel.Input[Avatar](r)
+			path, err := app.Upload(in.Avatar, "avatars")
 
-			return orbel.JSON{"name": r.Input().String("name"), "rank": r.Input().Int("rank"), "path": path}, err
-		}).Rules(orbel.Rules{"name": "required|string", "rank": "integer", "avatar": "required|image|max:1"})
+			return orbel.JSON{"name": in.Name, "rank": in.Rank, "path": path}, err
+		}).Input(Avatar{})
 		r.Post("/files", func(r *orbel.Request) (any, error) {
-			return app.Upload(r.Input().File("file"), "Bad Folder")
-		}).Rules(orbel.Rules{"file": "required|file"})
+			return app.Upload(orbel.Input[Attachment](r).File, "Bad Folder")
+		}).Input(Attachment{})
 	})
 
 	return app, nil
@@ -38,11 +53,9 @@ func avatars() (*orbel.App, error) {
 func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 	form := orbeltest.Form{"name": "Ada", "rank": 2, "avatar": orbeltest.File("ada.PNG", png)}
-	response := client.PostForm("/v1/avatars", form).
-		AssertCreated().
-		AssertJSONPath("data.name", "Ada").
-		AssertJSONPath("data.rank", 2)
-	path, _ := response.JSONPath("data.path").(string)
+	response := client.PostForm("/v1/avatars", form)
+	want(t, response, http.StatusCreated, body("data.name", "Ada"), body("data.rank", 2))
+	path, _ := jsonPath(t, response, "data.path").(string)
 
 	if !strings.HasPrefix(path, "uploads/avatars/") || !strings.HasSuffix(path, ".png") || len(path) != 36 {
 		t.Fatalf("path = %q", path)
@@ -64,32 +77,23 @@ func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 func TestAnUploadIsValidated(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", []byte("<?php"))}).
-		AssertUnprocessable().
-		AssertJSONPath("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."})
+	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", []byte("<?php"))}), http.StatusUnprocessableEntity, body("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}))
 	large := slices.Concat(png, make([]byte, 2048))
-	client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", large)}).
-		AssertJSONPath("errors.avatar", []string{"The avatar field must be at most 1 KB."})
-	client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": "x"}).
-		AssertJSONPath("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."})
-	client.PostForm("/v1/files", orbeltest.Form{"file": "text"}).
-		AssertJSONPath("errors.file", []string{"The file field must be an uploaded file."})
-	client.PostForm("/v1/files", orbeltest.Form{"file": orbeltest.File("a.txt", []byte("a"))}).AssertStatus(500)
-	client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain").
-		AssertStatus(415).
-		AssertJSONPath("detail", "Send the body as application/json, or multipart/form-data with files.")
-	client.Request("POST", "/v1/avatars", nil, "Content-Type", "multipart/form-data").
-		AssertStatus(400).
-		AssertJSONPath("detail", "The request body is not a valid multipart form.")
+	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", large)}), 0, body("errors.avatar", []string{"The avatar field must be at most 1 KB."}))
+	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": "x"}), 0, body("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}))
+	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": "text"}), 0, body("errors.file", []string{"The file field must be an uploaded file."}))
+	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": orbeltest.File("a.txt", []byte("a"))}), 500)
+	want(t, client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain"), 415, body("detail", "Send the body as application/json, or multipart/form-data with files."))
+	want(t, client.Request("POST", "/v1/avatars", nil, "Content-Type", "multipart/form-data"), 400, body("detail", "The request body is not a valid multipart form."))
 }
 
 func TestARunnableExtensionIsNeverKept(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
 	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext"} {
-		path, _ := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)}).
-			AssertCreated().
-			JSONPath("data.path").(string)
+		response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
+		want(t, response, http.StatusCreated)
+		path, _ := jsonPath(t, response, "data.path").(string)
 
 		if strings.Contains(path[len("uploads/avatars/"):], ".") {
 			t.Errorf("%s stored as %s", name, path)
