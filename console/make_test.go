@@ -59,6 +59,12 @@ func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
 		}
 	}
 
+	// A wrong field says only what is wrong: the model name is right.
+	if out, _ := run(t, []string{"make:resource", "Product", "price:integer"}, nil); strings.Contains(out, "PascalCase") ||
+		!strings.Contains(out, `"price:integer" is not a field`) {
+		t.Errorf("a wrong field = %s", out)
+	}
+
 	out, code := run(t, []string{"make:resource", "Type", "name:string", "--json"}, nil)
 
 	if code != 1 || !strings.Contains(out, "open routes/types.go") {

@@ -31,7 +31,7 @@ type Table interface {
 	Insert(ctx context.Context, values Row) (Row, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
 	Update(ctx context.Context, id int, values Row) (Row, error)
-	// Delete removes a row and tells whether it existed.
+	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row.
 	Delete(ctx context.Context, id int) (bool, error)
 }
 
@@ -66,7 +66,7 @@ func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any
 	matching := []Row{}
 
 	for id, row := range rows {
-		if row = withID(id, row); matches(row, query) {
+		if row = withID(id, row); row != nil && matches(row, query) {
 			matching = append(matching, row)
 		}
 	}
@@ -118,7 +118,8 @@ func (t jsonTable) Update(ctx context.Context, id int, values Row) (Row, error) 
 	return withID(id, rows[id]), t.write(rows)
 }
 
-// Delete removes a row and tells whether it existed.
+// Delete removes a row and tells whether it existed. Its id stays in the file as null, so that no new row takes it,
+// as with an auto-increment key in SQL.
 func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
@@ -129,12 +130,13 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 		return false, err
 	}
 
-	delete(rows, id)
+	rows[id] = nil
 
 	return true, t.write(rows)
 }
 
-// read reads the rows of the file, unless the request is already canceled: the lock may have waited.
+// read reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted row
+// is nil.
 func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -159,7 +161,7 @@ func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
 	rows := map[int]Row{}
 
 	for key, row := range stored {
-		if id, err := strconv.Atoi(key); err == nil && row != nil {
+		if id, err := strconv.Atoi(key); err == nil {
 			rows[id] = row
 		}
 	}
