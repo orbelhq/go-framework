@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
 ### Fixed
 
 - A value that passes the rules but does not fit the Go type of its field, such as `["a", 1]` for a `[]string`,
@@ -256,7 +258,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/orbelhq/go-framework/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/orbelhq/go-framework/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/orbelhq/go-framework/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/orbelhq/go-framework/compare/v0.8.1...v0.8.2
