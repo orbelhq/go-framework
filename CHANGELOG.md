@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 
 - Versioned routes: `app.Version(1, routes.V1)` serves a version under `/v1`, `Accept-Version: 1` selects it
@@ -23,3 +25,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `console`: the project command, with `list`, `routes`, `check` and `serve`, and `--json` output.
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
+
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/orbelhq/go-framework/releases/tag/v0.1.0
