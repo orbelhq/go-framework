@@ -2,6 +2,8 @@ package orbel_test
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -50,6 +52,7 @@ func api() *orbel.App {
 		})
 		r.Get("/conflict", func(*orbel.Request) (any, error) { return nil, problem.New(409, "Taken.") })
 		r.Get("/crash", func(*orbel.Request) (any, error) { return nil, errors.New("database password leaked") })
+		r.Get("/panic", func(*orbel.Request) (any, error) { panic("index out of range") })
 	})
 
 	return app
@@ -147,6 +150,7 @@ func TestErrorsAreProblemDetails(t *testing.T) {
 
 	client.Get("/v1/conflict").AssertStatus(409).AssertJSONPath("title", "Conflict").AssertJSONPath("detail", "Taken.")
 	client.Get("/v1/crash").AssertStatus(500).AssertJSONPath("detail", nil)
+	client.Get("/v1/panic").AssertStatus(500).AssertJSONPath("detail", nil).AssertHeader("X-Content-Type-Options", "nosniff")
 }
 
 func TestDebugShowsTheMessageOfAnInternalError(t *testing.T) {
@@ -155,6 +159,22 @@ func TestDebugShowsTheMessageOfAnInternalError(t *testing.T) {
 	client := orbeltest.New(t, api)
 
 	client.Get("/v1/crash").AssertStatus(500).AssertJSONPath("detail", "database password leaked")
+	client.Get("/v1/panic").AssertStatus(500).AssertJSONPath("title", "Internal Server Error")
+}
+
+func TestAnAbortedHandlerStillAbortsTheConnection(t *testing.T) {
+	app := orbel.New()
+	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+		r.Get("/abort", func(*orbel.Request) (any, error) { panic(http.ErrAbortHandler) })
+	})
+
+	defer func() {
+		if got := recover(); got != http.ErrAbortHandler {
+			t.Errorf("recover() = %v, want http.ErrAbortHandler", got)
+		}
+	}()
+
+	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/v1/abort", nil))
 }
 
 func TestHealthAnswersOk(t *testing.T) {

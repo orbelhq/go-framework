@@ -17,6 +17,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel make:resource` adds the routes call to `V1` itself, and writes the rules of the routes as variables
   (`createProductRules`, `changeProductRules`) and the example on one line per field.
 
+### Security
+
+- A panic in a handler answers `500` as a problem, logged with its stack, instead of dropping the connection; its
+  message only reaches the client in debug. `http.ErrAbortHandler` still aborts the connection.
+- `App.Run` sets read, write and idle timeouts (1 min, 1 min, 2 min) besides the header timeout, so a slow client
+  cannot hold a connection open.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
