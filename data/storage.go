@@ -23,7 +23,8 @@ type Storage struct {
 }
 
 // NewStorage returns the storage of the folder. Every table of a storage shares one lock, so concurrent requests
-// never lose a write.
+// never lose a write. The lock is the one of a process: run a single process on JSON tables, and use the database
+// storage for several.
 func NewStorage(path string) *Storage {
 	return &Storage{path: path, lock: &sync.Mutex{}}
 }

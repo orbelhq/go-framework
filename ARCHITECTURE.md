@@ -3,18 +3,24 @@
 ## Request flow
 
 ```text
+App.Run on 127.0.0.1, in debug     → 421 for a Host that is not localhost (orbel.go): no DNS rebinding
 net/http → App.ServeHTTP (handler.go): X-Request-Id, one log line in debug (requestid.go), default headers
                                        (semantics.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}
   2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. middlewares of app.Use         → CORS (middleware.go), Throttle (throttle.go), first one outermost
+     POST /mcp                      → the routes marked MCP() as tools (mcp.go): application/json only (415), no
+                                       foreign Origin (403); a tool call goes through the middlewares, and a tool
+                                       that requires a session is only listed to a request that has one
   4. Accept-Version: 1              → /users becomes /v1/users
   5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET;
                                        Deprecation and Sunset for a deprecated version (deprecation.go)
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
-  7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
+  7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415); multipart/form-data
+                                       only on a route that takes a file (input.go)
   8. validate it with route rules   → 422 with every failing field
-  9. If-Match of PUT, PATCH, DELETE → 412 when it does not name the ETag of the GET (conditional.go)
+  9. If-Match of PUT, PATCH, DELETE → 412 when it does not name the ETag of the GET (conditional.go), read with
+                                       the session and the input of the GET route
  10. call the handler               → (result, error)
  11. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...};
                                        a GET has an ETag and answers 304 to a matching If-None-Match;

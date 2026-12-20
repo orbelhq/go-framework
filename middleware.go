@@ -29,7 +29,8 @@ const corsMaxAge = 600
 
 // CORS lets browsers call the API from other origins: app.Use(orbel.CORS("https://app.example.com")). With no
 // origin, any origin is allowed. It answers preflight requests itself and adds the CORS headers to every other
-// response, errors included.
+// response, errors included. With a list of origins, every response names Origin in Vary, the refused ones too, so
+// that a shared cache never gives the answer of one origin to another.
 func CORS(origins ...string) Middleware {
 	if len(origins) == 0 {
 		origins = []string{"*"}
@@ -37,7 +38,7 @@ func CORS(origins ...string) Middleware {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			origin := allowedOrigin(origins, r.Header.Get("Origin"))
+			origin := allowedOrigin(w.Header(), origins, r.Header.Get("Origin"))
 
 			if origin == "" {
 				next.ServeHTTP(w, r)
@@ -72,23 +73,21 @@ func preflight(w http.ResponseWriter, r *http.Request) {
 
 func setOrigin(header http.Header, origin string) {
 	header.Set("Access-Control-Allow-Origin", origin)
-
-	if origin != "*" {
-		header.Add("Vary", "Origin")
-	}
 }
 
-// allowedOrigin is the value of Access-Control-Allow-Origin, or "" when the request has no allowed origin.
-func allowedOrigin(origins []string, origin string) string {
-	if origin == "" {
+// allowedOrigin is the value of Access-Control-Allow-Origin, or "" when the request has no allowed origin. With a
+// list of origins, the response depends on Origin: Vary names it.
+func allowedOrigin(header http.Header, origins []string, origin string) string {
+	if !slices.Contains(origins, "*") {
+		header.Add("Vary", "Origin")
+	}
+
+	switch {
+	case origin == "":
 		return ""
-	}
-
-	if slices.Contains(origins, "*") {
+	case slices.Contains(origins, "*"):
 		return "*"
-	}
-
-	if slices.Contains(origins, origin) {
+	case slices.Contains(origins, origin):
 		return origin
 	}
 

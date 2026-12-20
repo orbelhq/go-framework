@@ -1,9 +1,12 @@
 package orbel_test
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"testing"
 
+	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
@@ -49,4 +52,39 @@ func TestIfMatchAnswers412WhenTheResourceChanged(t *testing.T) {
 	want(t, client.Delete("/v1/users/1", "If-Match", "*"), http.StatusPreconditionFailed,
 		body("detail", "The resource of If-Match does not exist."))
 	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}), http.StatusNotFound)
+}
+
+// vault has a GET that requires a session beside a DELETE that does not, and a GET that reads its query.
+func vault() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err != nil {
+		return nil, err
+	}
+
+	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+		r.Get("/vault/{id}", func(*orbel.Request) (any, error) { return orbel.JSON{"pin": "4242"}, nil }).RequireSession()
+		r.Delete("/vault/{id}", func(*orbel.Request) (any, error) { return nil, nil })
+		r.Get("/notes", func(r *orbel.Request) (any, error) { return orbel.Input[Signup](r), nil }).Input(Signup{})
+		r.Put("/notes", func(*orbel.Request) (any, error) { return nil, nil })
+	})
+
+	return app, nil
+}
+
+func TestIfMatchReadsTheGetRouteAsAGetRequestWould(t *testing.T) {
+	client := orbeltest.New(t, vault)
+	guessed := `"` + base64.RawURLEncoding.EncodeToString(sha(`{"data":{"pin":"4242"}}` + "\n")[:16]) + `"`
+
+	want(t, client.Delete("/v1/vault/1", "If-Match", guessed), http.StatusUnauthorized)
+	want(t, client.Delete("/v1/vault/1", "If-Match", `"wrong"`), http.StatusUnauthorized)
+	want(t, client.Put("/notes?name=Ada&email=ada@example.com", nil, "Accept-Version", "1", "If-Match", `"wrong"`),
+		http.StatusPreconditionFailed)
+	want(t, client.Put("/notes", nil, "Accept-Version", "1", "If-Match", `"wrong"`), http.StatusUnprocessableEntity)
+}
+
+func sha(text string) []byte {
+	sum := sha256.Sum256([]byte(text))
+
+	return sum[:]
 }

@@ -98,6 +98,11 @@ func TestAWrongSettingIsAnError(t *testing.T) {
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("SESSION_LIFETIME", "two hours")
 	assertNewFails(t, `orbel: SESSION_LIFETIME must be an integer, not "two hours"`)
+
+	for _, lifetime := range []string{"0", "-60"} {
+		t.Setenv("SESSION_LIFETIME", lifetime)
+		assertNewFails(t, "orbel: SESSION_LIFETIME must be 1 second or more, not "+lifetime)
+	}
 }
 
 func assertNewFails(t *testing.T, message string) {

@@ -52,7 +52,8 @@ func TestDocsAreServedInDebugOnly(t *testing.T) {
 	want(t, page, http.StatusOK, header("Content-Type", "text/html; charset=utf-8"))
 	policy := page.Header.Get("Content-Security-Policy")
 
-	if !strings.Contains(string(page.Body), "<script nonce=") || !strings.Contains(policy, "'nonce-") {
+	if !strings.Contains(string(page.Body), "<script nonce=") || !strings.Contains(policy, "'nonce-") ||
+		!strings.Contains(policy, "frame-ancestors 'none'") {
 		t.Errorf("Content-Security-Policy = %q", policy)
 	}
 }

@@ -137,3 +137,36 @@ func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
 		t.Errorf("without app.Version = %d %s", code, out)
 	}
 }
+
+// hostile is a document whose enums and bounds try to write code in the generated domain.
+const hostile = `{"paths": {"/v1/widgets": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+	"required": ["kind", "label"], "properties": {
+		"kind": {"type": "string", "enum": [["]string{func() string { return \"x\" }()}[0"]]},
+		"label": {"type": "string", "enum": ["x` + "`" + `\n}\n//go:generate echo injected\ntype Z struct {\n\tY string ` + "`" + `"]},
+		"name": {"type": "string", "maxLength": -1}, "code": {"type": "string", "minLength": 1e12}
+	}}}}}}}}}`
+
+func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+
+	if err := os.WriteFile("openapi.json", []byte(hostile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, code := run(t, []string{"make:api"}, nil); code != 0 {
+		t.Fatalf("make:api = %d %s", code, out)
+	}
+
+	root, _ := os.OpenRoot("internal/widgets")
+
+	for _, file := range []string{"params.go", "response.go", "widgets_test.go"} {
+		content, err := root.ReadFile(file)
+		text := string(content)
+
+		if err != nil || strings.Contains(text, "func()") || strings.Contains(text, "go:generate") ||
+			strings.Contains(text, "oneof") || len(content) > 10_000 {
+			t.Errorf("%s holds code or a value of the document:\n%s", file, content)
+		}
+	}
+}

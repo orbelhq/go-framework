@@ -22,6 +22,7 @@ import (
 	"github.com/orbelhq/go-framework/config"
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/problem"
 )
 
 // Version is the version of Orbel.
@@ -93,6 +94,12 @@ type settings struct {
 func readSettings(env config.Env) (settings, error) {
 	logger, logErr := newLogger(env.Get("LOG_LEVEL", "info"))
 	lifetime, lifetimeErr := env.Int("SESSION_LIFETIME", 7200)
+
+	// A lifetime of 0 or less would keep the sessions in the cache forever.
+	if lifetimeErr == nil && lifetime < 1 {
+		lifetimeErr = fmt.Errorf("orbel: SESSION_LIFETIME must be 1 second or more, not %d", lifetime)
+	}
+
 	proxies, proxiesErr := trustedProxies(env.Get("TRUSTED_PROXIES", ""))
 	set := settings{logger: logger, lifetime: time.Duration(lifetime) * time.Second, proxies: proxies}
 
@@ -192,10 +199,51 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 
 // server serves the API with timeouts, so that a slow client cannot hold a connection forever.
 func (a *App) server(address string) *http.Server {
+	var handler http.Handler = a
+
+	host, _, _ := net.SplitHostPort(address)
+
+	switch {
+	case loopback(host) && a.Debug:
+		handler = a.localOnly()
+	case !loopback(host) && a.Debug:
+		a.Log.Warn("APP_DEBUG shows /docs, /openapi.json and the internal errors to every network: " +
+			"set APP_ENV=production, or HOST=127.0.0.1")
+	}
+
 	return &http.Server{
-		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
+		Addr: address, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
 	}
+}
+
+// localOnly answers 421 to a request whose Host is not this computer: in debug on 127.0.0.1, a page of another
+// site whose DNS name was rebound to 127.0.0.1 can never read the API, its /docs or its errors. Out of debug, a
+// proxy of the same computer may forward any Host.
+func (a *App) localOnly() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.Host)
+
+		if err != nil {
+			host = r.Host
+		}
+
+		if !loopback(host) {
+			r = withRequestID(w, r)
+			a.writeError(w, r, problem.New(http.StatusMisdirectedRequest, "This API only answers on localhost."))
+
+			return
+		}
+
+		a.ServeHTTP(w, r)
+	})
+}
+
+// loopback tells whether the host is this computer: localhost or a loopback address.
+func loopback(host string) bool {
+	address, err := netip.ParseAddr(strings.Trim(host, "[]"))
+
+	return strings.EqualFold(host, "localhost") || err == nil && address.Unmap().IsLoopback()
 }
 
 // pruneCache removes the expired entries of the cache at each interval while the API runs.

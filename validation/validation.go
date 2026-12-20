@@ -19,7 +19,9 @@ type Rules map[string]string
 // Errors maps each invalid field to its messages.
 type Errors map[string][]string
 
-// Unique tells whether no other row than id holds the value in the column of the table, for unique:users.
+// Unique tells whether no other row than id holds the value in the column of the table, for unique:users. It reads
+// the storage before the handler writes: two requests at once can both pass, so give the column a UNIQUE constraint
+// in its migration.
 type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
 
 // Validator checks input against rules. Unique reads the tables of unique:users; nil skips that rule.
@@ -66,6 +68,11 @@ func (v Validator) validateField(ctx context.Context, field string, value any, r
 	var messages []string
 
 	for _, rule := range rules {
+		// unique reads the storage: only with a value that passed every other rule.
+		if rule.Name == "unique" && (len(messages) > 0 || !scalar(value)) {
+			continue
+		}
+
 		message, err := v.check(ctx, rule, field, value, id)
 
 		if err != nil {
@@ -78,6 +85,16 @@ func (v Validator) validateField(ctx context.Context, field string, value any, r
 	}
 
 	return messages, nil
+}
+
+// scalar tells whether the value is text, a number or a boolean: the values a column holds.
+func scalar(value any) bool {
+	switch value.(type) {
+	case string, int, float64, bool:
+		return true
+	}
+
+	return false
 }
 
 func (v Validator) check(ctx context.Context, rule Rule, field string, value any, id int) (string, error) {

@@ -26,7 +26,7 @@ func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) bool {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+
-			"'; style-src 'nonce-"+nonce+"'; connect-src 'self'")
+			"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'")
 		writeBody(w, r, http.StatusOK, []byte(strings.ReplaceAll(docsPage, "{{nonce}}", nonce)))
 	default:
 		return false

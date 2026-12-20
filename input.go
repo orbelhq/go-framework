@@ -28,8 +28,13 @@ func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) 
 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 
-	if media == "multipart/form-data" {
+	if media == "multipart/form-data" && takesFiles(rules) {
 		return readForm(r, rules)
+	}
+
+	// A declared type that is not JSON is refused even without a body: a form of another site always declares one.
+	if media != "" && !strings.HasSuffix(media, "json") {
+		return nil, unsupportedMedia(rules)
 	}
 
 	content, err := readBody(r)
@@ -42,13 +47,36 @@ func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) 
 		return map[string]any{}, nil
 	}
 
-	if !strings.HasSuffix(media, "json") {
-		detail := "Send the body as application/json, or multipart/form-data with files."
-
-		return nil, problem.New(http.StatusUnsupportedMediaType, detail)
+	if media == "" {
+		return nil, unsupportedMedia(rules)
 	}
 
 	return decode(content)
+}
+
+// takesFiles tells whether a field of the rules is a file: only such a route reads multipart/form-data, which a page
+// of another site can send without a CORS preflight.
+func takesFiles(rules validation.Rules) bool {
+	for _, fieldRules := range rules {
+		for name := range strings.SplitSeq(fieldRules, "|") {
+			if name == "file" || name == "image" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form.
+func unsupportedMedia(rules validation.Rules) error {
+	detail := "Send the body as application/json."
+
+	if takesFiles(rules) {
+		detail = "Send the body as application/json, or multipart/form-data with files."
+	}
+
+	return problem.New(http.StatusUnsupportedMediaType, detail)
 }
 
 // readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file

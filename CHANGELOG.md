@@ -15,6 +15,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `Throttle` counts an IPv6 client by its `/64` network, so that a client cannot get a new counter by changing its
   address inside the block its provider hands out.
+- `make:api` copies an enum into the code only when its values are words or numbers, and bounds the length of a text
+  example: an OpenAPI document can no longer write Go code, nor stop the command with a negative or huge length.
+- A tool call of `POST /mcp` goes through the middlewares of `app.Use`, as the HTTP request of its route does.
+- `POST /mcp` takes `application/json` only (`415` otherwise) and refuses a foreign `Origin` (`403`), so that a page
+  of another site cannot call a tool; a tool that requires a session is only listed to a request that has one.
+- `If-Match` reads the `GET` route with its session and its input: a `401` when that route requires a session the
+  request does not have, never an answer that tells whether a guessed body is right.
+- A route reads `multipart/form-data` only when its input takes a file, and refuses a declared type that is not
+  JSON even without a body (`415`), as a page of another site can send such a form without a CORS preflight.
+- In debug on `127.0.0.1`, `App.Run` answers `421` to a request whose `Host` is not `localhost`, against DNS
+  rebinding; it warns when `APP_DEBUG` is on for every network.
+- `SESSION_LIFETIME` must be 1 second or more: 0 or less kept the sessions forever.
+- `unique` only asks the storage about a value that passed the other rules of its field: an array or an object
+  answered `500` with the database storage.
+- An upload keeps its extension only when it is on a list of images, documents, sound, video and archives.
+- `CORS` with a list of origins sends `Vary: Origin` on every response, and `/docs` forbids framing.
+- Go 1.26.12 at least, the first 1.26 release without a known vulnerability of the standard library; CI also runs
+  govulncheck with it.
 
 ## [0.11.0] - 2026-12-20
 
