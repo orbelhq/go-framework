@@ -214,22 +214,27 @@ func (a *App) request(r *http.Request, route *Route) (*Request, error) {
 		return nil, err
 	}
 
+	valid, err := a.validate(r, route, raw)
+
+	if err == nil && route.input != nil {
+		request.input, err = bind(route.input, valid)
+	}
+
+	return request, err
+}
+
+// validate checks the input against the rules of the route, and answers 422 with the errors of each field.
+func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[string]any, error) {
 	id, _ := strconv.Atoi(r.PathValue("id"))
 	validator := validation.Validator{Unique: a.Storage.Unique}
 	valid, errs, err := validator.Validate(r.Context(), raw, route.rules, id)
 
-	if err != nil {
-		return nil, err
+	if err != nil || len(errs) == 0 {
+		return valid, err
 	}
 
-	if len(errs) > 0 {
-		invalid := problem.New(http.StatusUnprocessableEntity, "The request is invalid.")
-		invalid.Extensions = map[string]any{"errors": errs}
+	invalid := problem.New(http.StatusUnprocessableEntity, "The request is invalid.")
+	invalid.Extensions = map[string]any{"errors": errs}
 
-		return nil, invalid
-	}
-
-	request.input = valid
-
-	return request, nil
+	return nil, invalid
 }

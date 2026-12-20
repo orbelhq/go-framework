@@ -7,40 +7,40 @@ import (
 
 // Handler answers the routes of {{.Plural}}. An unknown id answers 404 by itself.
 type Handler struct {
-	{{.Package}} *data.Repository[{{.Name}}]
+	{{.Package}} *data.Store[{{.Name}}]
 }
 
-// NewHandler stores the {{.Plural}} in the table {{.Table}}.
-func NewHandler(app *orbel.App) *Handler {
-	return &Handler{ {{- .Package}}: data.NewRepository[{{.Name}}](app.Storage)}
+// NewHandler keeps the {{.Plural}} in the table {{.Table}} of the storage.
+func NewHandler(storage *data.Storage) *Handler {
+	return &Handler{ {{- .Package}}: data.NewStore[{{.Name}}](storage)}
 }
 
 // List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
 func (h *Handler) List(r *orbel.Request) (any, error) {
-	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), r.Input())
+	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), nil)
 
-	return orbel.Collection({{.Package}}, Resource), err
+	return data.MapPage({{.Package}}, NewResponse), err
 }
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
 func (h *Handler) Get(r *orbel.Request) (any, error) {
 	{{.Variable}}, err := h.{{.Package}}.Get(r.Context(), r.ID())
 
-	return Resource({{.Variable}}), err
+	return NewResponse({{.Variable}}), err
 }
 
 // Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body.
 func (h *Handler) Create(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), r.Input())
+	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), orbel.Input[CreateParams](r))
 
-	return Resource({{.Variable}}), err
+	return NewResponse({{.Variable}}), err
 }
 
 // Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent.
 func (h *Handler) Update(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), r.Input())
+	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), orbel.Input[UpdateParams](r))
 
-	return Resource({{.Variable}}), err
+	return NewResponse({{.Variable}}), err
 }
 
 // Delete answers DELETE /v{{.Version}}/{{.Path}}/1: deletes the {{.Singular}}, answers 204.

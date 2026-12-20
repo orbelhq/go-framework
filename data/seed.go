@@ -16,16 +16,23 @@ func NewSeeder(storage *Storage) *Seeder {
 	return &Seeder{storage: storage, fake: &Fake{}, counts: map[string]int{}}
 }
 
-// Table inserts count rows in the table, each made by row from the fake values and its number, from 1:
+// Table inserts count rows in the table, each made by row from the fake values and its number, from 1. A row is a
+// struct read through its json tags, such as the CreateParams of the domain:
 //
-//	seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) data.Row {
-//		return data.Row{"name": fake.Name(), "email": fake.Email()}
+//	seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) any {
+//		return users.CreateParams{Name: fake.Name(), Email: fake.Email()}
 //	})
-func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) Row) {
+func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) {
 	table := s.storage.Table(name)
 
 	for n := 1; n <= count && s.err == nil; n++ {
-		if _, s.err = table.Insert(ctx, row(s.fake, n)); s.err == nil {
+		var values Row
+
+		if values, s.err = rowOf(row(s.fake, n)); s.err != nil {
+			return
+		}
+
+		if _, s.err = table.Insert(ctx, values); s.err == nil {
 			s.counts[name]++
 		}
 	}

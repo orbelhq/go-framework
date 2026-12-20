@@ -1,7 +1,11 @@
-// Package orbeltest sends requests to an Orbel API without a server and checks the responses:
+// Package orbeltest sends requests to an Orbel API without a server, for its tests:
 //
 //	api := orbeltest.New(t, routes.API)
-//	api.Post("/v1/users", orbel.JSON{"name": "Ada"}).AssertCreated().AssertJSONPath("data.name", "Ada")
+//	res := api.Post("/v1/users", users.CreateParams{Email: "ada@example.com", Name: "Ada"})
+//
+//	if res.Status != http.StatusCreated {
+//		t.Fatalf("POST /v1/users = %d, want 201; body: %s", res.Status, res.Body)
+//	}
 package orbeltest
 
 import (
@@ -13,10 +17,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
-	"strconv"
-	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -159,127 +160,25 @@ func (c *Client) send(request *http.Request, headers []string) *Response {
 	recorder := httptest.NewRecorder()
 	c.app.ServeHTTP(recorder, request)
 
-	return &Response{t: c.t, Recorder: recorder}
+	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), t: c.t}
 }
 
-// Response is the answer of the API, with assertions that can be chained.
+// Response is the answer of the API: compare its fields with what the test wants, and read its JSON with Decode.
 type Response struct {
-	t        testing.TB
-	Recorder *httptest.ResponseRecorder
+	Status int
+	Header http.Header
+	Body   []byte
+	t      testing.TB
 }
 
-// AssertStatus fails the test when the status is not the expected one.
-func (r *Response) AssertStatus(status int) *Response {
+// Decode reads the JSON body into v, as json.Unmarshal does, and fails the test when it cannot:
+//
+//	var created struct{ Data users.Response }
+//	res.Decode(&created)
+func (r *Response) Decode(v any) {
 	r.t.Helper()
 
-	if r.Recorder.Code != status {
-		r.t.Errorf("status = %d, want %d; body: %s", r.Recorder.Code, status, r.Recorder.Body.String())
+	if err := json.Unmarshal(r.Body, v); err != nil {
+		r.t.Fatalf("cannot decode the body into %T: %v; body: %s", v, err, r.Body)
 	}
-
-	return r
-}
-
-// AssertOK checks the status 200.
-func (r *Response) AssertOK() *Response {
-	r.t.Helper()
-
-	return r.AssertStatus(http.StatusOK)
-}
-
-// AssertCreated checks the status 201.
-func (r *Response) AssertCreated() *Response {
-	r.t.Helper()
-
-	return r.AssertStatus(http.StatusCreated)
-}
-
-// AssertNoContent checks the status 204.
-func (r *Response) AssertNoContent() *Response {
-	r.t.Helper()
-
-	return r.AssertStatus(http.StatusNoContent)
-}
-
-// AssertNotFound checks the status 404.
-func (r *Response) AssertNotFound() *Response {
-	r.t.Helper()
-
-	return r.AssertStatus(http.StatusNotFound)
-}
-
-// AssertUnprocessable checks the status 422.
-func (r *Response) AssertUnprocessable() *Response {
-	r.t.Helper()
-
-	return r.AssertStatus(http.StatusUnprocessableEntity)
-}
-
-// AssertHeader checks a header of the response.
-func (r *Response) AssertHeader(name, value string) *Response {
-	r.t.Helper()
-
-	if got := r.Recorder.Header().Get(name); got != value {
-		r.t.Errorf("header %s = %q, want %q", name, got, value)
-	}
-
-	return r
-}
-
-// AssertJSONPath checks the value at a dotted path of the JSON body: "data.0.name", "errors.email".
-func (r *Response) AssertJSONPath(path string, want any) *Response {
-	r.t.Helper()
-
-	if got := r.JSONPath(path); !reflect.DeepEqual(got, normalize(want)) {
-		r.t.Errorf("%s = %v, want %v", path, got, want)
-	}
-
-	return r
-}
-
-// JSONPath returns the value at a dotted path of the JSON body, such as the token of a new session:
-// client.Post("/v1/sessions", login).JSONPath("data.token"). It is nil when the path is missing.
-func (r *Response) JSONPath(path string) any {
-	r.t.Helper()
-
-	var value any
-
-	if err := json.Unmarshal(r.Recorder.Body.Bytes(), &value); err != nil {
-		r.t.Errorf("the body is not JSON: %s", r.Recorder.Body.String())
-
-		return nil
-	}
-
-	for _, key := range strings.Split(path, ".") {
-		value = child(value, key)
-	}
-
-	return value
-}
-
-func child(value any, key string) any {
-	switch node := value.(type) {
-	case map[string]any:
-		return node[key]
-	case []any:
-		if index, err := strconv.Atoi(key); err == nil && index >= 0 && index < len(node) {
-			return node[index]
-		}
-	}
-
-	return nil
-}
-
-// normalize gives the expected value the types of decoded JSON, so that 1 equals 1.0.
-func normalize(value any) any {
-	encoded, err := json.Marshal(value)
-
-	if err != nil {
-		return value
-	}
-
-	var decoded any
-
-	_ = json.Unmarshal(encoded, &decoded)
-
-	return decoded
 }

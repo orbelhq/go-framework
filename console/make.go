@@ -22,9 +22,9 @@ var (
 	fieldName  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	wordStart  = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	initialism = map[string]string{"id": "ID", "url": "URL", "api": "API", "uuid": "UUID", "http": "HTTP", "ip": "IP"}
-	fieldTypes = map[string][3]string{
-		"string": {"string", "string", `"Ada"`}, "int": {"int", "integer", "1"},
-		"float": {"float64", "numeric", "1.5"}, "bool": {"bool", "boolean", "true"},
+	// fieldTypes gives the Go type of each type of make:resource, and an example value.
+	fieldTypes = map[string][2]string{
+		"string": {"string", `"Ada"`}, "int": {"int", "1"}, "float": {"float64", "1.5"}, "bool": {"bool", "true"},
 	}
 )
 
@@ -36,10 +36,37 @@ type domain struct {
 	Version                                                                         int
 }
 
-// field is one field of the model: Rule holds its rules without required, which Required adds on creation.
+// field is one field of the model: Tag holds its validate tag without required, which Required adds on creation.
 type field struct {
-	Go, Type, JSON, Rule, Example string
-	Required                      bool
+	Go, Type, JSON, Tag, Example string
+	Required, Nullable           bool
+}
+
+// CreateType is the type of the field in CreateParams: a pointer when null is allowed.
+func (f field) CreateType() string {
+	if f.Nullable {
+		return "*" + f.Type
+	}
+
+	return f.Type
+}
+
+// UpdateType is the type of the field in UpdateParams, where every field is optional: a pointer, or a slice.
+func (f field) UpdateType() string {
+	if strings.HasPrefix(f.Type, "[]") {
+		return f.Type
+	}
+
+	return "*" + f.Type
+}
+
+// CreateTag is the validate tag of the field in CreateParams.
+func (f field) CreateTag() string {
+	if f.Required {
+		return strings.Trim("required,"+f.Tag, ",")
+	}
+
+	return f.Tag
 }
 
 func runMakeResource(_ context.Context, c *Console) int {
@@ -126,7 +153,7 @@ func parseFields(definitions []string) ([]field, error) {
 		}
 
 		fields = append(fields, field{
-			Go: goName(json), Type: types[0], JSON: json, Rule: types[1], Example: types[2], Required: true,
+			Go: goName(json), Type: types[0], JSON: json, Example: types[1], Required: true,
 		})
 	}
 
@@ -159,8 +186,8 @@ func (d domain) create() ([]string, error) {
 	return files, addRoutes(d.Version, d.Routes+"(r, app)")
 }
 
-// write writes the model, the resource, the handler and the test of the domain in internal/, and its routes in
-// routes/. The package must not exist yet.
+// write writes the model, its params, its response, the handler and the test of the domain in internal/, and its
+// routes in routes/. The package must not exist yet.
 func (d domain) write() ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
@@ -175,8 +202,9 @@ func (d domain) write() ([]string, error) {
 	files := []string{}
 
 	for _, stub := range [][2]string{
-		{"model", filepath.Join(dir, d.File+".go")}, {"resource", filepath.Join(dir, "resource.go")},
-		{"handler", filepath.Join(dir, "handler.go")}, {"test", filepath.Join(dir, d.Package+"_test.go")},
+		{"model", filepath.Join(dir, d.File+".go")}, {"params", filepath.Join(dir, "params.go")},
+		{"response", filepath.Join(dir, "response.go")}, {"handler", filepath.Join(dir, "handler.go")},
+		{"test", filepath.Join(dir, d.Package+"_test.go")},
 		{"routes", filepath.Join("routes", d.Table+".go")},
 	} {
 		path := stub[1]

@@ -13,6 +13,11 @@ import (
 
 func show(*orbel.Request) (any, error) { return nil, nil }
 
+// query is the input of the route of the tests.
+type query struct {
+	Name string `json:"name"`
+}
+
 func app() (*orbel.App, error) {
 	app, err := orbel.New()
 
@@ -21,7 +26,7 @@ func app() (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users/{id}", show).Summary("Show a user").Rules(orbel.Rules{"name": "string"})
+		r.Get("/users/{id}", show).Summary("Show a user").Input(query{})
 	})
 
 	return app, nil

@@ -23,14 +23,15 @@ type Router struct {
 	app     *App
 }
 
-// Route is one method and path of the API, with its handler, summary and rules.
+// Route is one method and path of the API, with its handler, summary and input.
 type Route struct {
 	Method          string
 	Path            string
 	Version         int
 	handler         Handler
 	summary         string
-	rules           Rules
+	rules           validation.Rules
+	input           reflect.Type
 	requiresSession bool
 	isTool          bool
 	example         any
@@ -78,20 +79,19 @@ func (route *Route) Summary(summary string) *Route {
 	return route
 }
 
-// Rules validates the input of the route: the JSON body, or the query string of a GET. Only these fields reach
-// the handler; an invalid input answers 422.
-func (route *Route) Rules(rules Rules) *Route {
-	for _, fieldRules := range rules {
-		validation.Parse(fieldRules)
-	}
-
-	route.rules = rules
+// Input declares the input of the route, a struct with validate tags: the JSON body, or the query string of a
+// GET. Its fields are validated, an invalid input answers 422, and the handler reads it with orbel.Input:
+//
+//	r.Post("/users", user.Create).Input(users.CreateParams{})
+func (route *Route) Input(input any) *Route {
+	route.rules = validation.RulesOf(input)
+	route.input = reflect.TypeOf(input)
 
 	return route
 }
 
-// Describe returns the summary, the rules and the name of the handler, for orbel routes.
-func (route *Route) Describe() (summary string, rules Rules, handler string) {
+// Describe returns the summary, the rules of the input and the name of the handler, for orbel routes.
+func (route *Route) Describe() (summary string, rules map[string]string, handler string) {
 	name := runtime.FuncForPC(reflect.ValueOf(route.handler).Pointer()).Name()
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)

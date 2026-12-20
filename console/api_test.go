@@ -54,17 +54,24 @@ func TestMakeAPIWritesTheDomainsOfADocument(t *testing.T) {
 	}
 
 	files := map[string][]string{
-		"routes/products.go": {
-			`"name":   "required|string|min:5|max:80",`, `"price":  "numeric|min:2",`, `"stock":  "integer|max:0",`,
-			`"status": "string|in:draft,live",`, `"rank":   "integer|in:3,4",`, `"site":   "nullable|url",`,
-			`"tags":   "array|max:3",`, `"active": "boolean",`, `"name":   "string|min:5|max:80",`,
+		"internal/products/params.go": {
+			"Name   string   `json:\"name\" validate:\"required,min=5,max=80\"`",
+			"Price  float64  `json:\"price,omitempty\" validate:\"min=2\"`",
+			"Stock  int      `json:\"stock,omitempty\" validate:\"max=0\"`",
+			"Status string   `json:\"status,omitempty\" validate:\"oneof=draft live\"`",
+			"Rank   int      `json:\"rank,omitempty\" validate:\"oneof=3 4\"`",
+			"Site   *string  `json:\"site,omitempty\" validate:\"nullable,url\"`",
+			"Tags   []string `json:\"tags,omitempty\" validate:\"max=3\"`",
+			"Active bool     `json:\"active,omitempty\"`",
+			"Name   *string  `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
 		},
-		"internal/products/resource.go": {
-			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,", `Site:   "https://example.com",`,
+		"routes/products.go": {"Input(products.CreateParams{})", "Input(products.UpdateParams{})"},
+		"internal/products/response.go": {
+			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,",
 			`Tags:   []string{"Ada"},`, "Active: true,",
 		},
 		"internal/products/product.go":   {"Tags   []string `json:\"tags\"`", "Price  float64"},
-		"internal/orders/resource.go":    {`Email: "ada@example.com",`},
+		"internal/orders/response.go":    {`Email: "ada@example.com",`},
 		"internal/orders/orders_test.go": {`api.Post("/v2/orders"`},
 		"routes/v1.go":                   {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
 		"routes/v2.go":                   {"func V2(r *orbel.Router, app *orbel.App) {\n\torderRoutes(r, app)\n}"},

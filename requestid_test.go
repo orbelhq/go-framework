@@ -3,6 +3,7 @@ package orbel_test
 import (
 	"bytes"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"strings"
 	"testing"
@@ -26,15 +27,15 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 		return app, nil
 	})
 
-	given := client.Get("/v1/whoami", "X-Request-Id", "abc-123").AssertOK().
-		AssertHeader("X-Request-Id", "abc-123").AssertHeader("X-Content-Type-Options", "nosniff")
-	given.AssertJSONPath("data.id", "abc-123")
+	given := client.Get("/v1/whoami", "X-Request-Id", "abc-123")
+	want(t, given, http.StatusOK, header("X-Request-Id", "abc-123"), header("X-Content-Type-Options", "nosniff"))
+	want(t, given, 0, body("data.id", "abc-123"))
 
 	for _, response := range []*orbeltest.Response{
 		client.Get("/health", "X-Request-Id", "no spaces allowed"),
 		client.Get("/v1/missing"),
 	} {
-		if id := response.Recorder.Header().Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(id) {
+		if id := response.Header.Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(id) {
 			t.Errorf("X-Request-Id = %q, want 16 hexadecimal characters", id)
 		}
 	}
@@ -58,8 +59,8 @@ func TestDebugLogsOneLinePerRequest(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123").AssertOK()
-	client.Get("/v1/missing").AssertNotFound()
+	want(t, client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123"), http.StatusOK)
+	want(t, client.Get("/v1/missing"), http.StatusNotFound)
 
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
 	want := []string{"method=GET path=/v1/users status=200", "path=/v1/missing status=404"}

@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,21 +47,18 @@ func TestTheSQLStorageServesTheSameAPI(t *testing.T) {
 	client := orbeltest.New(t, api)
 	ada := map[string]any{"id": 1, "email": "ada@example.com", "name": "Ada"}
 
-	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}).
-		AssertCreated().
-		AssertHeader("Location", "/v1/users/1").
-		AssertJSONPath("data", ada)
-	client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"}).AssertCreated()
-	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}).AssertUnprocessable()
-	client.Get("/v1/users?sort=-id").AssertJSONPath("data.0.name", "Alan").AssertJSONPath("meta.total", 2)
-	client.Get("/v1/users?name=Ada").AssertJSONPath("data", []any{ada})
-	client.Get("/v1/users?page=2&per_page=1").AssertJSONPath("data.0.name", "Alan")
-	client.Patch("/v1/users/1", orbel.JSON{"name": "Ada L."}).AssertOK().AssertJSONPath("data.name", "Ada L.")
-	client.Patch("/v1/users/1", orbel.JSON{}).AssertOK().AssertJSONPath("data.name", "Ada L.")
-	client.Delete("/v1/users/1").AssertNoContent()
-	client.Get("/v1/users/1").AssertNotFound()
-	client.Delete("/v1/users/1").AssertNotFound()
-	client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}).AssertNotFound()
+	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}), http.StatusCreated, header("Location", "/v1/users/1"), body("data", ada))
+	want(t, client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"}), http.StatusCreated)
+	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}), http.StatusUnprocessableEntity)
+	want(t, client.Get("/v1/users?sort=-id"), 0, body("data.0.name", "Alan"), body("meta.total", 2))
+	want(t, client.Get("/v1/users?name=Ada"), 0, body("data", []any{ada}))
+	want(t, client.Get("/v1/users?page=2&per_page=1"), 0, body("data.0.name", "Alan"))
+	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Ada L."}), http.StatusOK, body("data.name", "Ada L."))
+	want(t, client.Patch("/v1/users/1", orbel.JSON{}), http.StatusOK, body("data.name", "Ada L."))
+	want(t, client.Delete("/v1/users/1"), http.StatusNoContent)
+	want(t, client.Get("/v1/users/1"), http.StatusNotFound)
+	want(t, client.Delete("/v1/users/1"), http.StatusNotFound)
+	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}), http.StatusNotFound)
 }
 
 func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {

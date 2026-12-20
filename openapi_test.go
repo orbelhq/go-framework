@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -37,19 +38,20 @@ func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {
 }
 
 func TestDocsAreServedInDebugOnly(t *testing.T) {
-	orbeltest.New(t, api).Get("/openapi.json").AssertNotFound()
-	orbeltest.New(t, api).Get("/docs").AssertNotFound()
+	want(t, orbeltest.New(t, api).Get("/openapi.json"), http.StatusNotFound)
+	want(t, orbeltest.New(t, api).Get("/docs"), http.StatusNotFound)
 
 	t.Setenv("APP_DEBUG", "true")
 	t.Setenv("APP_ENV", "local")
 
 	client := orbeltest.New(t, api)
-	client.Get("/openapi.json").AssertOK().AssertJSONPath("openapi", "3.1.0").AssertHeader("Cache-Control", "no-store")
+	want(t, client.Get("/openapi.json"), http.StatusOK, body("openapi", "3.1.0"), header("Cache-Control", "no-store"))
 
-	page := client.Get("/docs").AssertOK().AssertHeader("Content-Type", "text/html; charset=utf-8")
-	policy := page.Recorder.Header().Get("Content-Security-Policy")
+	page := client.Get("/docs")
+	want(t, page, http.StatusOK, header("Content-Type", "text/html; charset=utf-8"))
+	policy := page.Header.Get("Content-Security-Policy")
 
-	if !strings.Contains(page.Recorder.Body.String(), "<script nonce=") || !strings.Contains(policy, "'nonce-") {
+	if !strings.Contains(string(page.Body), "<script nonce=") || !strings.Contains(policy, "'nonce-") {
 		t.Errorf("Content-Security-Policy = %q", policy)
 	}
 }

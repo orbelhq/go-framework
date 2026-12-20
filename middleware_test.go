@@ -33,43 +33,30 @@ func TestMiddlewaresWrapTheRoutesInOrder(t *testing.T) {
 	}
 	client := orbeltest.New(t, withMiddlewares(tag("first"), tag("second")))
 
-	traced := client.Get("/v1/users").AssertOK()
-	if got := traced.Recorder.Header().Values("X-Trace"); len(got) != 2 || got[0] != "first" || got[1] != "second" {
+	traced := client.Get("/v1/users")
+	want(t, traced, http.StatusOK)
+	if got := traced.Header.Values("X-Trace"); len(got) != 2 || got[0] != "first" || got[1] != "second" {
 		t.Errorf("X-Trace = %v, want [first second]", got)
 	}
 
-	client.Get("/v1/missing").AssertNotFound().AssertHeader("X-Trace", "first")
-	client.Get("/health").AssertOK().AssertHeader("X-Trace", "")
+	want(t, client.Get("/v1/missing"), http.StatusNotFound, header("X-Trace", "first"))
+	want(t, client.Get("/health"), http.StatusOK, header("X-Trace", ""))
 }
 
 func TestCorsAllowsAnyOriginByDefault(t *testing.T) {
 	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
 
-	client.Get("/v1/users", "Origin", "https://app.example.com").AssertOK().
-		AssertHeader("Access-Control-Allow-Origin", "*").
-		AssertHeader("Access-Control-Expose-Headers", "Location, Deprecation, Sunset, Retry-After, "+
-			"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id").
-		AssertHeader("Vary", "")
-	client.Get("/v1/missing", "Origin", "https://app.example.com").AssertNotFound().
-		AssertHeader("Access-Control-Allow-Origin", "*")
-	client.Get("/v1/users").AssertOK().AssertHeader("Access-Control-Allow-Origin", "")
+	want(t, client.Get("/v1/users", "Origin", "https://app.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", "*"), header("Access-Control-Expose-Headers", "Location, Deprecation, Sunset, Retry-After, "+
+		"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"), header("Vary", ""))
+	want(t, client.Get("/v1/missing", "Origin", "https://app.example.com"), http.StatusNotFound, header("Access-Control-Allow-Origin", "*"))
+	want(t, client.Get("/v1/users"), http.StatusOK, header("Access-Control-Allow-Origin", ""))
 }
 
 func TestCorsAnswersPreflightRequests(t *testing.T) {
 	client := orbeltest.New(t, withMiddlewares(orbel.CORS("https://app.example.com")))
 
-	client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://app.example.com",
-		"Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "Content-Type").
-		AssertNoContent().
-		AssertHeader("Access-Control-Allow-Origin", "https://app.example.com").
-		AssertHeader("Vary", "Origin").
-		AssertHeader("Access-Control-Allow-Methods", "POST").
-		AssertHeader("Access-Control-Allow-Headers", "Content-Type").
-		AssertHeader("Access-Control-Max-Age", "600").
-		AssertHeader("Allow", "")
-	client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://evil.example.com",
-		"Access-Control-Request-Method", "POST").
-		AssertNoContent().
-		AssertHeader("Access-Control-Allow-Origin", "").
-		AssertHeader("Allow", "GET, HEAD, POST, OPTIONS")
+	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://app.example.com",
+		"Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "Content-Type"), http.StatusNoContent, header("Access-Control-Allow-Origin", "https://app.example.com"), header("Vary", "Origin"), header("Access-Control-Allow-Methods", "POST"), header("Access-Control-Allow-Headers", "Content-Type"), header("Access-Control-Max-Age", "600"), header("Allow", ""))
+	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://evil.example.com",
+		"Access-Control-Request-Method", "POST"), http.StatusNoContent, header("Access-Control-Allow-Origin", ""), header("Allow", "GET, HEAD, POST, OPTIONS"))
 }

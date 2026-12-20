@@ -130,7 +130,7 @@ func (route *Route) responses() JSON {
 	return responses
 }
 
-func bodySchema(rules Rules) JSON {
+func bodySchema(rules validation.Rules) JSON {
 	properties := JSON{}
 	required := []string{}
 
@@ -202,7 +202,7 @@ func schemaType(rules map[string][]string) string {
 }
 
 // mediaType is multipart/form-data when a field is a file, application/json otherwise.
-func mediaType(rules Rules) string {
+func mediaType(rules validation.Rules) string {
 	for _, rule := range rules {
 		for _, parsed := range validation.Parse(rule) {
 			if parsed.Name == "file" || parsed.Name == "image" {

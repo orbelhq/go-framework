@@ -32,7 +32,8 @@ an error or a command. Read it before a change and update it when a package or a
 - A blank line before every `if`, loop, `return` and `defer` that follows another statement.
 - Statement coverage stays at 90 % at least (`Coverage` job).
 - Every behaviour change has a test. The HTTP behaviour is the same as the PHP core: same paths, statuses,
-  bodies and messages.
+  bodies and messages. The code is not: it follows the conventions of Go (structs with tags rather than maps,
+  explicit dependencies, the names of the Go ecosystem), never a port of the PHP code or of its names.
 - An error that reaches the client is a `*problem.Error` and renders as RFC 9457.
 - Code, comments and messages in English. Commits follow Conventional Commits.
 - A pull request holds exactly one commit: squash before pushing for review (the `Single commit` check enforces it).
