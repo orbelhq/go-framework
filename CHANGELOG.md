@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-20
+
+### Fixed
+
+- `list --json` gives `{"version": ..., "commands": [...]}`, as the global `orbel` command expects.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed
@@ -35,6 +41,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/orbelhq/go-framework/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/orbelhq/go-framework/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/orbelhq/go-framework/releases/tag/v0.1.0

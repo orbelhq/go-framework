@@ -82,7 +82,9 @@ func TestListAndUnknownCommands(t *testing.T) {
 		t.Errorf("list = %s", out)
 	}
 
-	if out, code := run([]string{"list", "--json"}, nil); code != 0 || !strings.Contains(out, `"name":"check"`) {
+	out, code := run([]string{"list", "--json"}, nil)
+
+	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
 		t.Errorf("list --json = %s", out)
 	}
 

@@ -78,7 +78,7 @@ func runList(c *Console) int {
 			list = append(list, map[string]string{"name": command.name, "description": command.description})
 		}
 
-		return c.print(map[string]any{"commands": list})
+		return c.print(map[string]any{"version": orbel.Version, "commands": list})
 	}
 
 	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
