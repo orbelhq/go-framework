@@ -17,33 +17,33 @@ func NewHandler(app *orbel.App) *Handler {
 
 // List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
 func (h *Handler) List(r *orbel.Request) (any, error) {
-	{{.Package}}, err := h.{{.Package}}.Paginate(r.Page(), r.Input())
+	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), r.Input())
 
 	return orbel.Collection({{.Package}}, Resource), err
 }
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
 func (h *Handler) Get(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Get(r.ID())
+	{{.Variable}}, err := h.{{.Package}}.Get(r.Context(), r.ID())
 
 	return Resource({{.Variable}}), err
 }
 
 // Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body.
 func (h *Handler) Create(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Create(r.Input())
+	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), r.Input())
 
 	return Resource({{.Variable}}), err
 }
 
 // Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent.
 func (h *Handler) Update(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Update(r.ID(), r.Input())
+	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), r.Input())
 
 	return Resource({{.Variable}}), err
 }
 
 // Delete answers DELETE /v{{.Version}}/{{.Path}}/1: deletes the {{.Singular}}, answers 204.
 func (h *Handler) Delete(r *orbel.Request) (any, error) {
-	return nil, h.{{.Package}}.Delete(r.ID())
+	return nil, h.{{.Package}}.Delete(r.Context(), r.ID())
 }

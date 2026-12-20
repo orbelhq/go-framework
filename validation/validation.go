@@ -2,8 +2,8 @@
 package validation
 
 import (
+	"context"
 	"fmt"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -20,7 +20,7 @@ type Rules map[string]string
 type Errors map[string][]string
 
 // Unique tells whether no other row than id holds the value in the column of the table, for unique:users.
-type Unique func(table, column string, value any, id int) (bool, error)
+type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
 
 // Validator checks input against rules. Unique reads the tables of unique:users; nil skips that rule.
 type Validator struct {
@@ -29,40 +29,36 @@ type Validator struct {
 
 // Validate returns the declared fields only, with whole numbers of integer fields as int. id is the row being
 // updated, which unique does not count. Errors is empty when the input is valid.
-func (v Validator) Validate(input map[string]any, rules Rules, id int) (map[string]any, Errors, error) {
-	valid := map[string]any{}
-	errors := Errors{}
+func (v Validator) Validate(
+	ctx context.Context, input map[string]any, rules Rules, id int,
+) (map[string]any, Errors, error) {
+	valid, errors := map[string]any{}, Errors{}
 
 	for field, fieldRules := range rules {
 		parsed := Parse(fieldRules)
 		value, present := input[field]
+		messages := missing(field, "", parsed)
+		var err error
 
-		if !present {
-			errors[field] = missing(field, "", parsed)
-
-			continue
+		if present {
+			value = normalize(value, parsed)
+			messages, err = v.validateField(ctx, field, value, parsed, id)
 		}
 
-		value = normalize(value, parsed)
-		messages, err := v.validateField(field, value, parsed, id)
-
-		if err != nil {
+		switch {
+		case err != nil:
 			return nil, nil, err
-		}
-
-		errors[field] = messages
-
-		if len(messages) == 0 {
+		case len(messages) > 0:
+			errors[field] = messages
+		case present:
 			valid[field] = value
 		}
 	}
 
-	maps.DeleteFunc(errors, func(_ string, messages []string) bool { return len(messages) == 0 })
-
 	return valid, errors, nil
 }
 
-func (v Validator) validateField(field string, value any, rules []Rule, id int) ([]string, error) {
+func (v Validator) validateField(ctx context.Context, field string, value any, rules []Rule, id int) ([]string, error) {
 	if value == nil || value == "" {
 		return missing(field, value, rules), nil
 	}
@@ -70,7 +66,7 @@ func (v Validator) validateField(field string, value any, rules []Rule, id int) 
 	var messages []string
 
 	for _, rule := range rules {
-		message, err := v.check(rule, field, value, id)
+		message, err := v.check(ctx, rule, field, value, id)
 
 		if err != nil {
 			return nil, err
@@ -84,7 +80,7 @@ func (v Validator) validateField(field string, value any, rules []Rule, id int) 
 	return messages, nil
 }
 
-func (v Validator) check(rule Rule, field string, value any, id int) (string, error) {
+func (v Validator) check(ctx context.Context, rule Rule, field string, value any, id int) (string, error) {
 	if rule.Name != "unique" {
 		return rule.Check(value), nil
 	}
@@ -93,7 +89,7 @@ func (v Validator) check(rule Rule, field string, value any, id int) (string, er
 		return "", nil
 	}
 
-	free, err := v.Unique(rule.Arguments[0], field, value, id)
+	free, err := v.Unique(ctx, rule.Arguments[0], field, value, id)
 
 	if err != nil || free {
 		return "", err

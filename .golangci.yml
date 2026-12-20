@@ -35,8 +35,9 @@ linters:
       min-complexity: 3
     revive:
       rules:
+        # 4 parameters, plus the context.Context that Go passes first to anything that reads or writes.
         - name: argument-limit
-          arguments: [4]
+          arguments: [5]
         - name: exported
         - name: file-length-limit
           arguments:

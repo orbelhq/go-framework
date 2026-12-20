@@ -2,6 +2,7 @@ package console
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"text/tabwriter"
 
@@ -11,12 +12,12 @@ import (
 // migrations is the folder of the .sql migrations of a project.
 const migrations = "database/migrations"
 
-func runMigrate(c *Console) int {
+func runMigrate(ctx context.Context, c *Console) int {
 	if c.app.DB == nil {
 		return c.noDatabase()
 	}
 
-	applied, err := database.Migrate(c.app.DB, c.app.Dialect, migrations)
+	applied, err := database.Migrate(ctx, c.app.DB, c.app.Dialect, migrations)
 
 	if c.json && err == nil {
 		return c.print(map[string][]string{"applied": applied})
@@ -39,12 +40,12 @@ func runMigrate(c *Console) int {
 	return 0
 }
 
-func runMigrateStatus(c *Console) int {
+func runMigrateStatus(ctx context.Context, c *Console) int {
 	if c.app.DB == nil {
 		return c.noDatabase()
 	}
 
-	status, err := database.Status(c.app.DB, migrations)
+	status, err := database.Status(ctx, c.app.DB, migrations)
 
 	if err != nil {
 		c.line("%v", err)
@@ -68,7 +69,7 @@ func runMigrateStatus(c *Console) int {
 	return 0
 }
 
-func runMakeMigration(c *Console) int {
+func runMakeMigration(_ context.Context, c *Console) int {
 	if len(c.args) < 2 {
 		c.line("Usage: orbel make:migration <name>, such as create_posts")
 

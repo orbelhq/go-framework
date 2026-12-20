@@ -3,6 +3,7 @@
 package cache
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -31,7 +32,11 @@ func New(dir string) *Cache {
 
 // Get reads the value of key into target, as json.Unmarshal does. It returns false when the key is missing or
 // expired.
-func (c *Cache) Get(key string, target any) (bool, error) {
+func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+
 	content, err := os.ReadFile(c.file(key))
 
 	if errors.Is(err, fs.ErrNotExist) {
@@ -49,14 +54,18 @@ func (c *Cache) Get(key string, target any) (bool, error) {
 	}
 
 	if !stored.Expires.IsZero() && !time.Now().Before(stored.Expires) {
-		return false, c.Delete(key)
+		return false, c.Delete(ctx, key)
 	}
 
 	return true, json.Unmarshal(stored.Value, target)
 }
 
 // Set stores the value of key for ttl, or forever when ttl is 0.
-func (c *Cache) Set(key string, value any, ttl time.Duration) error {
+func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	encoded, err := json.Marshal(value)
 
 	if err != nil {
@@ -73,7 +82,11 @@ func (c *Cache) Set(key string, value any, ttl time.Duration) error {
 }
 
 // Delete removes key; a missing key is not an error.
-func (c *Cache) Delete(key string) error {
+func (c *Cache) Delete(ctx context.Context, key string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	err := os.Remove(c.file(key))
 
 	if errors.Is(err, fs.ErrNotExist) {
@@ -84,7 +97,11 @@ func (c *Cache) Delete(key string) error {
 }
 
 // Clear removes every key.
-func (c *Cache) Clear() error {
+func (c *Cache) Clear(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	files, err := filepath.Glob(filepath.Join(c.dir, "*.json"))
 
 	for _, file := range files {
@@ -95,11 +112,13 @@ func (c *Cache) Clear() error {
 }
 
 // Remember returns the cached value of key, or computes it, stores it for ttl and returns it:
-// cache.Remember(app.Cache, "stats", time.Hour, countUsers).
-func Remember[T any](c *Cache, key string, ttl time.Duration, compute func() (T, error)) (T, error) {
+// cache.Remember(ctx, app.Cache, "stats", time.Hour, countUsers).
+func Remember[T any](
+	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func() (T, error),
+) (T, error) {
 	var value T
 
-	found, err := c.Get(key, &value)
+	found, err := c.Get(ctx, key, &value)
 
 	if found || err != nil {
 		return value, err
@@ -111,7 +130,7 @@ func Remember[T any](c *Cache, key string, ttl time.Duration, compute func() (T,
 		return value, err
 	}
 
-	return value, c.Set(key, value, ttl)
+	return value, c.Set(ctx, key, value, ttl)
 }
 
 // write stores the entry in a temporary file, then renames it, so that a reader never sees half a file.

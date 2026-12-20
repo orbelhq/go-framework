@@ -8,29 +8,34 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func tools() *orbel.App {
-	app := orbel.New()
+func tools() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err != nil {
+		return nil, err
+	}
+
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
 		users := data.NewRepository[User](app.Storage)
 
 		r.Get("/users", func(r *orbel.Request) (any, error) {
-			page, err := users.Paginate(r.Page(), r.Input())
+			page, err := users.Paginate(r.Context(), r.Page(), r.Input())
 
 			return orbel.Collection(page, resource), err
 		}).Summary("List the users").Rules(orbel.Rules{"name": "string"}).MCP()
 		r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
-			user, err := users.Get(r.ID())
+			user, err := users.Get(r.Context(), r.ID())
 
 			return resource(user), err
 		}).MCP()
 		r.Post("/users", func(r *orbel.Request) (any, error) {
-			user, err := users.Create(r.Input())
+			user, err := users.Create(r.Context(), r.Input())
 
 			return resource(user), err
 		}).Rules(orbel.Rules{"email": "required|email", "name": "required|string"}).MCP()
 	})
 
-	return app
+	return app, nil
 }
 
 func TestTheRoutesAreToolsOfTheMCPEndpoint(t *testing.T) {

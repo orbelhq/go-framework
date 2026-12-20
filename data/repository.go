@@ -1,16 +1,25 @@
 package data
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
-
-	"github.com/orbelhq/go-framework/problem"
 )
 
 var wordStart = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+// NotFoundError is the error of a model that does not exist: "User 7 does not exist". The API answers it with 404.
+type NotFoundError struct {
+	Model string
+	ID    int
+}
+
+func (e *NotFoundError) Error() string {
+	return fmt.Sprintf("%s %d does not exist", e.Model, e.ID)
+}
 
 // Repository stores one model in the table named after it: User in storage/data/users.json. The model is a
 // struct with json tags in snake_case and an int ID tagged "id".
@@ -28,8 +37,8 @@ func NewRepository[T any](storage *Storage) *Repository[T] {
 }
 
 // Paginate returns one page of the models equal to every field of the query, sorted by query["sort"].
-func (r *Repository[T]) Paginate(page Page, query map[string]any) (Paginated[T], error) {
-	rows, err := r.table.Paginate(page, query)
+func (r *Repository[T]) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[T], error) {
+	rows, err := r.table.Paginate(ctx, page, query)
 
 	if err != nil {
 		return Paginated[T]{}, err
@@ -46,16 +55,16 @@ func (r *Repository[T]) Paginate(page Page, query map[string]any) (Paginated[T],
 	return models, nil
 }
 
-// Get returns the model, or a 404 error when it does not exist: "User 7 does not exist."
-func (r *Repository[T]) Get(id int) (T, error) {
-	row, err := r.table.Find(id)
+// Get returns the model, or a *NotFoundError when it does not exist.
+func (r *Repository[T]) Get(ctx context.Context, id int) (T, error) {
+	row, err := r.table.Find(ctx, id)
 
 	return r.model(id, row, err)
 }
 
 // Create stores a model from the values and returns it with its id.
-func (r *Repository[T]) Create(values map[string]any) (T, error) {
-	row, err := r.table.Insert(values)
+func (r *Repository[T]) Create(ctx context.Context, values map[string]any) (T, error) {
+	row, err := r.table.Insert(ctx, values)
 
 	if err != nil {
 		var zero T
@@ -66,16 +75,16 @@ func (r *Repository[T]) Create(values map[string]any) (T, error) {
 	return hydrate[T](row)
 }
 
-// Update changes the fields given and returns the model, or a 404 error when it does not exist.
-func (r *Repository[T]) Update(id int, values map[string]any) (T, error) {
-	row, err := r.table.Update(id, values)
+// Update changes the fields given and returns the model, or a *NotFoundError when it does not exist.
+func (r *Repository[T]) Update(ctx context.Context, id int, values map[string]any) (T, error) {
+	row, err := r.table.Update(ctx, id, values)
 
 	return r.model(id, row, err)
 }
 
-// Delete removes the model, or returns a 404 error when it does not exist.
-func (r *Repository[T]) Delete(id int) error {
-	deleted, err := r.table.Delete(id)
+// Delete removes the model, or returns a *NotFoundError when it does not exist.
+func (r *Repository[T]) Delete(ctx context.Context, id int) error {
+	deleted, err := r.table.Delete(ctx, id)
 
 	if err == nil && !deleted {
 		return r.notFound(id)
@@ -99,7 +108,7 @@ func (r *Repository[T]) model(id int, row Row, err error) (T, error) {
 }
 
 func (r *Repository[T]) notFound(id int) error {
-	return problem.Newf(404, "%s %d does not exist.", r.name, id)
+	return &NotFoundError{Model: r.name, ID: id}
 }
 
 // hydrate fills the model from a row through its json tags.

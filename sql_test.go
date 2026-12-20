@@ -34,9 +34,9 @@ func useSQLite(t *testing.T) {
 	t.Setenv("DB_DATABASE", filepath.Join(dir, "database.sqlite"))
 	t.Setenv("STORAGE_DRIVER", "database")
 
-	app := orbel.New()
+	app := built(t, orbel.New)
 
-	if _, err := database.Migrate(app.DB, app.Dialect, migrations); err != nil {
+	if _, err := database.Migrate(t.Context(), app.DB, app.Dialect, migrations); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -65,44 +65,48 @@ func TestTheSQLStorageServesTheSameAPI(t *testing.T) {
 
 func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
 	useSQLite(t)
-	table := orbel.New().Storage.Table("users")
+	table := built(t, orbel.New).Storage.Table("users")
 
-	if _, err := table.Insert(data.Row{"bad name": 1}); err == nil {
+	if _, err := table.Insert(t.Context(), data.Row{"bad name": 1}); err == nil {
 		t.Error("an invalid column was inserted")
 	}
 
-	if _, err := table.Paginate(data.Page{Number: 1, Size: 1}, map[string]any{"sort": "-1"}); err == nil {
+	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"sort": "-1"}); err == nil {
 		t.Error("an invalid column was sorted")
 	}
 
-	if _, err := table.Paginate(data.Page{Number: 1, Size: 1}, map[string]any{"bad name": 1}); err == nil {
+	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"bad name": 1}); err == nil {
 		t.Error("an invalid column was filtered")
 	}
 
-	if _, err := table.Update(1, data.Row{"missing": 1}); err == nil {
+	if _, err := table.Update(t.Context(), 1, data.Row{"missing": 1}); err == nil {
 		t.Error("a missing column was updated")
 	}
 
-	if _, err := orbel.New().Storage.Table("posts").Delete(1); err == nil {
+	if _, err := built(t, orbel.New).Storage.Table("posts").Delete(t.Context(), 1); err == nil {
 		t.Error("a missing table was deleted from")
 	}
 }
 
 func TestTheDatabaseNeedsAKnownConnection(t *testing.T) {
 	t.Setenv("STORAGE_DRIVER", "database")
-	assertPanics(t, "orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
+	assertNewFails(t, "orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
 	t.Setenv("DB_CONNECTION", "oracle")
-	assertPanics(t, `orbel: unknown DB_CONNECTION "oracle": use sqlite, pgsql or mysql`)
+	assertNewFails(t, `orbel: unknown DB_CONNECTION "oracle": use sqlite, pgsql or mysql`)
 }
 
-func assertPanics(t *testing.T, message string) {
+func TestAWrongSettingIsAnError(t *testing.T) {
+	t.Setenv("LOG_LEVEL", "loud")
+	assertNewFails(t, `orbel: unknown LOG_LEVEL "loud": use debug, info, warn or error`)
+	t.Setenv("LOG_LEVEL", "info")
+	t.Setenv("SESSION_LIFETIME", "two hours")
+	assertNewFails(t, `orbel: SESSION_LIFETIME must be an integer, not "two hours"`)
+}
+
+func assertNewFails(t *testing.T, message string) {
 	t.Helper()
 
-	defer func() {
-		if got := recover(); got != message {
-			t.Errorf("panic = %v, want %q", got, message)
-		}
-	}()
-
-	orbel.New()
+	if app, err := orbel.New(); app != nil || err == nil || err.Error() != message {
+		t.Errorf("orbel.New() = %v, %v, want the error %q", app, err, message)
+	}
 }

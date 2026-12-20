@@ -48,7 +48,7 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/health" && (r.Method == "GET" || r.Method == "HEAD") {
+	if r.URL.Path == "/health" && reads(r.Method) {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, "application/json", map[string]any{"data": map[string]string{"status": "ok"}})
 
@@ -102,7 +102,7 @@ func resolveVersion(r *http.Request) string {
 // match finds the route, or answers OPTIONS itself (204 with Allow), or returns the 404 or 405 error.
 func (a *App) match(w http.ResponseWriter, method, path string) (*Route, map[string]string, error) {
 	segments := strings.Split(path, "/")
-	lookup := map[string]string{"HEAD": "GET"}[method]
+	lookup := map[string]string{http.MethodHead: http.MethodGet}[method]
 
 	var same []*Route
 
@@ -129,7 +129,7 @@ func unmatched(w http.ResponseWriter, method, path string, same []*Route) error 
 
 	allow := strings.Join(allowed(same), ", ")
 
-	if method == "OPTIONS" {
+	if method == http.MethodOptions {
 		w.Header().Set("Allow", allow)
 		w.WriteHeader(http.StatusNoContent)
 
@@ -185,7 +185,7 @@ func write(w http.ResponseWriter, method, path string, result any) {
 
 	status := http.StatusOK
 
-	if method == "POST" {
+	if method == http.MethodPost {
 		status = http.StatusCreated
 
 		if url := location(path, result); url != "" {
@@ -193,7 +193,7 @@ func write(w http.ResponseWriter, method, path string, result any) {
 		}
 	}
 
-	if method == "HEAD" {
+	if method == http.MethodHead {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 
@@ -207,7 +207,7 @@ func (a *App) request(r *http.Request, route *Route) (*Request, error) {
 	request := &Request{Request: r, page: data.Page{Number: 1, Size: data.DefaultSize}}
 	raw, err := readInput(r, route.rules)
 
-	if err == nil && (r.Method == "GET" || r.Method == "HEAD") {
+	if err == nil && reads(r.Method) {
 		request.page, err = readPage(r)
 	}
 
@@ -217,7 +217,7 @@ func (a *App) request(r *http.Request, route *Route) (*Request, error) {
 
 	id, _ := strconv.Atoi(r.PathValue("id"))
 	validator := validation.Validator{Unique: a.Storage.Unique}
-	valid, errs, err := validator.Validate(raw, route.rules, id)
+	valid, errs, err := validator.Validate(r.Context(), raw, route.rules, id)
 
 	if err != nil {
 		return nil, err

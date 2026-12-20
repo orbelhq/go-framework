@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -35,7 +36,7 @@ func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware
 			key := fmt.Sprintf("throttle.%d.%d.%s", requests, seconds, client(r))
 
 			lock.Lock()
-			count := countHit(store, key, current, seconds)
+			count := countHit(r.Context(), store, key, current, seconds)
 			lock.Unlock()
 
 			reset := strconv.FormatInt((current+1)*seconds-now, 10)
@@ -56,15 +57,15 @@ func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware
 
 // countHit adds the request to the hits of the client in the current window and returns them. The caller holds the
 // lock, so that concurrent requests cannot read the same count.
-func countHit(store *cache.Cache, key string, current, seconds int64) int {
+func countHit(ctx context.Context, store *cache.Cache, key string, current, seconds int64) int {
 	var stored hits
 
-	if found, err := store.Get(key, &stored); !found || err != nil || stored.Window != current {
+	if found, err := store.Get(ctx, key, &stored); !found || err != nil || stored.Window != current {
 		stored = hits{Window: current}
 	}
 
 	stored.Count++
-	_ = store.Set(key, stored, time.Duration(seconds)*time.Second)
+	_ = store.Set(ctx, key, stored, time.Duration(seconds)*time.Second)
 
 	return stored.Count
 }

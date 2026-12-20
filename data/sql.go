@@ -1,6 +1,7 @@
 package data
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"maps"
@@ -16,8 +17,8 @@ type sqlTable struct {
 	name    string
 }
 
-func (t sqlTable) Find(id int) (Row, error) {
-	rows, err := t.query("SELECT * FROM "+t.name+" WHERE id = ?", id)
+func (t sqlTable) Find(ctx context.Context, id int) (Row, error) {
+	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE id = ?", id)
 
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -26,7 +27,7 @@ func (t sqlTable) Find(id int) (Row, error) {
 	return rows[0], nil
 }
 
-func (t sqlTable) Paginate(page Page, query map[string]any) (Paginated[Row], error) {
+func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error) {
 	where, args, err := conditions(query)
 
 	if err != nil {
@@ -35,7 +36,9 @@ func (t sqlTable) Paginate(page Page, query map[string]any) (Paginated[Row], err
 
 	var total int
 
-	if err := t.db.QueryRow(t.placeholders("SELECT COUNT(*) FROM "+t.name+where), args...).Scan(&total); err != nil {
+	count := t.placeholders("SELECT COUNT(*) FROM " + t.name + where)
+
+	if err := t.db.QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
 		return Paginated[Row]{}, err
 	}
 
@@ -46,12 +49,12 @@ func (t sqlTable) Paginate(page Page, query map[string]any) (Paginated[Row], err
 	}
 
 	statement := "SELECT * FROM " + t.name + where + order + " LIMIT ? OFFSET ?"
-	rows, err := t.query(statement, append(args, page.Size, page.Offset())...)
+	rows, err := t.query(ctx, statement, append(args, page.Size, page.Offset())...)
 
 	return Paginated[Row]{Items: rows, Total: total, Page: page}, err
 }
 
-func (t sqlTable) Insert(values Row) (Row, error) {
+func (t sqlTable) Insert(ctx context.Context, values Row) (Row, error) {
 	columns, args, err := columnsOf(without(values, "id"))
 
 	if err != nil {
@@ -60,30 +63,30 @@ func (t sqlTable) Insert(values Row) (Row, error) {
 
 	marks := strings.TrimSuffix(strings.Repeat("?, ", len(columns)), ", ")
 	statement := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.name, strings.Join(columns, ", "), marks)
-	id, err := t.insert(statement, args)
+	id, err := t.insert(ctx, statement, args)
 
 	if err != nil {
 		return nil, err
 	}
 
-	return t.Find(id)
+	return t.Find(ctx, id)
 }
 
-func (t sqlTable) Update(id int, values Row) (Row, error) {
+func (t sqlTable) Update(ctx context.Context, id int, values Row) (Row, error) {
 	columns, args, err := columnsOf(without(values, "id"))
 
 	if err != nil || len(columns) == 0 {
-		return t.findAfter(id, err)
+		return t.findAfter(ctx, id, err)
 	}
 
 	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE id = ?"
-	_, err = t.db.Exec(t.placeholders(statement), append(args, id)...)
+	_, err = t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
 
-	return t.findAfter(id, err)
+	return t.findAfter(ctx, id, err)
 }
 
-func (t sqlTable) Delete(id int) (bool, error) {
-	result, err := t.db.Exec(t.placeholders("DELETE FROM "+t.name+" WHERE id = ?"), id)
+func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
+	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.name+" WHERE id = ?"), id)
 
 	if err != nil {
 		return false, err
@@ -94,18 +97,18 @@ func (t sqlTable) Delete(id int) (bool, error) {
 	return count > 0, err
 }
 
-func (t sqlTable) findAfter(id int, err error) (Row, error) {
+func (t sqlTable) findAfter(ctx context.Context, id int, err error) (Row, error) {
 	if err != nil {
 		return nil, err
 	}
 
-	return t.Find(id)
+	return t.Find(ctx, id)
 }
 
 // insert runs the INSERT and returns the new id: RETURNING id, or the last insert id on MySQL.
-func (t sqlTable) insert(statement string, args []any) (int, error) {
+func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int, error) {
 	if t.dialect == "mysql" {
-		result, err := t.db.Exec(statement, args...)
+		result, err := t.db.ExecContext(ctx, statement, args...)
 
 		if err != nil {
 			return 0, err
@@ -118,11 +121,11 @@ func (t sqlTable) insert(statement string, args []any) (int, error) {
 
 	var id int
 
-	return id, t.db.QueryRow(t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
+	return id, t.db.QueryRowContext(ctx, t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
 }
 
-func (t sqlTable) query(statement string, args ...any) ([]Row, error) {
-	rows, err := t.db.Query(t.placeholders(statement), args...)
+func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]Row, error) {
+	rows, err := t.db.QueryContext(ctx, t.placeholders(statement), args...)
 
 	if err != nil {
 		return nil, err

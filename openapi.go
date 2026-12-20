@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,7 +53,8 @@ func (a *App) OpenAPI() JSON {
 func (route *Route) operation() JSON {
 	operation := JSON{"responses": route.responses()}
 	parameters := route.pathParameters()
-	hasBody := len(route.rules) > 0 && slices.Contains([]string{"POST", "PUT", "PATCH"}, route.Method)
+	writes := []string{http.MethodPost, http.MethodPut, http.MethodPatch}
+	hasBody := len(route.rules) > 0 && slices.Contains(writes, route.Method)
 
 	if route.summary != "" {
 		operation["summary"] = route.summary
@@ -102,9 +104,9 @@ func (route *Route) responses() JSON {
 	responses := JSON{"default": problemResponse}
 
 	switch route.Method {
-	case "POST":
+	case http.MethodPost:
 		responses["201"] = JSON{"description": "Created"}
-	case "DELETE":
+	case http.MethodDelete:
 		responses["204"] = JSON{"description": "No content"}
 	default:
 		responses["200"] = JSON{"description": "Success, in the data envelope"}

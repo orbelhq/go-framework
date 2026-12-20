@@ -10,7 +10,7 @@ import (
 
 func TestReturnsDocumentsTheResponse(t *testing.T) {
 	ada := resource(User{ID: 1, Email: "ada@example.com", Name: "Ada"})
-	app := orbel.New()
+	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/users/{id}", nil).Returns(ada)
 		r.Get("/users", nil).Returns([]orbel.JSON{ada})

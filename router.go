@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"fmt"
+	"net/http"
 	"reflect"
 	"regexp"
 	"runtime"
@@ -38,27 +39,27 @@ type Route struct {
 
 // Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
 func (r *Router) Get(path string, handler Handler) *Route {
-	return r.add("GET", path, handler)
+	return r.add(http.MethodGet, path, handler)
 }
 
 // Post declares a POST route; what it returns answers 201 with a Location header.
 func (r *Router) Post(path string, handler Handler) *Route {
-	return r.add("POST", path, handler)
+	return r.add(http.MethodPost, path, handler)
 }
 
 // Put declares a PUT route.
 func (r *Router) Put(path string, handler Handler) *Route {
-	return r.add("PUT", path, handler)
+	return r.add(http.MethodPut, path, handler)
 }
 
 // Patch declares a PATCH route.
 func (r *Router) Patch(path string, handler Handler) *Route {
-	return r.add("PATCH", path, handler)
+	return r.add(http.MethodPatch, path, handler)
 }
 
 // Delete declares a DELETE route; a handler that returns nil answers 204.
 func (r *Router) Delete(path string, handler Handler) *Route {
-	return r.add("DELETE", path, handler)
+	return r.add(http.MethodDelete, path, handler)
 }
 
 func (r *Router) add(method, path string, handler Handler) *Route {
@@ -143,12 +144,12 @@ func allowed(routes []*Route) []string {
 			methods = append(methods, route.Method)
 		}
 
-		if route.Method == "GET" && !slices.Contains(methods, "HEAD") {
-			methods = append(methods, "HEAD")
+		if route.Method == http.MethodGet && !slices.Contains(methods, http.MethodHead) {
+			methods = append(methods, http.MethodHead)
 		}
 	}
 
-	return append(methods, "OPTIONS")
+	return append(methods, http.MethodOptions)
 }
 
 // path is the path of the route with its parameters filled in.

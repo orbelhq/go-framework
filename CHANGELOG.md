@@ -5,6 +5,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Go idioms before 1.0, which break the API of 0.x:
+  - Every call that reads or writes takes a `context.Context` first: the repositories
+    (`users.Get(r.Context(), r.ID())`), `Table`, `Storage.Unique`, the `Seeder` and seeds
+    (`func Seed(ctx context.Context, seed *data.Seeder)`), the cache and `cache.Remember`, the sessions,
+    `database.Migrate` and `database.Status`, `validation.Validator.Validate` and the MCP tools. A canceled
+    request stops its SQL queries.
+  - `orbel.New()` returns `(*App, error)` instead of panicking on a wrong setting (`.env`, `LOG_LEVEL`,
+    `SESSION_LIFETIME`, `DB_CONNECTION`, `STORAGE_DRIVER`), and `config.Env.Int` returns an error.
+  - `App.Run()` returns an error instead of exiting the process. On an interrupt or SIGTERM it lets the requests in
+    flight finish for up to 10 seconds, then closes the database.
+  - `console.Run(routes.API, args)` and `orbeltest.New(t, routes.API)` take the builder of the API,
+    `func() (*orbel.App, error)`.
+  - A missing model is a `*data.NotFoundError`, which the API answers with `404`, instead of an HTTP problem built
+    in `data`. `Sessions.Find` returns `orbel.ErrNoSession` for an unknown token instead of `nil, nil`.
+  - The HTTP methods use the `http.Method*` constants.
+- The lint allows 5 parameters: 4, plus the `context.Context`.
+
 ### Security
 
 - `Throttle` counts concurrent requests of a process under a lock: parallel requests could read the same count and

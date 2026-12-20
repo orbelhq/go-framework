@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,7 +49,7 @@ type document struct {
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
 // internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
-func runMakeAPI(c *Console) int {
+func runMakeAPI(_ context.Context, c *Console) int {
 	file := append(c.args[1:], "openapi.json")[0]
 	resources, err := readResources(file)
 

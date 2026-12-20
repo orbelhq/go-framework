@@ -1,9 +1,11 @@
 package orbel
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"regexp"
 	"time"
@@ -13,6 +15,9 @@ import (
 )
 
 var bearer = regexp.MustCompile(`(?i)^Bearer\s+(\S+)$`)
+
+// ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.
+var ErrNoSession = errors.New("orbel: no session for this token")
 
 // SessionCookie is the name of the session cookie.
 const SessionCookie = "orbel_session"
@@ -57,19 +62,23 @@ func (s *Sessions) Cookie(session *Session) *http.Cookie {
 }
 
 // Start starts a session, for example after a login, and returns it: give its token to the client once.
-func (s *Sessions) Start(data JSON) (*Session, error) {
+func (s *Sessions) Start(ctx context.Context, data JSON) (*Session, error) {
 	session := &Session{Token: hex.EncodeToString(randomBytes(32)), Data: data}
 
-	return session, s.cache.Set(sessionKey(session.Token), data, s.lifetime)
+	return session, s.cache.Set(ctx, sessionKey(session.Token), data, s.lifetime)
 }
 
-// Find returns the session of a token, or nil when the token is unknown or expired.
-func (s *Sessions) Find(token string) (*Session, error) {
+// Find returns the session of a token, or ErrNoSession when the token is unknown or expired.
+func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 	var data JSON
 
-	found, err := s.cache.Get(sessionKey(token), &data)
+	found, err := s.cache.Get(ctx, sessionKey(token), &data)
 
-	if !found || err != nil {
+	if err == nil && !found {
+		err = ErrNoSession
+	}
+
+	if err != nil {
 		return nil, err
 	}
 
@@ -77,8 +86,8 @@ func (s *Sessions) Find(token string) (*Session, error) {
 }
 
 // End ends a session, for example on logout: its token stops working.
-func (s *Sessions) End(token string) error {
-	return s.cache.Delete(sessionKey(token))
+func (s *Sessions) End(ctx context.Context, token string) error {
+	return s.cache.Delete(ctx, sessionKey(token))
 }
 
 func sessionKey(token string) string {
@@ -115,9 +124,9 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 		return nil, unauthorized
 	}
 
-	session, err := a.Sessions.Find(token)
+	session, err := a.Sessions.Find(r.Context(), token)
 
-	if session == nil && err == nil {
+	if errors.Is(err, ErrNoSession) {
 		unauthorized.Detail = "The token is invalid or expired."
 
 		return nil, unauthorized
@@ -146,5 +155,10 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 }
 
 func safe(method string) bool {
-	return method == "GET" || method == "HEAD" || method == "OPTIONS"
+	return reads(method) || method == http.MethodOptions
+}
+
+// reads tells whether the method only reads: GET or HEAD.
+func reads(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
 }

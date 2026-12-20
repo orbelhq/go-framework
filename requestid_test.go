@@ -12,13 +12,18 @@ import (
 )
 
 func TestEveryResponseCarriesARequestID(t *testing.T) {
-	client := orbeltest.New(t, func() *orbel.App {
-		app := orbel.New()
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := orbel.New()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 			r.Get("/whoami", func(r *orbel.Request) (any, error) { return orbel.JSON{"id": r.RequestID()}, nil })
 		})
 
-		return app
+		return app, nil
 	})
 
 	given := client.Get("/v1/whoami", "X-Request-Id", "abc-123").AssertOk().
@@ -41,11 +46,16 @@ func TestDebugLogsOneLinePerRequest(t *testing.T) {
 
 	var log bytes.Buffer
 
-	client := orbeltest.New(t, func() *orbel.App {
-		app := api()
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Log = slog.New(slog.NewTextHandler(&log, nil))
 
-		return app
+		return app, nil
 	})
 
 	client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123").AssertOk()

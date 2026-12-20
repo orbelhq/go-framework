@@ -3,6 +3,7 @@ package console
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"slices"
 	"strings"
 
@@ -13,13 +14,13 @@ import (
 // devTools are the commands that orbel mcp gives to the AI agents that write the project.
 var devTools = []string{"routes", "openapi", "check"}
 
-func runMCP(c *Console) int {
+func runMCP(ctx context.Context, c *Console) int {
 	server := mcp.Server{Version: orbel.Version, Tools: consoleTools{c}}
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(nil, 1<<20)
 
 	for scanner.Scan() {
-		if response := server.Respond(scanner.Bytes()); response != nil {
+		if response := server.Respond(ctx, scanner.Bytes()); response != nil {
 			c.print(response)
 		}
 	}
@@ -47,12 +48,12 @@ func (t consoleTools) List() []mcp.Tool {
 	return tools
 }
 
-func (t consoleTools) Call(name string, _ map[string]any) (mcp.Result, bool) {
+func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, bool) {
 	for _, command := range commands() {
 		if command.name == name && slices.Contains(devTools, name) {
 			var out bytes.Buffer
 
-			code := command.run(New(t.console.app, []string{name, "--json"}, &out, t.console.runner))
+			code := command.run(ctx, New(t.console.app, []string{name, "--json"}, &out, t.console.runner))
 
 			return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
 		}
