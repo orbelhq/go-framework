@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-20
+
 ### Fixed
 
 - A damaged cache file is read as a missing entry, which the next `Set` replaces, as in PHP: a damaged entry of the
@@ -221,7 +223,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.8.2...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.8.3...HEAD
+[0.8.3]: https://github.com/orbelhq/go-framework/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/orbelhq/go-framework/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/orbelhq/go-framework/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/orbelhq/go-framework/compare/v0.7.0...v0.8.0
