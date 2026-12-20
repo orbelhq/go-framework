@@ -120,18 +120,6 @@ func TestThrottleAnswers500WhenTheCacheFails(t *testing.T) {
 }
 
 func TestThrottleCountsEachClientBehindATrustedProxy(t *testing.T) {
-	throttled := func() (*orbel.App, error) {
-		app, err := api()
-
-		if err != nil {
-			return nil, err
-		}
-
-		app.Use(app.Throttle(1, time.Hour))
-
-		return app, nil
-	}
-
 	direct := orbeltest.New(t, throttled)
 
 	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusOK)
@@ -146,10 +134,35 @@ func TestThrottleCountsEachClientBehindATrustedProxy(t *testing.T) {
 	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusTooManyRequests)
 }
 
+func TestThrottleCountsAnIPv6NetworkAsOneClient(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "192.0.2.0/24")
+
+	client := orbeltest.New(t, throttled)
+
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2::1"), http.StatusOK)
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2:ffff::9"), http.StatusTooManyRequests)
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:3::1"), http.StatusOK)
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "::ffff:198.51.100.1"), http.StatusOK)
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusOK)
+}
+
 func TestAWrongTrustedProxyIsAnError(t *testing.T) {
 	t.Setenv("TRUSTED_PROXIES", "proxy.local")
 
 	if _, err := orbel.New(); err == nil {
 		t.Error("New accepted TRUSTED_PROXIES=proxy.local")
 	}
+}
+
+// throttled is the test API with one request per hour for each client.
+func throttled() (*orbel.App, error) {
+	app, err := api()
+
+	if err != nil {
+		return nil, err
+	}
+
+	app.Use(app.Throttle(1, time.Hour))
+
+	return app, nil
 }

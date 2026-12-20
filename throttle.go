@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -22,9 +23,10 @@ type hits struct {
 
 // Throttle limits each client, by IP address, to a number of requests per window, counted in the cache of the app:
 // app.Use(app.Throttle(60, time.Minute)). Behind a load balancer, TRUSTED_PROXIES names it, so that each client is
-// counted by its own address from X-Forwarded-For. Beyond the limit, the API answers 429 with Retry-After. Every
-// response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache
-// entry, which expires with its window. When the cache fails, the request answers 500 and the error is logged.
+// counted by its own address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit,
+// the API answers 429 with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and
+// RateLimit-Reset headers. Each client has one cache entry, which expires with its window. When the cache fails, the
+// request answers 500 and the error is logged.
 func (a *App) Throttle(requests int, window time.Duration) Middleware {
 	seconds := max(int64(window.Seconds()), 1)
 	counter := &hitCounter{cache: a.Cache}
@@ -98,8 +100,15 @@ func tooMany(w http.ResponseWriter, r *http.Request, reset string) {
 		problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").Body())
 }
 
-// client is a hash of the IP address of the client, so that no address is written in the cache.
+// client is a hash of the IP address of the client, so that no address is written in the cache. An IPv6 client
+// is counted by its /64 network, the smallest block a provider hands out, so that it cannot get a new counter by
+// changing its address.
 func client(address string) string {
+	if ip, err := netip.ParseAddr(address); err == nil && ip.Unmap().Is6() {
+		network, _ := ip.Prefix(64)
+		address = network.String()
+	}
+
 	sum := sha256.Sum256([]byte(address))
 
 	return hex.EncodeToString(sum[:])
