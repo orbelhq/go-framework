@@ -92,3 +92,24 @@ func TestListAndUnknownCommands(t *testing.T) {
 		t.Errorf("code = %d, want 2", code)
 	}
 }
+
+func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
+	out, code := run([]string{"openapi"}, nil)
+
+	var document map[string]any
+
+	if err := json.Unmarshal([]byte(out), &document); err != nil || code != 0 || document["openapi"] != "3.1.0" {
+		t.Fatalf("output = %s", out)
+	}
+
+	file := t.TempDir() + "/openapi.json"
+
+	if out, code := run([]string{"openapi", "--output=" + file, "--json"}, nil); code != 0 ||
+		strings.TrimSpace(out) != `{"written":"`+file+`"}` {
+		t.Errorf("output = %s, code = %d", out, code)
+	}
+
+	if out, code := run([]string{"openapi", "--output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
+		t.Errorf("output = %s, code = %d, want 1", out, code)
+	}
+}

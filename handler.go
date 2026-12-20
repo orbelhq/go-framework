@@ -38,6 +38,10 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if a.serveDocs(w, r) {
+		return
+	}
+
 	a.chain.ServeHTTP(w, r)
 }
 

@@ -5,13 +5,14 @@
 ```text
 net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in debug (requestid.go)
   1. GET /health                    → 200 {"data": {"status": "ok"}}
-  2. middlewares of app.Use         → CORS (middleware.go), first one outermost
-  3. Accept-Version: 1              → /users becomes /v1/users
-  4. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET
-  5. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
-  6. validate it with route rules   → 422 with every failing field
-  7. call the handler               → (result, error)
-  8. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...}
+  2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
+  3. middlewares of app.Use         → CORS (middleware.go), first one outermost
+  4. Accept-Version: 1              → /users becomes /v1/users
+  5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET
+  6. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
+  7. validate it with route rules   → 422 with every failing field
+  8. call the handler               → (result, error)
+  9. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...}
 Any error                           → application/problem+json (response.go)
 ```
 
@@ -19,13 +20,13 @@ Any error                           → application/problem+json (response.go)
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `orbeltest` | `orbeltest.go` | Requests without a server and chained assertions |
-| `console` | `console.go`, `check.go` | The project command: `list`, `routes`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go` | The project command: `list`, `routes`, `openapi`, `check`, `serve`, with `--json` |
 
 ## Extension points
 
