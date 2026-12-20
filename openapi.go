@@ -110,6 +110,12 @@ func (route *Route) responses() JSON {
 		responses["200"] = JSON{"description": "Success, in the data envelope"}
 	}
 
+	for _, status := range []string{"200", "201"} {
+		if response, ok := responses[status].(JSON); ok && route.responseSchema() != nil {
+			response["content"] = JSON{"application/json": JSON{"schema": route.responseSchema()}}
+		}
+	}
+
 	if strings.Contains(route.Path, "{") {
 		responses["404"] = problemResponse
 	}
