@@ -16,6 +16,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `app.Run` removes the expired and damaged entries of the cache every hour with the new `Cache.Prune`: a session
   never used again or the rate-limit counter of a client gone no longer stays on disk until `orbel cache:clear`.
+- On MySQL, `app.DB` runs one statement per query (`multiStatements=false`, even when `DATABASE_URL` asks for it):
+  a query built from user input by mistake can no longer stack a second statement. `orbel migrate` opens its own
+  connection with `database.OpenForMigrations`, which allows the several statements of a migration file.
 
 ## [0.9.1] - 2026-12-20
 
