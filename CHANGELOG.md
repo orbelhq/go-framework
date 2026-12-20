@@ -17,6 +17,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - With `APP_DEBUG=true`, one log line per request: method, path (without the query string), status, duration and
   request id.
 - Every response carries `X-Content-Type-Options: nosniff`.
+- `app.OpenAPI()` builds the OpenAPI 3.1 document of the routes: path parameters, query parameters or JSON body
+  from the rules, responses and errors. `orbel openapi` prints it, `--output=openapi.json` writes it.
+- With `APP_DEBUG=true`, `GET /openapi.json` serves the document and `GET /docs` a page to read and try the routes.
 
 ## [0.2.1] - 2026-12-20
 

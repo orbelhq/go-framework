@@ -46,6 +46,7 @@ func commands() []command {
 	return []command{
 		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
 		{"list", "List the commands", runList},
+		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},
 		{"routes", "List the routes by version, with their rules and handler", runRoutes},
 		{"serve", "Serve the API on http://localhost:8000 (PORT)", runServe},
 	}
@@ -117,6 +118,42 @@ func runRoutes(c *Console) int {
 	}
 
 	_ = table.Flush()
+
+	return 0
+}
+
+func runOpenAPI(c *Console) int {
+	document, err := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
+
+	if err != nil {
+		fmt.Fprintln(c.out, err)
+
+		return 1
+	}
+
+	for _, arg := range c.args[1:] {
+		if file, ok := strings.CutPrefix(arg, "--output="); ok {
+			return c.write(file, append(document, '\n'))
+		}
+	}
+
+	fmt.Fprintln(c.out, string(document))
+
+	return 0
+}
+
+func (c *Console) write(file string, content []byte) int {
+	if err := os.WriteFile(file, content, 0o600); err != nil {
+		fmt.Fprintf(c.out, "Cannot write %q: %v\n", file, err)
+
+		return 1
+	}
+
+	if c.json {
+		return c.print(map[string]string{"written": file})
+	}
+
+	fmt.Fprintln(c.out, "Written: "+file)
 
 	return 0
 }
