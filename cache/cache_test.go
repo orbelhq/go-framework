@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -92,12 +93,18 @@ func TestClearRemovesEveryKey(t *testing.T) {
 		}
 	}
 
+	other := filepath.Join(dir, "openapi.json")
+
+	if err := os.WriteFile(other, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := store.Clear(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
-	if files, _ := os.ReadDir(dir); len(files) != 0 {
-		t.Errorf("%d files left after Clear", len(files))
+	if files, _ := os.ReadDir(dir); len(files) != 1 || files[0].Name() != "openapi.json" {
+		t.Errorf("Clear left %v, want only openapi.json", files)
 	}
 }
 

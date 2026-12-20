@@ -93,6 +93,7 @@ func TestTheListFiltersSortsAndPaginates(t *testing.T) {
 	client.Get("/v1/users?sort=email").AssertUnprocessable()
 	client.Get("/v1/users?per_page=101").AssertStatus(400)
 	client.Get("/v1/users?page=0").AssertStatus(400)
+	client.Get("/v1/users?page=9223372036854775807").AssertStatus(400)
 }
 
 func TestAnInvalidUserIsRejectedWith422(t *testing.T) {

@@ -11,10 +11,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/orbelhq/go-framework/internal/file"
 )
+
+// entryName is the name of a file of the cache: the SHA-256 of its key, in hexadecimal.
+var entryName = regexp.MustCompile(`^[0-9a-f]{64}\.json$`)
 
 // Cache is a folder of cached values.
 type Cache struct {
@@ -98,7 +102,8 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 	return err
 }
 
-// Clear removes every key.
+// Clear removes every key. It only removes the files the cache wrote, named by the SHA-256 of their key, so that a
+// CACHE_PATH set to the wrong folder never loses other JSON files.
 func (c *Cache) Clear(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -107,7 +112,9 @@ func (c *Cache) Clear(ctx context.Context) error {
 	files, err := filepath.Glob(filepath.Join(c.dir, "*.json"))
 
 	for _, file := range files {
-		err = errors.Join(err, os.Remove(file))
+		if entryName.MatchString(filepath.Base(file)) {
+			err = errors.Join(err, os.Remove(file))
+		}
 	}
 
 	return err

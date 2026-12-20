@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"strconv"
@@ -102,7 +103,8 @@ func readPage(r *http.Request) (data.Page, error) {
 	number, numberOK := positive(query.Get("page"), 1)
 	size, sizeOK := positive(query.Get("per_page"), data.DefaultSize)
 
-	if !numberOK || !sizeOK || size > data.MaxSize {
+	// A page past math.MaxInt / per_page would overflow its offset.
+	if !numberOK || !sizeOK || size > data.MaxSize || number > math.MaxInt/size {
 		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxSize)
 
 		return data.Page{}, problem.New(http.StatusBadRequest, detail)

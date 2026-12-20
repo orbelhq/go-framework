@@ -134,13 +134,14 @@ func (a *App) Routes() []*Route {
 	return a.routes
 }
 
-// Run serves the API on PORT, 8000 by default, until an interrupt or SIGTERM: then it lets the requests in flight
-// finish, for up to 10 seconds, and closes the database.
+// Run serves the API on HOST and PORT, 127.0.0.1:8000 by default, until an interrupt or SIGTERM: then it lets the
+// requests in flight finish, for up to 10 seconds, and closes the database. Only this computer reaches the API
+// unless HOST says otherwise, such as HOST=0.0.0.0 in a container.
 func (a *App) Run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	address := ":" + a.Env.Get("PORT", "8000")
+	address := net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000"))
 	server := &http.Server{
 		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
@@ -155,7 +156,7 @@ func (a *App) Run() error {
 
 	go func() { failed <- server.Serve(listener) }()
 
-	a.Log.Info("Serving " + a.Name + " on http://localhost" + address)
+	a.Log.Info("Serving " + a.Name + " on http://" + listener.Addr().String())
 
 	select {
 	case err := <-failed:
