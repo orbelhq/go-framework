@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `Throttle` counts an IPv6 client by its `/64` network, so that a client cannot get a new counter by changing its
+  address inside the block its provider hands out.
+
 ## [0.11.0] - 2026-12-20
 
 ### Added
