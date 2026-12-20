@@ -1,0 +1,196 @@
+package validation
+
+import (
+	"fmt"
+	"math"
+	"net/mail"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var names = []string{
+	"required", "nullable", "string", "integer", "numeric", "boolean", "array", "email", "url", "date", "uuid",
+	"min", "max", "in", "unique",
+}
+
+var uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Rule is one parsed rule such as max:80.
+type Rule struct {
+	Name      string
+	Arguments []string
+}
+
+// Parse reads "required|string|max:80". It panics on an unknown rule: rules are written in the code, so a typo
+// stops the API when it starts.
+func Parse(rules string) []Rule {
+	var parsed []Rule
+
+	for _, part := range strings.Split(rules, "|") {
+		name, arguments, _ := strings.Cut(strings.TrimSpace(part), ":")
+
+		if !slices.Contains(names, name) {
+			panic(fmt.Sprintf("orbel: unknown validation rule %q", name))
+		}
+
+		rule := Rule{Name: name}
+
+		if arguments != "" {
+			rule.Arguments = strings.Split(arguments, ",")
+		}
+
+		parsed = append(parsed, rule)
+	}
+
+	return parsed
+}
+
+// Check returns the message of a failing value, or "" when the value passes.
+func (r Rule) Check(value any) string {
+	switch r.Name {
+	case "min", "max":
+		return r.checkSize(value)
+	case "in":
+		if slices.Contains(r.Arguments, fmt.Sprint(value)) {
+			return ""
+		}
+
+		return "must be one of: " + strings.Join(r.Arguments, ", ")
+	}
+
+	if r.passes(value) {
+		return ""
+	}
+
+	return r.message()
+}
+
+func (r Rule) passes(value any) bool {
+	text, isText := value.(string)
+
+	switch r.Name {
+	case "string":
+		return isText
+	case "integer":
+		_, ok := value.(int)
+
+		return ok
+	case "numeric":
+		_, ok := Number(value)
+
+		return ok
+	case "boolean":
+		_, ok := value.(bool)
+
+		return ok
+	case "array":
+		return isArray(value)
+	case "email", "url", "date", "uuid":
+		return isText && hasFormat(r.Name, text)
+	}
+
+	return true
+}
+
+func (r Rule) message() string {
+	switch r.Name {
+	case "integer":
+		return "must be an integer"
+	case "numeric":
+		return "must be a number"
+	case "email":
+		return "must be a valid email address"
+	case "url":
+		return "must be a valid http or https URL"
+	case "date":
+		return "must be a date such as 2026-12-31"
+	case "uuid":
+		return "must be a UUID"
+	case "array":
+		return "must be an array"
+	}
+
+	return "must be a " + r.Name
+}
+
+func hasFormat(name, value string) bool {
+	switch name {
+	case "email":
+		address, err := mail.ParseAddress(value)
+
+		return err == nil && address.Address == value
+	case "url":
+		parsed, err := url.ParseRequestURI(value)
+
+		return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+	case "date":
+		_, err := time.Parse(time.DateOnly, value)
+
+		return err == nil
+	}
+
+	return uuidPattern.MatchString(value)
+}
+
+func (r Rule) checkSize(value any) string {
+	limit := 0.0
+
+	if len(r.Arguments) > 0 {
+		limit, _ = strconv.ParseFloat(r.Arguments[0], 64)
+	}
+
+	size, unit, ok := measure(value)
+
+	if !ok || (r.Name == "min" && size >= limit) || (r.Name == "max" && size <= limit) {
+		return ""
+	}
+
+	bound := "at most"
+
+	if r.Name == "min" {
+		bound = "at least"
+	}
+
+	return strings.TrimSpace(fmt.Sprintf("must be %s %s %s", bound, strconv.FormatFloat(limit, 'f', -1, 64), unit))
+}
+
+// measure is what min and max compare: the length of a string, the value of a number, the count of an array.
+func measure(value any) (float64, string, bool) {
+	if text, ok := value.(string); ok {
+		return float64(utf8.RuneCountInString(text)), "characters", true
+	}
+
+	if items, ok := value.([]any); ok {
+		return float64(len(items)), "items", true
+	}
+
+	number, ok := Number(value)
+
+	return number, "", ok
+}
+
+// Number reads an int or a float64, the two number types of a decoded body.
+func Number(value any) (float64, bool) {
+	switch number := value.(type) {
+	case int:
+		return float64(number), true
+	case float64:
+		return number, !math.IsNaN(number)
+	}
+
+	return 0, false
+}
+
+func isArray(value any) bool {
+	switch value.(type) {
+	case []any, map[string]any:
+		return true
+	}
+
+	return false
+}

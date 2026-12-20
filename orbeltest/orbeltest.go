@@ -1,0 +1,204 @@
+// Package orbeltest sends requests to an Orbel API without a server and checks the responses:
+//
+//	api := orbeltest.New(t, routes.API)
+//	api.Post("/v1/users", orbel.JSON{"name": "Ada"}).AssertCreated().AssertJSONPath("data.name", "Ada")
+package orbeltest
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strconv"
+	"strings"
+	"testing"
+
+	orbel "github.com/orbelhq/go-framework"
+)
+
+// Client sends requests to the API of one test.
+type Client struct {
+	t   testing.TB
+	app *orbel.App
+}
+
+// New builds the API for the test, with its storage in a temporary folder that is removed after the test.
+func New(t testing.TB, build func() *orbel.App) *Client {
+	t.Helper()
+	t.Setenv("STORAGE_PATH", t.TempDir())
+
+	return &Client{t: t, app: build()}
+}
+
+// Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
+func (c *Client) Get(path string, headers ...string) *Response {
+	return c.Request("GET", path, nil, headers...)
+}
+
+// Post sends body as JSON.
+func (c *Client) Post(path string, body any, headers ...string) *Response {
+	return c.Request("POST", path, body, headers...)
+}
+
+// Put sends body as JSON.
+func (c *Client) Put(path string, body any, headers ...string) *Response {
+	return c.Request("PUT", path, body, headers...)
+}
+
+// Patch sends body as JSON.
+func (c *Client) Patch(path string, body any, headers ...string) *Response {
+	return c.Request("PATCH", path, body, headers...)
+}
+
+// Delete sends a DELETE request.
+func (c *Client) Delete(path string, headers ...string) *Response {
+	return c.Request("DELETE", path, nil, headers...)
+}
+
+// Request sends any request; a nil body sends none.
+func (c *Client) Request(method, path string, body any, headers ...string) *Response {
+	c.t.Helper()
+
+	var content io.Reader = http.NoBody
+
+	if body != nil {
+		encoded, err := json.Marshal(body)
+
+		if err != nil {
+			c.t.Fatalf("cannot encode the body: %v", err)
+		}
+
+		content = bytes.NewReader(encoded)
+	}
+
+	request := httptest.NewRequest(method, path, content)
+
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+
+	for i := 0; i+1 < len(headers); i += 2 {
+		request.Header.Set(headers[i], headers[i+1])
+	}
+
+	recorder := httptest.NewRecorder()
+	c.app.ServeHTTP(recorder, request)
+
+	return &Response{t: c.t, Recorder: recorder}
+}
+
+// Response is the answer of the API, with assertions that can be chained.
+type Response struct {
+	t        testing.TB
+	Recorder *httptest.ResponseRecorder
+}
+
+// AssertStatus fails the test when the status is not the expected one.
+func (r *Response) AssertStatus(status int) *Response {
+	r.t.Helper()
+
+	if r.Recorder.Code != status {
+		r.t.Errorf("status = %d, want %d; body: %s", r.Recorder.Code, status, r.Recorder.Body.String())
+	}
+
+	return r
+}
+
+// AssertOk checks the status 200.
+func (r *Response) AssertOk() *Response {
+	r.t.Helper()
+
+	return r.AssertStatus(http.StatusOK)
+}
+
+// AssertCreated checks the status 201.
+func (r *Response) AssertCreated() *Response {
+	r.t.Helper()
+
+	return r.AssertStatus(http.StatusCreated)
+}
+
+// AssertNoContent checks the status 204.
+func (r *Response) AssertNoContent() *Response {
+	r.t.Helper()
+
+	return r.AssertStatus(http.StatusNoContent)
+}
+
+// AssertNotFound checks the status 404.
+func (r *Response) AssertNotFound() *Response {
+	r.t.Helper()
+
+	return r.AssertStatus(http.StatusNotFound)
+}
+
+// AssertUnprocessable checks the status 422.
+func (r *Response) AssertUnprocessable() *Response {
+	r.t.Helper()
+
+	return r.AssertStatus(http.StatusUnprocessableEntity)
+}
+
+// AssertHeader checks a header of the response.
+func (r *Response) AssertHeader(name, value string) *Response {
+	r.t.Helper()
+
+	if got := r.Recorder.Header().Get(name); got != value {
+		r.t.Errorf("header %s = %q, want %q", name, got, value)
+	}
+
+	return r
+}
+
+// AssertJSONPath checks the value at a dotted path of the JSON body: "data.0.name", "errors.email".
+func (r *Response) AssertJSONPath(path string, want any) *Response {
+	r.t.Helper()
+
+	var got any
+
+	if err := json.Unmarshal(r.Recorder.Body.Bytes(), &got); err != nil {
+		r.t.Errorf("the body is not JSON: %s", r.Recorder.Body.String())
+
+		return r
+	}
+
+	for _, key := range strings.Split(path, ".") {
+		got = child(got, key)
+	}
+
+	if !reflect.DeepEqual(got, normalize(want)) {
+		r.t.Errorf("%s = %v, want %v", path, got, want)
+	}
+
+	return r
+}
+
+func child(value any, key string) any {
+	switch node := value.(type) {
+	case map[string]any:
+		return node[key]
+	case []any:
+		if index, err := strconv.Atoi(key); err == nil && index >= 0 && index < len(node) {
+			return node[index]
+		}
+	}
+
+	return nil
+}
+
+// normalize gives the expected value the types of decoded JSON, so that 1 equals 1.0.
+func normalize(value any) any {
+	encoded, err := json.Marshal(value)
+
+	if err != nil {
+		return value
+	}
+
+	var decoded any
+
+	_ = json.Unmarshal(encoded, &decoded)
+
+	return decoded
+}

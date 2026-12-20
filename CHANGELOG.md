@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Versioned routes: `app.Version(1, routes.V1)` serves a version under `/v1`, `Accept-Version: 1` selects it
+  without the prefix. `{id}` and `{..._id}` only match integers.
+- `404`, `405` with `Allow`, `OPTIONS` answered with `204` and `Allow`, `HEAD` answered by the `GET` route.
+- Validation on the route (`required`, `nullable`, `string`, `integer`, `numeric`, `boolean`, `array`, `email`,
+  `url`, `date`, `uuid`, `min`, `max`, `in`, `unique`), with `422` errors listing every failing field.
+- Actions `func(*orbel.Request) (any, error)`: `{"data": ...}` envelope, `201` with `Location` for a `POST`,
+  `204` for `nil`, pages with `meta` (`?page=2&per_page=20`, 100 at most).
+- `data.Repository[T]`: a model stored in a JSON table named after it (`User` in `storage/data/users.json`),
+  with `Paginate` (filters and `sort`), `Get`, `Create`, `Update` and `Delete`; an unknown id answers `404`.
+- Errors as `application/problem+json` (RFC 9457) with `problem.New`; internal messages hidden outside debug,
+  and logged.
+- `.env` configuration, `log/slog` logger on the standard error (`LOG_LEVEL`), `GET /health`.
+- `orbeltest`: requests without a server and chained assertions.
+- `console`: the project command, with `list`, `routes`, `check` and `serve`, and `--json` output.
+- Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
+  govulncheck, CI on Go 1.26 and 1.27.
