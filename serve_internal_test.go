@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -101,4 +102,14 @@ func TestTheCacheIsPrunedAtEachIntervalAndFailuresAreLogged(t *testing.T) {
 
 	cancel()
 	<-done
+}
+
+func TestTheServerTimesOutASlowClient(t *testing.T) {
+	server := (&App{}).server("127.0.0.1:8000")
+	got := []time.Duration{server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout}
+	want := []time.Duration{10 * time.Second, time.Minute, time.Minute, 2 * time.Minute}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("timeouts = %v, want %v", got, want)
+	}
 }

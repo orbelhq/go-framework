@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,10 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 	reset := limited.Header.Get("RateLimit-Reset")
 
 	want(t, limited, 0, header("Retry-After", reset), body("detail", "Retry in "+reset+" seconds."))
+
+	if seconds, err := strconv.Atoi(reset); err != nil || seconds < 1 || seconds > 3600 {
+		t.Errorf("RateLimit-Reset = %q, want the seconds left in the hour window", reset)
+	}
 	want(t, client.Get("/health"), http.StatusOK, header("RateLimit-Limit", ""))
 }
 

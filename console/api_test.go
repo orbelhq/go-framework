@@ -36,6 +36,7 @@ const document = `{"openapi": "3.1.0", "paths": {
 			"tags": {"type": "array", "maxItems": 3}, "active": {"type": "boolean"}, "id": {"type": "integer"}
 		}}}}}}},
 	"/v1/products/{id}": {"get": {}},
+	"/v1/carts": {"get": {}},
 	"/v2/orders": {"post": {"requestBody": {"content": {"application/json": {"schema": {
 		"properties": {"email": {"type": "string", "format": "email"}}}}}}}},
 	"/v1/tags": {"post": {"requestBody": {"content": {"application/json": {"schema": {}}}}}}
@@ -168,5 +169,23 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 			strings.Contains(text, "oneof") || len(content) > 10_000 {
 			t.Errorf("%s holds code or a value of the document:\n%s", file, content)
 		}
+	}
+}
+
+func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+
+	if err := os.WriteFile("openapi.json", []byte(document), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, code := run(t, []string{"make:api"}, nil); code != 0 {
+		t.Fatalf("make:api = %d", code)
+	}
+
+	// The document has an id property: the store gives the id, so the params never take it.
+	if params, err := os.ReadFile("internal/products/params.go"); err != nil || strings.Contains(string(params), `json:"id`) {
+		t.Errorf("params.go = %v:\n%s", err, params)
 	}
 }

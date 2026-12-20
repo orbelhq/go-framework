@@ -48,3 +48,30 @@ func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
 		t.Errorf("Decode of a problem into an int did not fail the test")
 	}
 }
+
+func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := orbel.New()
+
+		if err == nil {
+			app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+				r.Post("/echo", func(r *orbel.Request) (any, error) {
+					return orbel.JSON{"a": r.Header.Get("A"), "b": r.Header.Get("B")}, nil
+				})
+			})
+		}
+
+		return app, err
+	})
+
+	var echoed struct {
+		Data map[string]string `json:"data"`
+	}
+
+	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2", "C")
+	response.Decode(&echoed)
+
+	if response.Status != 201 || echoed.Data["a"] != "1" || echoed.Data["b"] != "2" {
+		t.Errorf("response = %d %s, want both headers echoed", response.Status, response.Body)
+	}
+}
