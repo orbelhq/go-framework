@@ -16,6 +16,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `.RequireSession()` on a route answers `401` (with `WWW-Authenticate: Bearer`) without a valid
   `Authorization: Bearer <token>`, the handler reads `r.Session().Data`, and `app.Sessions.End(token)` logs out.
   Only a SHA-256 of each token is stored, in the cache, for `SESSION_LIFETIME` seconds (7200).
+- `orbel.Throttle(app.Cache, 60, time.Minute)` limits each client (by IP address) to a number of requests per
+  window: beyond it, `429` with `Retry-After`. Every response carries `RateLimit-Limit`, `RateLimit-Remaining` and
+  `RateLimit-Reset`. Add it with `app.Use(...)`.
 - `config.Env.Int(name, fallback)`.
 - `orbeltest`: `response.JSONPath("data.token")` returns a value of the body, to reuse it in the next request.
 
