@@ -22,7 +22,8 @@ Any error                           → application/problem+json (response.go)
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
+| `mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go`, `file.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `sql.go`, `repository.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Repository[T]`, pages, seeds and fake values |
@@ -30,7 +31,7 @@ Any error                           → application/problem+json (response.go)
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `orbeltest` | `orbeltest.go` | Requests without a server and chained assertions |
-| `console` | `console.go`, `check.go`, `migrate.go`, `project.go`, `make.go` + `stubs/` | The project command: `about`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go` + `stubs/` | The project command: `about`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `mcp`, `check`, `serve`, with `--json` |
 
 ## Extension points
 
