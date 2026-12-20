@@ -118,3 +118,38 @@ func TestThrottleAnswers500WhenTheCacheFails(t *testing.T) {
 
 	want(t, client.Get("/v1/users"), 500, header("RateLimit-Limit", ""))
 }
+
+func TestThrottleCountsEachClientBehindATrustedProxy(t *testing.T) {
+	throttled := func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
+		app.Use(app.Throttle(1, time.Hour))
+
+		return app, nil
+	}
+
+	direct := orbeltest.New(t, throttled)
+
+	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusOK)
+	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusTooManyRequests)
+
+	t.Setenv("TRUSTED_PROXIES", "192.0.2.0/24")
+
+	proxied := orbeltest.New(t, throttled)
+
+	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusOK)
+	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusOK)
+	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusTooManyRequests)
+}
+
+func TestAWrongTrustedProxyIsAnError(t *testing.T) {
+	t.Setenv("TRUSTED_PROXIES", "proxy.local")
+
+	if _, err := orbel.New(); err == nil {
+		t.Error("New accepted TRUSTED_PROXIES=proxy.local")
+	}
+}

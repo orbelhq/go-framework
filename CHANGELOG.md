@@ -14,6 +14,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Security
 
+- `TRUSTED_PROXIES` (addresses or ranges, `10.0.0.0/8,192.168.1.10`) names the proxies in front of the API: behind
+  them, `Throttle` counts each client by its own address, the last one of `X-Forwarded-For` that is not a trusted
+  proxy, instead of counting every client as the proxy. Empty by default, so `X-Forwarded-For` is never read and
+  cannot be forged; a wrong entry is an error of `New`.
 - `app.Run` removes the expired and damaged entries of the cache every hour with the new `Cache.Prune`: a session
   never used again or the rate-limit counter of a client gone no longer stays on disk until `orbel cache:clear`.
 
