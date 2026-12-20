@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -78,6 +79,8 @@ func TestTheMCPEndpointSpeaksJSONRPC(t *testing.T) {
 	client.Post("/mcp", orbel.JSON{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": orbel.JSON{"name": "x"}}).
 		AssertJSONPath("error.code", -32602)
 	client.Post("/mcp", []int{1}).AssertJSONPath("error.code", -32600)
+	client.Post("/mcp", orbel.JSON{"method": strings.Repeat("a", 1<<20)}).AssertStatus(413).
+		AssertJSONPath("detail", "The request body is larger than 1 MB.")
 	client.Get("/mcp").AssertStatus(405).AssertHeader("Allow", "POST").
 		AssertJSONPath("detail", "Send MCP messages with POST.")
 }

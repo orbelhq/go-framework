@@ -9,13 +9,13 @@ import (
 	"strings"
 )
 
-// Runner runs a process and returns its combined output and exit code.
-type Runner func(name string, args ...string) (output string, code int)
+// Runner runs a process and returns its combined output and exit code. A canceled context stops the process.
+type Runner func(ctx context.Context, name string, args ...string) (output string, code int)
 
-func execRunner(name string, args ...string) (string, int) {
+func execRunner(ctx context.Context, name string, args ...string) (string, int) {
 	var output bytes.Buffer
 
-	process := exec.Command(name, args...)
+	process := exec.CommandContext(ctx, name, args...)
 	process.Stdout = &output
 	process.Stderr = &output
 	err := process.Run()
@@ -33,8 +33,8 @@ func execRunner(name string, args ...string) (string, int) {
 }
 
 // streamRunner runs a process with the input and output of the terminal.
-func streamRunner(name string, args ...string) (string, int) {
-	process := exec.Command(name, args...)
+func streamRunner(ctx context.Context, name string, args ...string) (string, int) {
+	process := exec.CommandContext(ctx, name, args...)
 	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
 
 	if err := process.Run(); err != nil {
@@ -58,13 +58,13 @@ var steps = []struct {
 	{"tests", []string{"go", "test", "./..."}},
 }
 
-func runCheck(_ context.Context, c *Console) int {
+func runCheck(ctx context.Context, c *Console) int {
 	var results []map[string]any
 
 	passed := true
 
 	for _, step := range steps {
-		output, code := c.runner(step.command[0], step.command[1:]...)
+		output, code := c.runner(ctx, step.command[0], step.command[1:]...)
 		// gofmt -l lists the files to format and still exits with 0.
 		ok := code == 0 && (step.name != "style" || strings.TrimSpace(output) == "")
 		passed = passed && ok

@@ -109,3 +109,17 @@ func TestAnUnknownRulePanics(t *testing.T) {
 
 	validation.Parse("required|strin")
 }
+
+func TestAWrongArgumentPanics(t *testing.T) {
+	for _, rules := range []string{"max", "max:eighty", "min:1,2", "in", "unique"} {
+		t.Run(rules, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Parse(%q) did not panic", rules)
+				}
+			}()
+
+			validation.Parse(rules)
+		})
+	}
+}

@@ -21,13 +21,16 @@ handler; the framework validates the input, shapes the response and formats ever
 
 ## Getting Started
 
-Start a project from the skeleton, [orbelhq/go](https://github.com/orbelhq/go):
+Start a project from the skeleton, [orbelhq/go](https://github.com/orbelhq/go), with the
+[orbel command](https://github.com/orbelhq/cli):
 
 ```bash
-git clone https://github.com/orbelhq/go my-api
+orbel new my-api --lang=go
 cd my-api
-go run ./cmd/orbel serve
+orbel serve
 ```
+
+Without the orbel command, `git clone https://github.com/orbelhq/go my-api`, then `go run ./cmd/orbel serve`.
 
 A route is one line in `routes/v1.go`:
 

@@ -87,7 +87,7 @@ func TestDbSeedStopsAtTheFirstError(t *testing.T) {
 func TestComposeCommandsRunDockerCompose(t *testing.T) {
 	var ran string
 
-	runner := func(name string, args ...string) (string, int) {
+	runner := func(_ context.Context, name string, args ...string) (string, int) {
 		ran = name + " " + strings.Join(args, " ")
 
 		return "done\n", 3

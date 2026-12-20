@@ -27,8 +27,8 @@ type Rule struct {
 	Arguments []string
 }
 
-// Parse reads "required|string|max:80". It panics on an unknown rule: rules are written in the code, so a typo
-// stops the API when it starts.
+// Parse reads "required|string|max:80". It panics on an unknown rule or a wrong argument: rules are written in the
+// code, so a typo stops the API when it starts.
 func Parse(rules string) []Rule {
 	var parsed []Rule
 
@@ -45,10 +45,39 @@ func Parse(rules string) []Rule {
 			rule.Arguments = strings.Split(arguments, ",")
 		}
 
+		if problem := rule.misuse(); problem != "" {
+			panic(fmt.Sprintf("orbel: %s in %q", problem, rules))
+		}
+
 		parsed = append(parsed, rule)
 	}
 
 	return parsed
+}
+
+// misuse says what is wrong with the arguments of the rule: min and max take a number, in needs its values and unique
+// its table.
+func (r Rule) misuse() string {
+	switch r.Name {
+	case "min", "max":
+		if len(r.Arguments) != 1 {
+			return r.Name + " takes one number, such as " + r.Name + ":80"
+		}
+
+		if _, err := strconv.ParseFloat(r.Arguments[0], 64); err != nil {
+			return r.Name + " takes a number, not " + strconv.Quote(r.Arguments[0])
+		}
+	case "in":
+		if len(r.Arguments) == 0 {
+			return "in needs its values, such as in:draft,published"
+		}
+	case "unique":
+		if len(r.Arguments) == 0 {
+			return "unique needs its table, such as unique:users"
+		}
+	}
+
+	return ""
 }
 
 // Check returns the message of a failing value, or "" when the value passes.
@@ -149,11 +178,8 @@ func hasFormat(name, value string) bool {
 }
 
 func (r Rule) checkSize(value any) string {
-	limit := 0.0
-
-	if len(r.Arguments) > 0 {
-		limit, _ = strconv.ParseFloat(r.Arguments[0], 64)
-	}
+	// Parse checked that the argument is a number.
+	limit, _ := strconv.ParseFloat(r.Arguments[0], 64)
 
 	size, unit, ok := measure(value)
 
