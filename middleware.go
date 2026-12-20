@@ -36,6 +36,23 @@ func CORS(origins ...string) Middleware {
 		origins = []string{"*"}
 	}
 
+	return cors(origins, false)
+}
+
+// CORSWithCredentials is CORS for the listed origins, which may also send the session cookie (SESSION_COOKIE=true):
+// a browser sends it to another origin only with Access-Control-Allow-Credentials: true. It panics on "*", which
+// would let any site act with the cookie of the user: name each origin.
+func CORSWithCredentials(origin string, more ...string) Middleware {
+	origins := append([]string{origin}, more...)
+
+	if slices.Contains(origins, "*") {
+		panic(`orbel: CORSWithCredentials takes the origins that may send the cookie, never "*"`)
+	}
+
+	return cors(origins, true)
+}
+
+func cors(origins []string, credentials bool) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := allowedOrigin(w.Header(), origins, r.Header.Get("Origin"))
@@ -47,6 +64,10 @@ func CORS(origins ...string) Middleware {
 			}
 
 			setOrigin(w.Header(), origin)
+
+			if credentials {
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+			}
 
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				preflight(w, r)

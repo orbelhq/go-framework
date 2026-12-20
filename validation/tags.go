@@ -8,7 +8,10 @@ import (
 	"strings"
 )
 
-var fileType = reflect.TypeFor[*multipart.FileHeader]()
+var (
+	fileType     = reflect.TypeFor[*multipart.FileHeader]()
+	nullableType = reflect.TypeFor[interface{ ValueType() reflect.Type }]()
+)
 
 // RulesOf reads the rules of a struct from the types and the validate tags of its fields, named by their json
 // tags. The type of a field gives its rule: string, integer, numeric, boolean, array, or file for a
@@ -39,7 +42,7 @@ func RulesOf(input any) Rules {
 			continue
 		}
 
-		fieldRules := tagRules(field.Tag.Get("validate"))
+		field, fieldRules := unwrapNullable(field, tagRules(field.Tag.Get("validate")))
 
 		// image checks the file itself, with a message of its own.
 		if kind := typeRule(t, field); kind != "file" || !slices.Contains(fieldRules, "image") {
@@ -51,6 +54,21 @@ func RulesOf(input any) Rules {
 	}
 
 	return rules
+}
+
+// unwrapNullable gives a data.Nullable field the type of its value and the rule nullable: it takes null too.
+func unwrapNullable(field reflect.StructField, rules []string) (reflect.StructField, []string) {
+	if !field.Type.Implements(nullableType) {
+		return field, rules
+	}
+
+	field.Type = reflect.Zero(field.Type).Interface().(interface{ ValueType() reflect.Type }).ValueType()
+
+	return field, append([]string{"nullable"}, slices.DeleteFunc(rules, isNullable)...)
+}
+
+func isNullable(rule string) bool {
+	return rule == "nullable"
 }
 
 // JSONName is the name of the field in JSON, as encoding/json reads it; "" for a field it skips.

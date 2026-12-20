@@ -12,9 +12,9 @@ updates:
     commit-message:
       prefix: ci
 
-  # The Go modules: the SQLite driver of the tests.
+  # The Go modules: the SQLite driver of the tests, and the PostgreSQL and MySQL drivers of servers/.
   - package-ecosystem: gomod
-    directory: /
+    directories: [/, /servers]
     target-branch: 0.x
     schedule:
       interval: weekly

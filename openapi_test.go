@@ -78,3 +78,41 @@ func TestANullableFieldAcceptsNullInTheDocument(t *testing.T) {
 		t.Errorf("the document has no %s\n%s", want, encoded)
 	}
 }
+
+func TestTheDocumentDescribesProblemsAndPages(t *testing.T) {
+	encoded, err := json.Marshal(built(t, tools).OpenAPI())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		`"schemas":{"Problem":{"properties":{"detail":{"examples":["The request is invalid."],"type":"string"},` +
+			`"errors":{"additionalProperties":{"items":{"type":"string"},"type":"array"},`,
+		`"required":["type","title","status"],"type":"object"}}`,
+		`"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}`,
+		`{"in":"query","name":"page","required":false,"schema":{"default":1,"minimum":1,"type":"integer"}},` +
+			`{"in":"query","name":"per_page","required":false,"schema":{"default":20,"maximum":100,"minimum":1,"type":"integer"}}`,
+		`"400":{"$ref":"#/components/responses/Problem"}`,
+	} {
+		if !strings.Contains(string(encoded), want) {
+			t.Errorf("the document has no %s\n%s", want, encoded)
+		}
+	}
+}
+
+func TestADateTimeIsADateTimeInTheDocument(t *testing.T) {
+	type Meeting struct {
+		At string `json:"at" validate:"required,datetime"`
+	}
+
+	app := built(t, orbel.New)
+	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+		r.Post("/meetings", func(*orbel.Request) (any, error) { return nil, nil }).Input(Meeting{})
+	})
+	encoded, _ := json.Marshal(app.OpenAPI())
+
+	if want := `"at":{"format":"date-time","type":"string"}`; !strings.Contains(string(encoded), want) {
+		t.Errorf("the document has no %s\n%s", want, encoded)
+	}
+}

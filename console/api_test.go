@@ -64,7 +64,9 @@ func TestMakeAPIWritesTheDomainsOfADocument(t *testing.T) {
 			"Site   *string  `json:\"site,omitempty\" validate:\"nullable,url\"`",
 			"Tags   []string `json:\"tags,omitempty\" validate:\"max=3\"`",
 			"Active bool     `json:\"active,omitempty\"`",
-			"Name   *string  `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
+			"Name   *string               `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
+			"Site   data.Nullable[string] `json:\"site,omitzero\" validate:\"nullable,url\"`",
+			"import \"github.com/orbelhq/go-framework/data\"",
 		},
 		"routes/products.go": {"Input(products.CreateParams{})", "Input(products.UpdateParams{})"},
 		"internal/products/response.go": {

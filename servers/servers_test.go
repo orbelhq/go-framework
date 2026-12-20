@@ -1,0 +1,194 @@
+// Package servers_test runs the SQL storage and the migrations on a real PostgreSQL or MySQL server, from
+// DATABASE_URL: the other tests use SQLite. It is a module of its own, so that the drivers stay out of the go.mod of
+// the core.
+package servers_test
+
+import (
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/database"
+)
+
+// createItems is the table of the tests on each server, with a UNIQUE name.
+var createItems = map[string]string{
+	"postgres": "CREATE TABLE items (id SERIAL PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, online BOOLEAN, " +
+		"tags TEXT, seat TEXT, rank INTEGER);",
+	"mysql": "CREATE TABLE items (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, " +
+		"online BOOLEAN, tags TEXT, seat TEXT, `rank` INTEGER);",
+}
+
+type Item struct {
+	ID     int      `json:"id"`
+	Name   string   `json:"name"`
+	Online bool     `json:"online"`
+	Tags   []string `json:"tags"`
+	Seat   *string  `json:"seat"`
+	Rank   int      `json:"rank"`
+}
+
+type newItem struct {
+	Name   string   `json:"name"`
+	Online bool     `json:"online"`
+	Tags   []string `json:"tags"`
+	Seat   *string  `json:"seat"`
+	Rank   int      `json:"rank"`
+}
+
+type changeItem struct {
+	Name *string               `json:"name,omitempty"`
+	Seat data.Nullable[string] `json:"seat,omitzero"`
+}
+
+// server opens DATABASE_URL with the tables of a previous run dropped, or skips the test without it.
+func server(t *testing.T) (*sql.DB, string) {
+	t.Helper()
+
+	address := os.Getenv("DATABASE_URL")
+
+	if address == "" {
+		t.Skip("DATABASE_URL names no PostgreSQL or MySQL server")
+	}
+
+	db, dialect, err := database.OpenForMigrations(address)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	for _, table := range []string{"items", "half_done", "migrations"} {
+		if _, err := db.ExecContext(t.Context(), "DROP TABLE IF EXISTS "+table); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return db, dialect
+}
+
+func migrations(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return dir
+}
+
+func TestTheMigrationsApplyOnceAndAFailingOneIsNotRecorded(t *testing.T) {
+	db, dialect := server(t)
+	dir := migrations(t, map[string]string{"0001_create_items.sql": createItems[dialect]})
+
+	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 1 {
+		t.Fatalf("Migrate = %v, %v, want 0001 applied", applied, err)
+	}
+
+	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 0 {
+		t.Errorf("a second Migrate = %v, %v, want nothing", applied, err)
+	}
+
+	broken := "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n"
+
+	if err := os.WriteFile(filepath.Join(dir, "0002_broken.sql"), []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := database.Migrate(t.Context(), db, dialect, dir); err == nil {
+		t.Error("a migration that fails was applied")
+	}
+
+	status, err := database.Status(t.Context(), db, dir)
+
+	if err != nil || len(status) != 2 || status[0].AppliedAt == "" || status[1].AppliedAt != "" {
+		t.Errorf("Status = %+v, %v, want 0001 applied and 0002 pending", status, err)
+	}
+}
+
+func TestTheStoreKeepsEveryTypeAndAnswersAConflict(t *testing.T) {
+	db, dialect := server(t)
+
+	if _, err := database.Migrate(t.Context(), db, dialect, migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})); err != nil {
+		t.Fatal(err)
+	}
+
+	items := data.NewStore[Item](data.NewSQLStorage(db, dialect))
+	seat := "A1"
+	created, err := items.Create(t.Context(), newItem{"Jazz", true, []string{"live", "night"}, &seat, 2})
+
+	if want := (Item{1, "Jazz", true, []string{"live", "night"}, &seat, 2}); err != nil || !reflect.DeepEqual(created, want) {
+		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
+	}
+
+	if _, err := items.Create(t.Context(), newItem{Name: "Blues"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := items.Create(t.Context(), newItem{Name: "Jazz"}); !errors.Is(err, data.ErrConflict) {
+		t.Errorf("Create of a taken name = %v, want ErrConflict", err)
+	}
+
+	jazz := "Jazz"
+
+	if _, err := items.Update(t.Context(), 2, changeItem{Name: &jazz}); !errors.Is(err, data.ErrConflict) {
+		t.Errorf("Update to a taken name = %v, want ErrConflict", err)
+	}
+
+	cleared, err := items.Update(t.Context(), 1, changeItem{Seat: data.Nullable[string]{Set: true}})
+
+	if err != nil || cleared.Seat != nil || cleared.Tags == nil {
+		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
+	}
+
+	if _, err := items.Get(t.Context(), 1<<40); err == nil {
+		t.Error("Get found an id larger than its column")
+	}
+}
+
+func TestASortedListBreaksTiesByID(t *testing.T) {
+	db, dialect := server(t)
+
+	if _, err := database.Migrate(t.Context(), db, dialect, migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})); err != nil {
+		t.Fatal(err)
+	}
+
+	items := data.NewStore[Item](data.NewSQLStorage(db, dialect))
+
+	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+		if _, err := items.Create(t.Context(), newItem{Name: name, Rank: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var ids []int
+
+	for page := 1; page <= 3; page++ {
+		items, err := items.Paginate(t.Context(), data.Page{Number: page, Size: 2}, struct {
+			Sort string `json:"sort"`
+		}{"-rank"})
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, item := range items.Items {
+			ids = append(ids, item.ID)
+		}
+	}
+
+	if want := []int{1, 2, 3, 4, 5, 6}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("the pages sorted by -rank hold %v, want %v", ids, want)
+	}
+}

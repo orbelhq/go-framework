@@ -46,6 +46,9 @@ func avatars() (*orbel.App, error) {
 
 			return orbel.JSON{"name": in.Name, "rank": in.Rank, "path": path}, err
 		}).Input(Avatar{})
+		r.Post("/documents", func(r *orbel.Request) (any, error) {
+			return app.Upload(orbel.Input[Attachment](r).File, "documents")
+		}).Input(Attachment{})
 		r.Post("/files", func(r *orbel.Request) (any, error) {
 			return app.Upload(orbel.Input[Attachment](r).File, "Bad Folder")
 		}).Input(Attachment{})
@@ -94,12 +97,41 @@ func TestAnUploadIsValidated(t *testing.T) {
 func TestARunnableExtensionIsNeverKept(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
+	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.jsp"} {
+		response := client.PostForm("/v1/documents", orbeltest.Form{"file": orbeltest.File(name, []byte("<?php echo 1;"))})
+		want(t, response, http.StatusCreated)
+
+		if path, _ := jsonPath(t, response, "data").(string); strings.Contains(path[len("uploads/documents/"):], ".") {
+			t.Errorf("%s stored as %s", name, path)
+		}
+	}
+}
+
+func TestTheExtensionComesFromTheContentWhenItTellsTheType(t *testing.T) {
+	client := orbeltest.New(t, avatars)
+
+	for name, want := range map[string]string{
+		"x.php.png": ".gif", "notes.txt": ".txt", "report.docx": ".docx", "scan.pdf": ".pdf", "photo.jpg": ".png",
+	} {
+		content := map[string][]byte{".gif": []byte("GIF89a<?php system($_GET[1]); ?>"), ".png": png,
+			".pdf": []byte("%PDF-1.4 test")}[want]
+		path, _ := jsonPath(t, client.PostForm("/v1/documents", orbeltest.Form{"file": orbeltest.File(name, append(content, 'x'))}), "data").(string)
+
+		if !strings.HasSuffix(path, want) {
+			t.Errorf("%s stored as %s, want %s", name, path, want)
+		}
+	}
+}
+
+func TestEveryImageNameKeepsTheExtensionOfItsContent(t *testing.T) {
+	client := orbeltest.New(t, avatars)
+
 	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.shtml", "ada.jsp", "ada.aspx"} {
 		response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
 		want(t, response, http.StatusCreated)
 		path, _ := jsonPath(t, response, "data.path").(string)
 
-		if strings.Contains(path[len("uploads/avatars/"):], ".") {
+		if strings.Count(path, ".") != 1 || !strings.HasSuffix(path, ".png") {
 			t.Errorf("%s stored as %s", name, path)
 		}
 	}

@@ -24,9 +24,14 @@ type Errors map[string][]string
 // in its migration.
 type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
 
-// Validator checks input against rules. Unique reads the tables of unique:users; nil skips that rule.
+// Exists tells whether the table holds a row of that id, for exists:venues.
+type Exists func(ctx context.Context, table string, id int) (bool, error)
+
+// Validator checks input against rules. Unique reads the tables of unique:users and Exists those of exists:venues;
+// nil skips that rule.
 type Validator struct {
 	Unique Unique
+	Exists Exists
 }
 
 // Validate returns the declared fields only, with whole numbers of integer fields as int. id is the row being
@@ -68,8 +73,8 @@ func (v Validator) validateField(ctx context.Context, field string, value any, r
 	var messages []string
 
 	for _, rule := range rules {
-		// unique reads the storage: only with a value that passed every other rule.
-		if rule.Name == "unique" && (len(messages) > 0 || !scalar(value)) {
+		// unique and exists read the storage: only with a value that passed every other rule.
+		if readsStorage(rule) && (len(messages) > 0 || !scalar(value)) {
 			continue
 		}
 
@@ -97,22 +102,39 @@ func scalar(value any) bool {
 	return false
 }
 
-func (v Validator) check(ctx context.Context, rule Rule, field string, value any, id int) (string, error) {
-	if rule.Name != "unique" {
-		return rule.Check(value), nil
-	}
+func readsStorage(rule Rule) bool {
+	return rule.Name == "unique" || rule.Name == "exists"
+}
 
-	if v.Unique == nil || len(rule.Arguments) == 0 {
+func (v Validator) check(ctx context.Context, rule Rule, field string, value any, id int) (string, error) {
+	switch {
+	case rule.Name == "unique" && v.Unique != nil:
+		free, err := v.Unique(ctx, rule.Arguments[0], field, value, id)
+
+		return failing(!free, "is already taken", err)
+	case rule.Name == "exists" && v.Exists != nil:
+		row, isID := value.(int)
+		found, err := isID && row > 0, error(nil)
+
+		if found {
+			found, err = v.Exists(ctx, rule.Arguments[0], row)
+		}
+
+		return failing(!found, "must be the id of a row of "+rule.Arguments[0], err)
+	case readsStorage(rule):
 		return "", nil
 	}
 
-	free, err := v.Unique(ctx, rule.Arguments[0], field, value, id)
+	return rule.Check(value), nil
+}
 
-	if err != nil || free {
+// failing is the message when the rule fails, or "" when it passes or the storage failed.
+func failing(fails bool, message string, err error) (string, error) {
+	if err != nil || !fails {
 		return "", err
 	}
 
-	return "is already taken", nil
+	return message, nil
 }
 
 func missing(field string, value any, rules []Rule) []string {
@@ -125,12 +147,18 @@ func missing(field string, value any, rules []Rule) []string {
 	return nil
 }
 
-// normalize turns a whole float64 of an integer field into an int, since JSON numbers decode as float64.
+// normalize turns a whole float64 of an integer field into an int, since JSON numbers decode as float64, and the
+// text of a lowercase field into lowercase: Ada@Example.com is stored, compared by unique and filtered as
+// ada@example.com.
 func normalize(value any, rules []Rule) any {
 	number, ok := value.(float64)
 
 	if ok && has(rules, "integer") && number == math.Trunc(number) && math.Abs(number) < 1<<53 {
 		return int(number)
+	}
+
+	if text, ok := value.(string); ok && has(rules, "lowercase") {
+		return strings.ToLower(text)
 	}
 
 	return value

@@ -10,8 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 //go:embed stubs/*.tmpl
@@ -28,6 +31,7 @@ var (
 	// fieldTypes gives the Go type of each type of make:resource, and an example value.
 	fieldTypes = map[string][2]string{
 		"string": {"string", `"Ada"`}, "int": {"int", "1"}, "float": {"float64", "1.5"}, "bool": {"bool", "true"},
+		"array": {"[]string", `[]string{"Ada"}`},
 	}
 )
 
@@ -54,13 +58,32 @@ func (f field) CreateType() string {
 	return f.Type
 }
 
-// UpdateType is the type of the field in UpdateParams, where every field is optional: a pointer, or a slice.
+// UpdateType is the type of the field in UpdateParams, where every field is optional: a pointer, or a slice, or a
+// data.Nullable when null clears it.
 func (f field) UpdateType() string {
+	if f.Nullable {
+		return "data.Nullable[" + f.Type + "]"
+	}
+
 	if strings.HasPrefix(f.Type, "[]") {
 		return f.Type
 	}
 
 	return "*" + f.Type
+}
+
+// Omit is the json option that leaves a field out of UpdateParams when the client does not send it.
+func (f field) Omit() string {
+	if f.Nullable {
+		return "omitzero"
+	}
+
+	return "omitempty"
+}
+
+// Nullable tells whether a field of the domain takes null, which UpdateParams writes with data.Nullable.
+func (d domain) Nullable() bool {
+	return slices.ContainsFunc(d.Fields, func(f field) bool { return f.Nullable })
 }
 
 // CreateTag is the validate tag of the field in CreateParams.
@@ -76,7 +99,7 @@ func runMakeResource(_ context.Context, c *Console) int {
 	d, err := domainOf(c.args)
 
 	if err != nil {
-		c.line("%v. Usage: orbel make:resource Product name:string price:float (types: string, int, float, bool)", err)
+		c.line("%v. Usage: orbel make:resource Product name:string price:float (types: string, int, float, bool, array)", err)
 
 		return 2
 	}
@@ -125,11 +148,11 @@ func newDomain(name string, fields []field) (domain, error) {
 
 	snake := strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}"))
 	d := domain{
-		Name: name, Package: strings.ReplaceAll(snake, "_", "") + "s", Table: snake + "s",
-		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(snake, "_", "-") + "s",
+		Name: name, Package: strings.ReplaceAll(noun.Plural(snake), "_", ""), Table: noun.Plural(snake),
+		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),
 		Variable: strings.ToLower(name[:1]) + name[1:], Fields: fields, Version: 1,
 	}
-	d.Plural, d.File, d.A, d.Module = d.Singular+"s", snake, "a "+d.Singular, module()
+	d.Plural, d.File, d.A, d.Module = noun.Plural(d.Singular), snake, "a "+d.Singular, module()
 	d.Routes = d.Variable + "Routes"
 
 	if strings.ContainsAny(snake[:1], "aeio") {

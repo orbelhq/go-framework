@@ -40,6 +40,56 @@ jobs:
       - name: Tests
         run: go test -race ./...
 
+  servers:
+    name: Database servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: orbel
+          POSTGRES_USER: orbel
+          POSTGRES_PASSWORD: orbel
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: orbel
+          MYSQL_USER: orbel
+          MYSQL_PASSWORD: orbel
+          MYSQL_ROOT_PASSWORD: orbel
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: servers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: servers/go.sum
+
+      # SQLite runs in every other job; these tests reach a real server. The drivers live in the module servers/,
+      # out of the go.mod of the core.
+      - name: Vet
+        run: go vet ./...
+
+      - name: PostgreSQL
+        run: go test -count=1 ./...
+        env:
+          DATABASE_URL: postgres://orbel:orbel@127.0.0.1:5432/orbel?sslmode=disable
+
+      - name: MySQL
+        run: go test -count=1 ./...
+        env:
+          DATABASE_URL: mysql://orbel:orbel@127.0.0.1:3306/orbel
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

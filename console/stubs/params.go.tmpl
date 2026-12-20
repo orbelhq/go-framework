@@ -1,5 +1,7 @@
 package {{.Package}}
-
+{{if .Nullable}}
+import "github.com/orbelhq/go-framework/data"
+{{end}}
 // CreateParams is the body of POST /v{{.Version}}/{{.Path}}.
 type CreateParams struct {
 {{- range .Fields}}
@@ -10,6 +12,6 @@ type CreateParams struct {
 // UpdateParams is the body of PATCH /v{{.Version}}/{{.Path}}/1: only the fields sent change.
 type UpdateParams struct {
 {{- range .Fields}}
-	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},omitempty"{{with .Tag}} validate:"{{.}}"{{end}}`
+	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},{{.Omit}}"{{with .Tag}} validate:"{{.}}"{{end}}`
 {{- end}}
 }

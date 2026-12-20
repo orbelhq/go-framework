@@ -3,6 +3,7 @@ package orbel
 import (
 	"encoding/json"
 	"math"
+	"reflect"
 
 	"github.com/orbelhq/go-framework/data"
 )
@@ -16,6 +17,20 @@ func (route *Route) Returns(example any) *Route {
 	route.example = example
 
 	return route
+}
+
+// lists tells whether the route answers a page, as its example, a slice, shows: it then takes ?page= and
+// ?per_page=, which the OpenAPI document and its MCP tool declare.
+func (route *Route) lists() bool {
+	return route.example != nil && reflect.TypeOf(route.example).Kind() == reflect.Slice
+}
+
+// pageParameters are the schemas of ?page= and ?per_page=.
+func pageParameters() map[string]JSON {
+	return map[string]JSON{
+		"page":     {"type": "integer", "minimum": 1, "default": 1},
+		"per_page": {"type": "integer", "minimum": 1, "maximum": data.MaxSize, "default": data.DefaultSize},
+	}
 }
 
 // responseSchema is the schema of the data envelope of the example, nil without example.

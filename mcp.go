@@ -201,6 +201,12 @@ func (route *Route) inputSchema() map[string]any {
 	properties, _ := schema["properties"].(JSON)
 	required, _ := schema["required"].([]string)
 
+	if route.lists() {
+		for name, schema := range pageParameters() {
+			properties[name] = schema
+		}
+	}
+
 	for _, parameter := range route.pathParameters() {
 		name, _ := parameter["name"].(string)
 		properties[name] = parameter["schema"]

@@ -16,13 +16,16 @@ var (
 	// enumText is a text value of an enum that make:api copies into the code: a word, never Go syntax.
 	enumText = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	// formatRules and typeRules turn an OpenAPI field into the rule of its type.
-	formatRules = map[string]string{"email": "email", "uri": "url", "date": "date", "uuid": "uuid"}
-	typeRules   = map[string]string{"integer": "integer", "number": "numeric", "boolean": "boolean", "array": "array"}
-	goTypes     = map[string]string{"integer": "int", "numeric": "float64", "boolean": "bool", "array": "[]string"}
+	formatRules = map[string]string{
+		"email": "email", "uri": "url", "date": "date", "date-time": "datetime", "uuid": "uuid",
+	}
+	typeRules = map[string]string{"integer": "integer", "number": "numeric", "boolean": "boolean", "array": "array"}
+	goTypes   = map[string]string{"integer": "int", "numeric": "float64", "boolean": "bool", "array": "[]string"}
 	// examples are valid values of each rule, for the test of the domain.
 	examples = map[string]string{
 		"email": `"ada@example.com"`, "url": `"https://example.com"`, "date": `"2026-01-01"`,
-		"uuid": `"123e4567-e89b-12d3-a456-426614174000"`, "boolean": "true", "array": `[]string{"Ada"}`,
+		"datetime": `"2026-01-01T20:00:00Z"`,
+		"uuid":     `"123e4567-e89b-12d3-a456-426614174000"`, "boolean": "true", "array": `[]string{"Ada"}`,
 	}
 )
 

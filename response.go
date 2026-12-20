@@ -78,6 +78,10 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		known = problem.New(http.StatusNotFound, notFound.Error()+".")
 	}
 
+	if errors.Is(err, data.ErrConflict) {
+		known = problem.New(http.StatusConflict, "The data conflicts with a stored row, such as a value that must be unique.")
+	}
+
 	if known == nil && !errors.As(err, &known) {
 		a.Log.Error("internal error", slog.Any("error", err), slog.String("method", r.Method),
 			slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))

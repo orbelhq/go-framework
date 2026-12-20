@@ -49,6 +49,13 @@ func (s *Storage) Table(name string) Table {
 	return jsonTable{file: filepath.Join(s.path, name+".json"), lock: s.lock}
 }
 
+// Exists tells whether the table holds a row of that id, for the rule exists:venues.
+func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error) {
+	row, err := s.Table(table).Find(ctx, id)
+
+	return row != nil, err
+}
+
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
 	rows, err := s.Table(table).Paginate(ctx, Page{Number: 1, Size: 2}, map[string]any{column: value})

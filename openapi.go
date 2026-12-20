@@ -12,16 +12,35 @@ import (
 
 // schemaTypes gives the JSON schema type of a validation rule, in the order they are looked for.
 var schemaTypes = [][2]string{
-	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"uuid", "string"},
+	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"datetime", "string"},
+	{"uuid", "string"},
 	{"file", "string"}, {"image", "string"}, {"integer", "integer"}, {"numeric", "number"},
 	{"boolean", "boolean"}, {"array", "array"},
 }
 
 var formats = map[string]string{
-	"email": "email", "url": "uri", "date": "date", "uuid": "uuid", "file": "binary", "image": "binary",
+	"email": "email", "url": "uri", "date": "date", "datetime": "date-time", "uuid": "uuid", "file": "binary",
+	"image": "binary",
 }
 
 var problemResponse = JSON{"$ref": "#/components/responses/Problem"}
+
+// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422.
+var problemSchema = JSON{
+	"type":     "object",
+	"required": []string{"type", "title", "status"},
+	"properties": JSON{
+		"type":   JSON{"type": "string", "examples": []any{"about:blank"}},
+		"title":  JSON{"type": "string", "examples": []any{"Unprocessable Content"}},
+		"status": JSON{"type": "integer", "examples": []any{422}},
+		"detail": JSON{"type": "string", "examples": []any{"The request is invalid."}},
+		"errors": JSON{
+			"type":                 "object",
+			"additionalProperties": JSON{"type": "array", "items": JSON{"type": "string"}},
+			"examples":             []any{JSON{"email": []string{"The email field is required."}}},
+		},
+	},
+}
 
 // OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, errors. Its version
 // is APP_VERSION, 1.0.0 by default.
@@ -43,10 +62,15 @@ func (a *App) OpenAPI() JSON {
 		"openapi": "3.1.0",
 		"info":    JSON{"title": a.Name, "version": a.Env.Get("APP_VERSION", "1.0.0")},
 		"paths":   paths,
-		"components": JSON{"responses": JSON{"Problem": JSON{
-			"description": "An error, as problem details (RFC 9457)",
-			"content":     JSON{"application/problem+json": JSON{"schema": JSON{"type": "object"}}},
-		}}},
+		"components": JSON{
+			"schemas": JSON{"Problem": problemSchema},
+			"responses": JSON{"Problem": JSON{
+				"description": "An error, as problem details (RFC 9457)",
+				"content": JSON{"application/problem+json": JSON{
+					"schema": JSON{"$ref": "#/components/schemas/Problem"},
+				}},
+			}},
+		},
 	}
 }
 
@@ -64,10 +88,7 @@ func (route *Route) operation() JSON {
 		content := JSON{mediaType(route.rules): JSON{"schema": bodySchema(route.rules)}}
 		operation["requestBody"] = JSON{"required": true, "content": content}
 	} else {
-		for _, name := range slices.Sorted(maps.Keys(route.rules)) {
-			required, schema := fieldSchema(route.rules[name])
-			parameters = append(parameters, JSON{"name": name, "in": "query", "required": required, "schema": schema})
-		}
+		parameters = append(parameters, route.queryParameters()...)
 	}
 
 	if len(parameters) > 0 {
@@ -75,6 +96,26 @@ func (route *Route) operation() JSON {
 	}
 
 	return operation
+}
+
+// queryParameters are the fields of the rules, then ?page= and ?per_page= on a list.
+func (route *Route) queryParameters() []JSON {
+	var parameters []JSON
+
+	for _, name := range slices.Sorted(maps.Keys(route.rules)) {
+		required, schema := fieldSchema(route.rules[name])
+		parameters = append(parameters, JSON{"name": name, "in": "query", "required": required, "schema": schema})
+	}
+
+	if route.lists() {
+		pages := pageParameters()
+
+		for _, name := range []string{"page", "per_page"} {
+			parameters = append(parameters, JSON{"name": name, "in": "query", "required": false, "schema": pages[name]})
+		}
+	}
+
+	return parameters
 }
 
 func (route *Route) pathParameters() []JSON {
@@ -119,6 +160,14 @@ func (route *Route) responses() JSON {
 		}
 	}
 
+	route.addProblems(responses)
+
+	return responses
+}
+
+// addProblems adds the errors the route can answer: 404 on a path with a parameter, 422 with rules, 400 for a page
+// out of range.
+func (route *Route) addProblems(responses JSON) {
 	if strings.Contains(route.Path, "{") {
 		responses["404"] = problemResponse
 	}
@@ -127,7 +176,9 @@ func (route *Route) responses() JSON {
 		responses["422"] = problemResponse
 	}
 
-	return responses
+	if route.lists() {
+		responses["400"] = problemResponse
+	}
 }
 
 func bodySchema(rules validation.Rules) JSON {

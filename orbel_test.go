@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,6 +79,7 @@ func api() (*orbel.App, error) {
 			return nil, users.Delete(r.Context(), r.ID())
 		})
 		r.Get("/conflict", func(*orbel.Request) (any, error) { return nil, problem.New(409, "Taken.") })
+		r.Get("/taken", func(*orbel.Request) (any, error) { return nil, fmt.Errorf("insert: %w", data.ErrConflict) })
 		r.Get("/crash", func(*orbel.Request) (any, error) { return nil, errors.New("database password leaked") })
 		r.Get("/panic", func(*orbel.Request) (any, error) { panic("index out of range") })
 		r.Get("/wrong-input", func(r *orbel.Request) (any, error) { return orbel.Input[CreateParams](r), nil })
@@ -318,4 +320,9 @@ func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
 		body("errors.tags", []any{"The tags field holds a value of the wrong type."}))
 	want(t, client.Post("/v1/measures", orbel.JSON{"weight": 2.5, "tags": []any{"a"}}), http.StatusCreated,
 		body("data.weight", 2.5))
+}
+
+func TestAWriteThatAConstraintRefusesAnswers409(t *testing.T) {
+	want(t, orbeltest.New(t, api).Get("/v1/taken"), http.StatusConflict,
+		body("detail", "The data conflicts with a stored row, such as a value that must be unique."))
 }
