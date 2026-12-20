@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
 ### Added
 
 - A SQL database with `database/sql`: `DB_CONNECTION` (`sqlite`, `pgsql` or `mysql`) with `DB_DATABASE`,
@@ -88,7 +90,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/orbelhq/go-framework/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/orbelhq/go-framework/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/orbelhq/go-framework/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/orbelhq/go-framework/compare/v0.2.0...v0.2.1
