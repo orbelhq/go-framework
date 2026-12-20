@@ -58,7 +58,8 @@ func New() *App {
 		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
 	}
 	app.useDatabase()
-	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(env.Int("SESSION_LIFETIME", 7200)) * time.Second}
+	lifetime := time.Duration(env.Int("SESSION_LIFETIME", 7200)) * time.Second
+	app.Sessions = &Sessions{cache: app.Cache, lifetime: lifetime, cookies: env.Bool("SESSION_COOKIE")}
 	app.chain = http.HandlerFunc(app.route)
 
 	return app

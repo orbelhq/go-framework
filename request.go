@@ -16,6 +16,12 @@ type Request struct {
 	input   Input
 	page    data.Page
 	session *Session
+	writer  http.ResponseWriter
+}
+
+// SetCookie adds a Set-Cookie header to the response: r.SetCookie(app.Sessions.Cookie(session)).
+func (r *Request) SetCookie(cookie *http.Cookie) {
+	http.SetCookie(r.writer, cookie)
 }
 
 // ID is the {id} of the path.

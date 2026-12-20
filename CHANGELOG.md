@@ -12,6 +12,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `r.Input().File("avatar")`, and `app.Upload(file, "avatars")` that stores it in `storage/uploads/avatars`
   (`UPLOAD_PATH`) under a random name, without an extension a server or a browser could run.
 - `orbeltest`: `api.PostForm(path, orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", content)})`.
+- Session cookie, for a browser: with `SESSION_COOKIE=true`, a route with `.RequireSession()` also accepts the
+  `orbel_session` cookie, and then needs `X-CSRF-Token: <session.CSRF()>` on a `POST`, `PUT`, `PATCH` or
+  `DELETE` (`403` otherwise). `r.SetCookie(app.Sessions.Cookie(session))` gives the cookie (HttpOnly, Secure,
+  SameSite=Lax), `app.Sessions.Cookie(nil)` removes it.
 - OpenAPI: a route with a file takes `multipart/form-data`, the file is a `binary` string.
 
 ### Changed

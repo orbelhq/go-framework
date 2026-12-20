@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -13,17 +14,46 @@ import (
 
 var bearer = regexp.MustCompile(`(?i)^Bearer\s+(\S+)$`)
 
+// SessionCookie is the name of the session cookie.
+const SessionCookie = "orbel_session"
+
+const csrf = "X-CSRF-Token"
+
 // Session is a signed-in client: its opaque token, sent as Authorization: Bearer <token>, and its data.
 type Session struct {
 	Token string
 	Data  JSON
 }
 
+// CSRF is the token a browser sends in X-CSRF-Token with the session cookie, on every request that changes
+// something: an HMAC-SHA256 of the session token.
+func (s *Session) CSRF() string {
+	mac := hmac.New(sha256.New, []byte(s.Token))
+	mac.Write([]byte("csrf"))
+
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 // Sessions starts, finds and ends sessions. Only a hash of each token is stored, in the cache, for
-// SESSION_LIFETIME seconds (7200 by default).
+// SESSION_LIFETIME seconds (7200 by default). With SESSION_COOKIE=true, the session cookie works too.
 type Sessions struct {
 	cache    *cache.Cache
 	lifetime time.Duration
+	cookies  bool
+}
+
+// Cookie is the cookie that gives the session to a browser (HttpOnly, Secure, SameSite=Lax); for a nil session,
+// the cookie that removes it, on logout.
+func (s *Sessions) Cookie(session *Session) *http.Cookie {
+	cookie := &http.Cookie{
+		Name: SessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	}
+
+	if session != nil {
+		cookie.Value, cookie.MaxAge = session.Token, int(s.lifetime.Seconds())
+	}
+
+	return cookie
 }
 
 // Start starts a session, for example after a login, and returns it: give its token to the client once.
@@ -70,21 +100,22 @@ func (r *Request) Session() *Session {
 	return r.session
 }
 
-// authenticate finds the session of a route that requires one.
+// authenticate finds the session of a route that requires one: by the bearer token, or by the session cookie with
+// SESSION_COOKIE=true, which needs the X-CSRF-Token header on a request that changes something.
 func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 	if !route.session {
 		return nil, nil
 	}
 
-	match := bearer.FindStringSubmatch(r.Header.Get("Authorization"))
+	token, byCookie := a.sessionToken(r)
 	unauthorized := problem.New(http.StatusUnauthorized, "A bearer token is required.")
 	unauthorized.Headers = map[string]string{"WWW-Authenticate": "Bearer"}
 
-	if match == nil {
+	if token == "" {
 		return nil, unauthorized
 	}
 
-	session, err := a.Sessions.Find(match[1])
+	session, err := a.Sessions.Find(token)
 
 	if session == nil && err == nil {
 		unauthorized.Detail = "The token is invalid or expired."
@@ -92,5 +123,28 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 		return nil, unauthorized
 	}
 
+	if err == nil && byCookie && !safe(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
+		return nil, problem.New(http.StatusForbidden, "The "+csrf+" header is missing or does not match the session.")
+	}
+
 	return session, err
+}
+
+// sessionToken is the bearer token of the request, or else its session cookie, when cookies are on.
+func (a *App) sessionToken(r *http.Request) (string, bool) {
+	if match := bearer.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
+		return match[1], false
+	}
+
+	cookie, err := r.Cookie(SessionCookie)
+
+	if err != nil || !a.Sessions.cookies || cookie.Value == "" {
+		return "", false
+	}
+
+	return cookie.Value, true
+}
+
+func safe(method string) bool {
+	return method == "GET" || method == "HEAD" || method == "OPTIONS"
 }
