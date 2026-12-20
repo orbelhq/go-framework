@@ -7,6 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A word that ends in `z` takes `es` in the plural, like `s`, `x`, `ch` and `sh`.
 - PostgreSQL: an id too big for an `int4` answers `404`, not `500`; MySQL: a column named after a reserved word
   (`rank`) is quoted.
 - A sorted list breaks ties by `id`, so that pages never repeat nor skip a row.
