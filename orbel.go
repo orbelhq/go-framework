@@ -25,7 +25,10 @@ type App struct {
 	Debug   bool
 	Storage *data.Storage
 	Log     *slog.Logger
-	routes  []*Route
+
+	routes      []*Route
+	middlewares []Middleware
+	chain       http.Handler
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
@@ -37,13 +40,16 @@ func New() *App {
 		panic("orbel: cannot read .env: " + err.Error())
 	}
 
-	return &App{
+	app := &App{
 		Name:    env.Get("APP_NAME", "Orbel API"),
 		Env:     env,
 		Debug:   env.Bool("APP_DEBUG") && env.Get("APP_ENV", "production") != "production",
 		Storage: data.NewStorage(env.Get("STORAGE_PATH", "storage/data")),
 		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
 	}
+	app.chain = http.HandlerFunc(app.route)
+
+	return app
 }
 
 // Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
