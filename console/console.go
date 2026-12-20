@@ -25,6 +25,7 @@ type Console struct {
 	app    *orbel.App
 	args   []string
 	json   bool
+	in     io.Reader
 	out    io.Writer
 	runner Runner
 	// streams runs the processes that use the terminal, such as docker compose logs -f.
@@ -44,7 +45,7 @@ func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
 	json := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" })
 
-	return &Console{app: app, args: args, json: json, out: out, runner: runner, streams: runner}
+	return &Console{app: app, args: args, json: json, in: os.Stdin, out: out, runner: runner, streams: runner}
 }
 
 func (c *Console) stream(name string, args ...string) int {
@@ -65,6 +66,7 @@ func commands() []command {
 		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
 		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
 		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
+		{"mcp", "Start the development MCP server on stdio, for the AI agents that write the project", runMCP},
 		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
 		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
 		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},

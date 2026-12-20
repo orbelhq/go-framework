@@ -23,7 +23,7 @@ an error or a command. Read it before a change and update it when a package or a
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
   only, to test the SQL storage on a real database; the project imports the driver it uses.
 - No global mutable state: everything hangs off `*orbel.App`.
-- `cache`, `config`, `data` and `validation` depend only on `problem` and the standard library, `database` only
+- `cache`, `config`, `data`, `mcp` and `validation` depend only on `problem` and the standard library, `database` only
   on `config`; the root package `orbel`
   ties them together, and `console` and `orbeltest` build on it.
 - golangci-lint (`.golangci.yml`) enforces the limits: functions ≤ 30 lines, files ≤ 300 lines, ≤ 4 parameters,

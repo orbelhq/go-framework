@@ -45,6 +45,10 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 
 // route answers with the route that matches the path and the method.
 func (a *App) route(w http.ResponseWriter, r *http.Request) {
+	if a.serveMCP(w, r) {
+		return
+	}
+
 	route, params, err := a.match(w, r.Method, resolveVersion(r))
 
 	if route == nil {
