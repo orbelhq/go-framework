@@ -11,7 +11,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `routes`, `openapi` and `check`.
 - `.MCP()` on a route exposes it as a tool of `POST /mcp` (`get_v1_users_id` for `GET /v1/users/{id}`), with
   its path parameters and rules as input schema; a call runs through the same validation, session and handler.
-
+- `.Returns(example)` on a route documents its response in the OpenAPI document and `/docs`: the schema of the
+  data envelope, read from the example, with the example itself. A slice documents a page and its `meta`:
+  `.Returns([]orbel.JSON{users.Resource(ada)})`.
 - `orbel about` shows the versions of Orbel and Go, the environment, debug, the database and the number of routes.
 - Seeds: `app.Seeds(seeds.Run)` with `func Run(seed *data.Seeder)` and
   `seed.Table("users", 20, func(fake *data.Fake, n int) data.Row {...})`; `orbel db:seed` runs them. `data.Fake`

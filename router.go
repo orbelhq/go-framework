@@ -32,6 +32,7 @@ type Route struct {
 	rules    Rules
 	session  bool
 	mcp      bool
+	example  any
 	segments []string
 }
 
