@@ -8,53 +8,75 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-
-	"github.com/orbelhq/go-framework/config"
+	"strings"
 )
 
-// drivers gives the database/sql driver of each DB_CONNECTION.
-var drivers = map[string]string{"sqlite": "sqlite", "pgsql": "pgx", "mysql": "mysql"}
+// drivers gives the database/sql driver of each dialect, the scheme of DATABASE_URL.
+var drivers = map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": "mysql"}
 
-// Open connects with DB_CONNECTION (sqlite, pgsql or mysql), DB_DATABASE (the file of SQLite), DB_HOST, DB_PORT,
-// DB_USERNAME and DB_PASSWORD. It returns the database and its dialect.
-func Open(env config.Env) (*sql.DB, string, error) {
-	dialect := env.Get("DB_CONNECTION", "sqlite")
+// Open connects to the database of a URL, as DATABASE_URL gives it, and returns it with its dialect:
+//
+//	sqlite:storage/database.sqlite
+//	postgres://user:password@localhost:5432/shop?sslmode=disable
+//	mysql://user:password@localhost:3306/shop
+func Open(databaseURL string) (*sql.DB, string, error) {
+	address, err := url.Parse(databaseURL)
 
-	if dialect == "postgres" {
-		dialect = "pgsql"
+	if err != nil {
+		return nil, "", fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
+	}
+
+	dialect := address.Scheme
+
+	if dialect == "postgresql" {
+		dialect = "postgres"
 	}
 
 	driver, ok := drivers[dialect]
 
 	if !ok {
-		return nil, "", fmt.Errorf("orbel: unknown DB_CONNECTION %q: use sqlite, pgsql or mysql", dialect)
+		const known = "sqlite:, postgres:// or mysql://"
+
+		return nil, "", fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
 	}
 
-	db, err := sql.Open(driver, source(env, dialect))
+	db, err := sql.Open(driver, source(address, dialect))
 
 	if err != nil {
-		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in cmd/api and cmd/orbel", err, driver)
+		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, driver)
 	}
 
 	return db, dialect, nil
 }
 
-// source is the data source name of the driver.
-func source(env config.Env, dialect string) string {
-	user, password := env.Get("DB_USERNAME", ""), env.Get("DB_PASSWORD", "")
-	name := env.Get("DB_DATABASE", "orbel")
-
+// source is the data source name that the driver of the dialect reads.
+func source(address *url.URL, dialect string) string {
 	switch dialect {
-	case "pgsql":
-		host := net.JoinHostPort(env.Get("DB_HOST", "127.0.0.1"), env.Get("DB_PORT", "5432"))
-		address := url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: host, Path: "/" + name}
-
+	case "postgres":
 		return address.String()
 	case "mysql":
-		host := net.JoinHostPort(env.Get("DB_HOST", "127.0.0.1"), env.Get("DB_PORT", "3306"))
-
-		return fmt.Sprintf("%s:%s@tcp(%s)/%s?parseTime=true&multiStatements=true", user, password, host, name)
-	default:
-		return env.Get("DB_DATABASE", "storage/database.sqlite")
+		return mysqlSource(address)
 	}
+
+	return strings.TrimPrefix(address.Opaque+address.Path, "//")
+}
+
+// mysqlSource is user:password@tcp(host:3306)/name?parseTime=true&multiStatements=true, with the query of the URL.
+func mysqlSource(address *url.URL) string {
+	host := address.Host
+
+	if address.Port() == "" {
+		host = net.JoinHostPort(address.Hostname(), "3306")
+	}
+
+	query := address.Query()
+	query.Set("parseTime", "true")
+	query.Set("multiStatements", "true")
+	user := address.User.Username()
+
+	if password, ok := address.User.Password(); ok {
+		user += ":" + password
+	}
+
+	return fmt.Sprintf("%s@tcp(%s)%s?%s", user, host, address.Path, query.Encode())
 }

@@ -31,8 +31,7 @@ func useSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("DB_CONNECTION", "sqlite")
-	t.Setenv("DB_DATABASE", filepath.Join(dir, "database.sqlite"))
+	t.Setenv("DATABASE_URL", "sqlite:"+filepath.Join(dir, "database.sqlite"))
 	t.Setenv("STORAGE_DRIVER", "database")
 
 	app := built(t, orbel.New)
@@ -88,9 +87,9 @@ func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
 
 func TestTheDatabaseNeedsAKnownConnection(t *testing.T) {
 	t.Setenv("STORAGE_DRIVER", "database")
-	assertNewFails(t, "orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
-	t.Setenv("DB_CONNECTION", "oracle")
-	assertNewFails(t, `orbel: unknown DB_CONNECTION "oracle": use sqlite, pgsql or mysql`)
+	assertNewFails(t, "orbel: STORAGE_DRIVER=database needs DATABASE_URL")
+	t.Setenv("DATABASE_URL", "oracle://localhost/shop")
+	assertNewFails(t, `orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`)
 }
 
 func TestAWrongSettingIsAnError(t *testing.T) {

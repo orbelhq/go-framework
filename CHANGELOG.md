@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `make:resource` and `make:api` write the model, `CreateParams` and `UpdateParams` with their tags, the `Response`
   and a test of plain Go.
 
+- **Breaking.** `DATABASE_URL` opens the database, as the Go drivers read it: `sqlite:storage/database.sqlite`,
+  `postgres://user:password@host:5432/name`, `mysql://user:password@host:3306/name`. It replaces `DB_CONNECTION`,
+  `DB_DATABASE`, `DB_HOST`, `DB_PORT`, `DB_USERNAME` and `DB_PASSWORD`; the dialect of PostgreSQL is `postgres`.
+  `database.Open` takes the URL.
+- **Breaking.** `app.Deprecate(version, since, sunset)` takes `time.Time` values; a zero sunset means not decided.
+
 ### Fixed
 
 - The `meta` of a page keeps the order `page`, `per_page`, `total`, `last_page`.

@@ -29,7 +29,7 @@ func NewStorage(path string) *Storage {
 }
 
 // NewSQLStorage returns the storage of a database: each table is the table of the same name, created by a
-// migration. The dialect is "sqlite", "pgsql" or "mysql".
+// migration. The dialect is "sqlite", "postgres" or "mysql".
 func NewSQLStorage(db *sql.DB, dialect string) *Storage {
 	return &Storage{db: db, dialect: dialect}
 }
