@@ -28,6 +28,7 @@ type App struct {
 
 	routes      []*Route
 	middlewares []Middleware
+	deprecated  map[int]deprecation
 	chain       http.Handler
 }
 

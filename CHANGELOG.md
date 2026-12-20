@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `app.Deprecate(1, "2026-12-20", "2027-07-01")` deprecates a version: its responses carry `Deprecation`
+  (RFC 9745) and, when a sunset date is given, `Sunset` (RFC 8594).
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

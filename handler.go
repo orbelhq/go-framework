@@ -123,6 +123,8 @@ func unmatched(w http.ResponseWriter, method, path string, same []*Route) error 
 
 // serve validates the input, calls the handler and writes its result.
 func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params map[string]string) error {
+	a.announceDeprecation(w.Header(), route.Version)
+
 	for name, value := range params {
 		r.SetPathValue(name, value)
 	}

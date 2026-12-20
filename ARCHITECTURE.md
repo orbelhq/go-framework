@@ -8,7 +8,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in 
   2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. middlewares of app.Use         → CORS (middleware.go), first one outermost
   4. Accept-Version: 1              → /users becomes /v1/users
-  5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET
+  5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET;
+                                       Deprecation and Sunset for a deprecated version (deprecation.go)
   6. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
   7. validate it with route rules   → 422 with every failing field
   8. call the handler               → (result, error)
@@ -20,7 +21,7 @@ Any error                           → application/problem+json (response.go)
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs` |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |
