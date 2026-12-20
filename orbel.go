@@ -120,7 +120,10 @@ func (a *App) Routes() []*Route {
 // Run serves the API on PORT, 8000 by default, until the process stops.
 func (a *App) Run() {
 	address := ":" + a.Env.Get("PORT", "8000")
-	server := &http.Server{Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{
+		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
+	}
 	a.Log.Info("Serving " + a.Name + " on http://localhost" + address)
 
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

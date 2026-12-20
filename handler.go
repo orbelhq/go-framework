@@ -2,8 +2,10 @@ package orbel
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 
@@ -25,7 +27,24 @@ const (
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = identify(w, r)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	defer a.recoverPanic(w, r)
 	a.logRequest(w, r, a.dispatch)
+}
+
+// recoverPanic answers a panic of a handler with a 500 problem, logged with its stack like any internal error.
+// http.ErrAbortHandler still aborts the connection.
+func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
+	value := recover()
+
+	if value == nil {
+		return
+	}
+
+	if value == http.ErrAbortHandler {
+		panic(value)
+	}
+
+	a.writeError(w, r, fmt.Errorf("panic: %v\n%s", value, debug.Stack()))
 }
 
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
