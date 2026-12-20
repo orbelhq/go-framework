@@ -62,8 +62,8 @@ func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
 	return &Console{app: app, args: args, json: json, in: os.Stdin, out: out, runner: runner, streams: runner}
 }
 
-func (c *Console) stream(name string, args ...string) int {
-	output, code := c.streams(name, args...)
+func (c *Console) stream(ctx context.Context, name string, args ...string) int {
+	output, code := c.streams(ctx, name, args...)
 	fmt.Fprintf(c.out, "%s", output)
 
 	return code

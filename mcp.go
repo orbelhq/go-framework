@@ -46,25 +46,37 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
+	a.answerMCP(w, r, tools)
+
+	return true
+}
+
+// answerMCP answers a JSON-RPC message of POST /mcp; a notification gets 202 and no body.
+func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		a.writeError(w, r, problem.New(http.StatusMethodNotAllowed, "Send MCP messages with POST."))
 
-		return true
+		return
 	}
 
-	content, _ := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
+	content, err := readBody(r)
+
+	if err != nil {
+		a.writeError(w, r, err)
+
+		return
+	}
+
 	response := mcp.Server{Version: Version, Tools: tools}.Respond(r.Context(), content)
 
 	if response == nil {
 		w.WriteHeader(http.StatusAccepted)
 
-		return true
+		return
 	}
 
 	writeJSON(w, http.StatusOK, "application/json", response)
-
-	return true
 }
 
 func (a *App) tools(r *http.Request) routeTools {

@@ -2,6 +2,7 @@ package console_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 func TestCheckRunsEveryStep(t *testing.T) {
 	var ran []string
 
-	runner := func(name string, args ...string) (string, int) {
+	runner := func(_ context.Context, name string, args ...string) (string, int) {
 		ran = append(ran, name+" "+strings.Join(args, " "))
 
 		if name == "gofmt" {
@@ -77,7 +78,7 @@ func TestCheckRunsEveryStep(t *testing.T) {
 		t.Errorf("code = %d, ran = %v, output = %s", code, ran, out)
 	}
 
-	out, code = run(t, []string{"check"}, func(string, ...string) (string, int) { return "", 0 })
+	out, code = run(t, []string{"check"}, func(context.Context, string, ...string) (string, int) { return "", 0 })
 
 	if code != 0 || !strings.Contains(out, "✓ tests") {
 		t.Errorf("code = %d, output = %s", code, out)

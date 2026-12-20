@@ -8,6 +8,7 @@ import (
 	"time"
 
 	orbel "github.com/orbelhq/go-framework"
+	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
@@ -21,7 +22,7 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(orbel.Throttle(app.Cache, 2, time.Hour))
+		app.Use(app.Throttle(2, time.Hour))
 
 		return app, nil
 	})
@@ -45,7 +46,7 @@ func TestThrottleCountsConcurrentRequests(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(orbel.Throttle(app.Cache, 5, time.Hour))
+		app.Use(app.Throttle(5, time.Hour))
 
 		return app, nil
 	})
@@ -79,7 +80,7 @@ func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(orbel.Throttle(app.Cache, 5, time.Second))
+		app.Use(app.Throttle(5, time.Second))
 
 		return app, nil
 	})
@@ -92,4 +93,27 @@ func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(files) != 1 {
 		t.Errorf("cache files = %v, want one", files)
 	}
+}
+
+func TestThrottleAnswers500WhenTheCacheFails(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cache")
+
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
+		app.Cache = cache.New(file)
+		app.Use(app.Throttle(2, time.Hour))
+
+		return app, nil
+	})
+
+	client.Get("/v1/users").AssertStatus(500).AssertHeader("RateLimit-Limit", "")
 }

@@ -72,7 +72,7 @@ func runSeed(ctx context.Context, c *Console) int {
 
 // compose runs docker compose with the action and the other arguments: orbel logs -f api.
 func compose(action string) func(ctx context.Context, c *Console) int {
-	return func(_ context.Context, c *Console) int {
-		return c.stream("docker", append([]string{"compose", action}, c.args[1:]...)...)
+	return func(ctx context.Context, c *Console) int {
+		return c.stream(ctx, "docker", append([]string{"compose", action}, c.args[1:]...)...)
 	}
 }

@@ -21,13 +21,13 @@ type hits struct {
 	Count  int   `json:"count"`
 }
 
-// Throttle limits each client, by IP address, to a number of requests per window, counted in the cache:
-// app.Use(orbel.Throttle(app.Cache, 60, time.Minute)). Beyond it, the API answers 429 with Retry-After. Every
-// response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache
-// entry, which expires with its window.
-func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware {
+// Throttle limits each client, by IP address, to a number of requests per window, counted in the cache of the app:
+// app.Use(app.Throttle(60, time.Minute)). Beyond it, the API answers 429 with Retry-After. Every response carries
+// the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache entry, which
+// expires with its window. When the cache fails, the request answers 500 and the error is logged.
+func (a *App) Throttle(requests int, window time.Duration) Middleware {
 	seconds := max(int64(window.Seconds()), 1)
-	var lock sync.Mutex
+	counter := &hitCounter{cache: a.Cache}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -35,14 +35,16 @@ func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware
 			current := now / seconds
 			key := fmt.Sprintf("throttle.%d.%d.%s", requests, seconds, client(r))
 
-			lock.Lock()
-			count := countHit(r.Context(), store, key, current, seconds)
-			lock.Unlock()
+			count, err := counter.add(r.Context(), key, current, seconds)
+
+			if err != nil {
+				a.writeError(w, r, fmt.Errorf("throttle: %w", err))
+
+				return
+			}
 
 			reset := strconv.FormatInt((current+1)*seconds-now, 10)
-			w.Header().Set("RateLimit-Limit", strconv.Itoa(requests))
-			w.Header().Set("RateLimit-Remaining", strconv.Itoa(max(requests-count, 0)))
-			w.Header().Set("RateLimit-Reset", reset)
+			setRateLimit(w.Header(), requests, count, reset)
 
 			if count > requests {
 				tooMany(w, reset)
@@ -55,19 +57,39 @@ func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware
 	}
 }
 
-// countHit adds the request to the hits of the client in the current window and returns them. The caller holds the
-// lock, so that concurrent requests cannot read the same count.
-func countHit(ctx context.Context, store *cache.Cache, key string, current, seconds int64) int {
+// hitCounter counts the hits of the clients in the cache, under a lock, so that concurrent requests of a process
+// cannot read the same count.
+type hitCounter struct {
+	cache *cache.Cache
+	lock  sync.Mutex
+}
+
+// add adds the request to the hits of the client in the current window and returns them.
+func (c *hitCounter) add(ctx context.Context, key string, current, seconds int64) (int, error) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
 	var stored hits
 
-	if found, err := store.Get(ctx, key, &stored); !found || err != nil || stored.Window != current {
+	found, err := c.cache.Get(ctx, key, &stored)
+
+	if err != nil {
+		return 0, err
+	}
+
+	if !found || stored.Window != current {
 		stored = hits{Window: current}
 	}
 
 	stored.Count++
-	_ = store.Set(ctx, key, stored, time.Duration(seconds)*time.Second)
 
-	return stored.Count
+	return stored.Count, c.cache.Set(ctx, key, stored, time.Duration(seconds)*time.Second)
+}
+
+func setRateLimit(header http.Header, requests, count int, reset string) {
+	header.Set("RateLimit-Limit", strconv.Itoa(requests))
+	header.Set("RateLimit-Remaining", strconv.Itoa(max(requests-count, 0)))
+	header.Set("RateLimit-Reset", reset)
 }
 
 func tooMany(w http.ResponseWriter, reset string) {

@@ -8,12 +8,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/orbelhq/go-framework/internal/file"
 )
 
 // Row is one stored item, with its "id".
@@ -166,18 +167,15 @@ func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
 	return rows, nil
 }
 
+// write replaces the file so that a reader never sees half of it, even after a crash.
 func (t jsonTable) write(rows map[int]Row) error {
-	if err := os.MkdirAll(filepath.Dir(t.file), 0o750); err != nil {
-		return err
-	}
-
 	content, err := json.MarshalIndent(rows, "", "    ")
 
 	if err != nil {
 		return err
 	}
 
-	return os.WriteFile(t.file, content, 0o600)
+	return file.Write(t.file, content)
 }
 
 func withID(id int, row Row) Row {

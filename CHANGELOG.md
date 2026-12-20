@@ -31,6 +31,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `/mcp` is checked before the MCP tools are listed: other requests no longer build the tool list.
 - `orbel make:api` no longer appends to the arguments of the command line to find its default file.
+- `Throttle` answers `500`, logged, when the cache fails, instead of letting every request through without counting
+  it. It is now a method of the app, `app.Use(app.Throttle(60, time.Minute))`, which gives it the cache and the
+  logger.
+- A wrong argument of a rule (`max:eighty`, `in` or `unique` without values) panics when the routes are declared,
+  like an unknown rule, instead of validating against 0 or panicking on the first request.
+- `POST /mcp` answers `413` beyond 1 MB, like every other body, instead of reading a cut message.
+- The JSON tables are written through a temporary file and a rename, like the cache: a crash can no longer leave
+  half a file.
+- The processes of `orbel check`, `up`, `down` and `logs` stop with the command: `console.Runner` takes a
+  `context.Context`.
 
 ### Security
 

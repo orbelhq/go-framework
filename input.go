@@ -29,10 +29,10 @@ func readInput(r *http.Request, rules Rules) (map[string]any, error) {
 		return readForm(r, rules)
 	}
 
-	content, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
+	content, err := readBody(r)
 
 	if err != nil {
-		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
+		return nil, err
 	}
 
 	if len(bytes.TrimSpace(content)) == 0 {
@@ -120,4 +120,16 @@ func positive(value string, fallback int) (int, bool) {
 	number, err := strconv.Atoi(value)
 
 	return number, err == nil && number >= 1
+}
+
+// readBody reads a body of at most 1 MB, and answers 413 beyond.
+func readBody(r *http.Request) ([]byte, error) {
+	content, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
+	var tooLarge *http.MaxBytesError
+
+	if errors.As(err, &tooLarge) {
+		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
+	}
+
+	return content, err
 }

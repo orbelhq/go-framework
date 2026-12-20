@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/orbelhq/go-framework/internal/file"
 )
 
 // Cache is a folder of cached values.
@@ -133,7 +135,7 @@ func Remember[T any](
 	return value, c.Set(ctx, key, value, ttl)
 }
 
-// write stores the entry in a temporary file, then renames it, so that a reader never sees half a file.
+// write stores the entry so that a reader never sees half a file.
 func (c *Cache) write(key string, stored entry) error {
 	content, err := json.Marshal(stored)
 
@@ -141,32 +143,7 @@ func (c *Cache) write(key string, stored entry) error {
 		return err
 	}
 
-	if err := os.MkdirAll(c.dir, 0o750); err != nil {
-		return err
-	}
-
-	temporary, err := os.CreateTemp(c.dir, "*.tmp")
-
-	if err != nil {
-		return err
-	}
-
-	_, err = temporary.Write(content)
-	err = errors.Join(err, temporary.Close())
-
-	if err == nil {
-		err = os.Rename(temporary.Name(), c.file(key))
-	}
-
-	return errors.Join(err, removeIfLeft(temporary.Name()))
-}
-
-func removeIfLeft(file string) error {
-	if err := os.Remove(file); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	return nil
+	return file.Write(c.file(key), content)
 }
 
 // file is the file of a key: the SHA-256 of the key, so that any key is a safe file name.
