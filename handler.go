@@ -22,9 +22,15 @@ var versionPrefix = regexp.MustCompile(`^/v[0-9]+(/|$)`)
 // maxBody is the largest body read, 1 MB.
 const maxBody = 1 << 20
 
-// ServeHTTP answers a request: GET /health, then the middlewares and the route that matches the path and the
-// method.
+// ServeHTTP answers a request with an X-Request-Id: GET /health, then the middlewares and the route that matches
+// the path and the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = identify(w, r)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	a.logRequest(w, r, a.dispatch)
+}
+
+func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/health" && (r.Method == "GET" || r.Method == "HEAD") {
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, "application/json", map[string]any{"data": map[string]string{"status": "ok"}})

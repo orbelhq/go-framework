@@ -12,6 +12,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel.CORS()` lets browsers call the API from other origins (any origin by default, or
   `orbel.CORS("https://app.example.com")`): it answers preflight requests and adds the CORS headers to every
   other response, errors included.
+- Every response carries `X-Request-Id`: the id given by the client when it is safe (up to 64 letters, digits,
+  `.`, `_` or `-`), a new random id otherwise. Handlers read it with `r.RequestID()`, and internal errors log it.
+- With `APP_DEBUG=true`, one log line per request: method, path (without the query string), status, duration and
+  request id.
+- Every response carries `X-Content-Type-Options: nosniff`.
 
 ## [0.2.1] - 2026-12-20
 

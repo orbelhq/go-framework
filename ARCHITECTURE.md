@@ -3,7 +3,7 @@
 ## Request flow
 
 ```text
-net/http → App.ServeHTTP (handler.go)
+net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in debug (requestid.go)
   1. GET /health                    → 200 {"data": {"status": "ok"}}
   2. middlewares of app.Use         → CORS (middleware.go), first one outermost
   3. Accept-Version: 1              → /users becomes /v1/users
@@ -19,7 +19,7 @@ Any error                           → application/problem+json (response.go)
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |
