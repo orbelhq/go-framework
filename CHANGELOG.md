@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-20
+
 ### Added
 
 - A `GET` answers a strong `ETag`, the SHA-256 of its JSON, and `304` without a body when `If-None-Match` names it.
@@ -277,7 +279,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/orbelhq/go-framework/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/orbelhq/go-framework/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/orbelhq/go-framework/compare/v0.8.3...v0.9.0
 [0.8.3]: https://github.com/orbelhq/go-framework/compare/v0.8.2...v0.8.3
