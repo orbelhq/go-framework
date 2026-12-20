@@ -21,12 +21,13 @@ const Version = "0.3.0"
 
 // App is an Orbel API: its settings, its storage, its cache, its logger and its routes.
 type App struct {
-	Name    string
-	Env     config.Env
-	Debug   bool
-	Storage *data.Storage
-	Cache   *cache.Cache
-	Log     *slog.Logger
+	Name     string
+	Env      config.Env
+	Debug    bool
+	Storage  *data.Storage
+	Cache    *cache.Cache
+	Sessions *Sessions
+	Log      *slog.Logger
 
 	routes      []*Route
 	middlewares []Middleware
@@ -51,6 +52,7 @@ func New() *App {
 		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
 		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
 	}
+	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(env.Int("SESSION_LIFETIME", 7200)) * time.Second}
 	app.chain = http.HandlerFunc(app.route)
 
 	return app

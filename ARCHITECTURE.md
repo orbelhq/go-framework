@@ -10,10 +10,11 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, nosniff, one log line in 
   4. Accept-Version: 1              → /users becomes /v1/users
   5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET;
                                        Deprecation and Sunset for a deprecated version (deprecation.go)
-  6. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
-  7. validate it with route rules   → 422 with every failing field
-  8. call the handler               → (result, error)
-  9. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...}
+  6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
+  7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415)
+  8. validate it with route rules   → 422 with every failing field
+  9. call the handler               → (result, error)
+ 10. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...}
 Any error                           → application/problem+json (response.go)
 ```
 
@@ -21,7 +22,7 @@ Any error                           → application/problem+json (response.go)
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions |
+| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `docs.go`, `deprecation.go`, `session.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |

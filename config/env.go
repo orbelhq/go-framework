@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -62,6 +63,24 @@ func (e Env) Bool(name string) bool {
 	}
 
 	return false
+}
+
+// Int returns the variable as an integer, or the fallback when it is missing. It panics on a value that is not
+// an integer, as a wrong setting must stop the API when it starts.
+func (e Env) Int(name string, fallback int) int {
+	value := e.Get(name, "")
+
+	if value == "" {
+		return fallback
+	}
+
+	number, err := strconv.Atoi(value)
+
+	if err != nil {
+		panic("orbel: " + name + " must be an integer, not " + strconv.Quote(value))
+	}
+
+	return number
 }
 
 func unquote(value string) string {

@@ -129,11 +129,19 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 		r.SetPathValue(name, value)
 	}
 
+	session, err := a.authenticate(r, route)
+
+	if err != nil {
+		return err
+	}
+
 	request, err := a.request(r, route)
 
 	if err != nil {
 		return err
 	}
+
+	request.session = session
 
 	result, err := route.handler(request)
 

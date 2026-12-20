@@ -12,6 +12,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `app.Cache`: values kept for a while in `storage/cache` (`CACHE_PATH`), one JSON file per key, shared by every
   process. `Get`, `Set` with a duration, `Delete`, `Clear`, and `cache.Remember(app.Cache, key, ttl, compute)`.
   `orbel cache:clear` empties it.
+- Sessions with an opaque Bearer token: `app.Sessions.Start(data)` after a login returns the token,
+  `.RequireSession()` on a route answers `401` (with `WWW-Authenticate: Bearer`) without a valid
+  `Authorization: Bearer <token>`, the handler reads `r.Session().Data`, and `app.Sessions.End(token)` logs out.
+  Only a SHA-256 of each token is stored, in the cache, for `SESSION_LIFETIME` seconds (7200).
+- `config.Env.Int(name, fallback)`.
+- `orbeltest`: `response.JSONPath("data.token")` returns a value of the body, to reuse it in the next request.
 
 ## [0.3.0] - 2026-12-20
 

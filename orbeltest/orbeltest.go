@@ -156,23 +156,31 @@ func (r *Response) AssertHeader(name, value string) *Response {
 func (r *Response) AssertJSONPath(path string, want any) *Response {
 	r.t.Helper()
 
-	var got any
-
-	if err := json.Unmarshal(r.Recorder.Body.Bytes(), &got); err != nil {
-		r.t.Errorf("the body is not JSON: %s", r.Recorder.Body.String())
-
-		return r
-	}
-
-	for _, key := range strings.Split(path, ".") {
-		got = child(got, key)
-	}
-
-	if !reflect.DeepEqual(got, normalize(want)) {
+	if got := r.JSONPath(path); !reflect.DeepEqual(got, normalize(want)) {
 		r.t.Errorf("%s = %v, want %v", path, got, want)
 	}
 
 	return r
+}
+
+// JSONPath returns the value at a dotted path of the JSON body, such as the token of a new session:
+// client.Post("/v1/sessions", login).JSONPath("data.token"). It is nil when the path is missing.
+func (r *Response) JSONPath(path string) any {
+	r.t.Helper()
+
+	var value any
+
+	if err := json.Unmarshal(r.Recorder.Body.Bytes(), &value); err != nil {
+		r.t.Errorf("the body is not JSON: %s", r.Recorder.Body.String())
+
+		return nil
+	}
+
+	for _, key := range strings.Split(path, ".") {
+		value = child(value, key)
+	}
+
+	return value
 }
 
 func child(value any, key string) any {

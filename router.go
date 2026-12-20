@@ -30,6 +30,7 @@ type Route struct {
 	handler  Handler
 	summary  string
 	rules    Rules
+	session  bool
 	segments []string
 }
 
