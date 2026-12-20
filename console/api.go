@@ -101,7 +101,7 @@ func readDomains(file string) ([]domain, error) {
 		version, _ := strconv.Atoi(match[1])
 
 		if d, err := newDomain(goName(match[2]), schemaFields(body)); err == nil {
-			d.Version = version
+			d.Version, d.Path = version, match[2]+"s"
 			domains = append(domains, d)
 		}
 	}

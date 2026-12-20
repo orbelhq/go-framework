@@ -76,3 +76,19 @@ func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
 		t.Errorf("a keyword is not a variable:\n%s", content)
 	}
 }
+
+func TestAModelStartingWithUTakesA(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+
+	if out, code := run(t, []string{"make:resource", "User", "name:string"}, nil); code != 0 {
+		t.Fatalf("make:resource = %d %s", code, out)
+	}
+
+	root, _ := os.OpenRoot(".")
+	routes, _ := root.ReadFile("routes/users.go")
+
+	if !strings.Contains(string(routes), `Summary("Show a user")`) {
+		t.Errorf("routes/users.go:\n%s", routes)
+	}
+}
