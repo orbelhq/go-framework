@@ -26,7 +26,7 @@ const (
 // the path and the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = withRequestID(w, r)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
+	setDefaultHeaders(w.Header(), r)
 	defer a.recoverPanic(w, r)
 	a.logRequest(w, r, a.dispatch)
 }
@@ -50,7 +50,7 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/health" && reads(r.Method) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, "application/json", map[string]any{"data": map[string]string{"status": "ok"}})
+		writeJSON(w, r, http.StatusOK, "application/json", map[string]any{"data": map[string]string{"status": "ok"}})
 
 		return
 	}
@@ -202,11 +202,17 @@ func write(w http.ResponseWriter, r *http.Request, path string, result any) {
 		return
 	}
 
-	if notModified(w, r, content) {
+	w.Header().Set("Content-Type", "application/json")
+	gzip := gzipFor(w.Header(), r, len(content))
+
+	if notModified(w, r, entityTag(content), gzip) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	if gzip {
+		content = compress(w.Header(), content)
+	}
+
 	w.WriteHeader(status(r.Method, w.Header(), path, result))
 
 	if r.Method != http.MethodHead {

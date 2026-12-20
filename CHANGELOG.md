@@ -5,6 +5,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+Every response follows the HTTP RFCs; a header that a middleware or a handler sets replaces the default.
+
+- A JSON or text body of 1 KB or more is gzipped when `Accept-Encoding` takes gzip, with `Vary: Accept-Encoding`
+  (RFC 9110). Its `ETag` ends with `-gzip`, and `If-Match` and `If-None-Match` accept both tags.
+- `Cache-Control: no-cache` by default, `private, no-cache` for a request with `Authorization` or the session
+  cookie (RFC 9111), `no-store` for a `401`.
+- `Vary: Accept-Version` on a path without `/v{n}`.
+- `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` and `Referrer-Policy: no-referrer`.
+
+### Changed
+
+- `If-None-Match` compares weakly (RFC 9110): `W/"…"` answers `304` like `"…"`.
+- A wrong or expired bearer token answers `WWW-Authenticate: Bearer error="invalid_token"` (RFC 6750).
+
 ## [0.10.0] - 2026-12-20
 
 ### Added

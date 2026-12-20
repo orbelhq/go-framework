@@ -19,13 +19,19 @@ func entityTag(content []byte) string {
 	return `"` + base64.RawURLEncoding.EncodeToString(sum[:16]) + `"`
 }
 
-// matchesTag tells whether a header of entity tags, If-Match or If-None-Match, names tag or is "*". The comparison
-// is strong: a weak W/ tag never matches.
+// gzipTag is the ETag of the gzip representation of a body: "abc" becomes "abc-gzip". It is another
+// representation of the same state, so both tags match it.
+func gzipTag(tag string) string {
+	return strings.TrimSuffix(tag, `"`) + `-gzip"`
+}
+
+// matchesTag tells whether an If-Match header names tag, or its gzip tag, or is "*". The comparison is strong
+// (RFC 9110 §8.8.3.2): a weak W/ tag never matches.
 func matchesTag(header, tag string) bool {
 	for candidate := range strings.SplitSeq(header, ",") {
 		candidate = strings.TrimSpace(candidate)
 
-		if candidate == "*" || candidate == tag {
+		if candidate == "*" || candidate == tag || candidate == gzipTag(tag) {
 			return true
 		}
 	}
@@ -33,19 +39,26 @@ func matchesTag(header, tag string) bool {
 	return false
 }
 
-// notModified sets the ETag of the body of a GET, and answers 304 without the body when If-None-Match names it.
-func notModified(w http.ResponseWriter, r *http.Request, content []byte) bool {
+// notModified sets the ETag of the body of a GET, the gzip one when the body is gzipped, and answers 304 without
+// the body when If-None-Match names it. If-None-Match compares weakly (RFC 9110 §13.1.2): W/ is ignored.
+func notModified(w http.ResponseWriter, r *http.Request, tag string, gzip bool) bool {
 	if !reads(r.Method) {
 		return false
 	}
 
-	tag := entityTag(content)
 	w.Header().Set("ETag", tag)
 
-	if !matchesTag(r.Header.Get("If-None-Match"), tag) {
+	if gzip {
+		w.Header().Set("ETag", gzipTag(tag))
+	}
+
+	weak := strings.ReplaceAll(r.Header.Get("If-None-Match"), "W/", "")
+
+	if !matchesTag(weak, tag) {
 		return false
 	}
 
+	w.Header().Del("Content-Type")
 	w.WriteHeader(http.StatusNotModified)
 
 	return true

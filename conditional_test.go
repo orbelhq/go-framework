@@ -24,7 +24,8 @@ func TestAGetAnswersAnETagAnd304WhenItIsUnchanged(t *testing.T) {
 		t.Errorf("GET with If-None-Match = %d, %q, want 304 without a body", unchanged.Status, unchanged.Body)
 	}
 
-	want(t, client.Get("/v1/users/1", "If-None-Match", `W/`+tag), http.StatusOK, header("ETag", tag))
+	want(t, client.Get("/v1/users/1", "If-None-Match", `"other", W/`+tag), http.StatusNotModified, header("ETag", tag))
+	want(t, client.Get("/v1/users/1", "If-None-Match", `"other"`), http.StatusOK, header("ETag", tag))
 	want(t, client.Request(http.MethodHead, "/v1/users/1", nil), http.StatusOK, header("ETag", tag))
 	want(t, client.Post("/v1/users", CreateParams{Email: "bob@example.com", Name: "Bob"}), http.StatusCreated,
 		header("ETag", ""))

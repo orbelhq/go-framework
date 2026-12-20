@@ -76,7 +76,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return
 	}
 
-	writeJSON(w, http.StatusOK, "application/json", response)
+	writeJSON(w, r, http.StatusOK, "application/json", response)
 }
 
 func (a *App) tools(r *http.Request) routeTools {

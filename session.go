@@ -127,9 +127,7 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 	session, err := a.Sessions.Find(r.Context(), token)
 
 	if errors.Is(err, ErrNoSession) {
-		unauthorized.Detail = "The token is invalid or expired."
-
-		return nil, unauthorized
+		return nil, invalidToken()
 	}
 
 	if err == nil && byCookie && !safe(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
@@ -152,6 +150,16 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 	}
 
 	return cookie.Value, true
+}
+
+// invalidToken is the 401 of RFC 6750 §3 for a token that is wrong or expired; without a token, the challenge is
+// Bearer alone.
+func invalidToken() *problem.Error {
+	detail := "The token is invalid or expired."
+	err := problem.New(http.StatusUnauthorized, detail)
+	err.Headers = map[string]string{"WWW-Authenticate": `Bearer error="invalid_token", error_description="` + detail + `"`}
+
+	return err
 }
 
 func safe(method string) bool {
