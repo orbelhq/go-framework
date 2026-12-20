@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"strings"
 	"testing"
 
@@ -44,5 +45,23 @@ func TestMCPServesTheDevelopmentTools(t *testing.T) {
 		if len(lines) != 4 || !strings.Contains(lines[i], want) {
 			t.Errorf("line %d has no %s:\n%s", i, want, out.String())
 		}
+	}
+}
+
+func TestAFailedCheckIsAnErrorOfTheTool(t *testing.T) {
+	var out bytes.Buffer
+
+	app, err := orbel.New()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	failing := func(context.Context, string, ...string) (string, int) { return "broken", 1 }
+	console := New(app, []string{"mcp"}, &out, failing)
+	console.in = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}`)
+
+	if code := console.Run(t.Context()); code != 0 || !strings.Contains(out.String(), `"isError":true`) {
+		t.Errorf("mcp = %d %s, want the check reported as an error", code, out.String())
 	}
 }

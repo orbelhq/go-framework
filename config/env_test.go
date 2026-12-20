@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/orbelhq/go-framework/config"
@@ -57,5 +58,28 @@ func TestIntReadsAnInteger(t *testing.T) {
 
 	if _, err := env.Int("SESSION_LIFETIME", 7200); err == nil || err.Error() != `orbel: SESSION_LIFETIME must be an integer, not "soon"` {
 		t.Errorf("Int(soon) error = %v", err)
+	}
+}
+
+func TestTheFileReadsQuotesAndSkipsComments(t *testing.T) {
+	file := filepath.Join(t.TempDir(), ".env")
+	content := "#HIDDEN=1\nDOUBLE=\"Shop\"\nSINGLE='Shop'\nMIXED=\"Shop'\nQUOTES=\"\"\n"
+
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	env, err := config.Load(file)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := []string{env.Get("#HIDDEN", "-"), env.Get("DOUBLE", ""), env.Get("SINGLE", ""), env.Get("MIXED", ""),
+		env.Get("QUOTES", "fallback")}
+	want := []string{"-", "Shop", "Shop", `"Shop'`, "fallback"}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("values = %q, want %q", got, want)
 	}
 }

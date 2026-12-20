@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
@@ -238,5 +239,57 @@ func TestAJSONTableReportsAFileThatIsNotJSON(t *testing.T) {
 
 	if _, err := data.NewStorage(dir).Table("books").Find(t.Context(), 1); err == nil {
 		t.Error("Find read a file that is not JSON")
+	}
+}
+
+func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
+	table := data.NewStorage(t.TempDir()).Table("books")
+
+	for _, row := range []data.Row{{"title": "b", "rank": 5}, {"title": "a", "rank": "x"}, {"title": "a"}} {
+		if _, err := table.Insert(t.Context(), row); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for sort, want := range map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}} {
+		page, err := table.Paginate(t.Context(), first, map[string]any{"sort": sort})
+		ids := []int{}
+
+		for _, row := range page.Items {
+			id, _ := row["id"].(int)
+			ids = append(ids, id)
+		}
+
+		if err != nil || !slices.Equal(ids, want) {
+			t.Errorf("sort %s = %v, %v, want %v", sort, ids, err, want)
+		}
+	}
+}
+
+func TestASQLTableFiltersAndCounts(t *testing.T) {
+	books := data.NewSQLStorage(sqlite(t), "sqlite").Table("books")
+
+	for _, title := range []string{"Dune", "Emma"} {
+		if _, err := books.Insert(t.Context(), data.Row{"title": title}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all, err := books.Paginate(t.Context(), first, nil)
+
+	if err != nil || all.Total != 2 || len(all.Items) != 2 {
+		t.Errorf("Paginate = %v, %v, want 2 books", all, err)
+	}
+
+	emma, err := books.Paginate(t.Context(), first, map[string]any{"title": "Emma"})
+
+	if err != nil || emma.Total != 1 || emma.Items[0]["title"] != "Emma" {
+		t.Errorf("Paginate(title Emma) = %v, %v", emma, err)
+	}
+}
+
+func TestASQLTableFindsNothingForAnUnknownID(t *testing.T) {
+	if row, err := data.NewSQLStorage(sqlite(t), "sqlite").Table("books").Find(t.Context(), 9); row != nil || err != nil {
+		t.Errorf("Find(9) = %v, %v, want nothing", row, err)
 	}
 }
