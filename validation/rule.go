@@ -3,6 +3,7 @@ package validation
 import (
 	"fmt"
 	"math"
+	"mime/multipart"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 
 var names = []string{
 	"required", "nullable", "string", "integer", "numeric", "boolean", "array", "email", "url", "date", "uuid",
-	"min", "max", "in", "unique",
+	"file", "image", "min", "max", "in", "unique",
 }
 
 var uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -92,6 +93,12 @@ func (r Rule) passes(value any) bool {
 		return isArray(value)
 	case "email", "url", "date", "uuid":
 		return isText && hasFormat(r.Name, text)
+	case "file":
+		_, ok := value.(*multipart.FileHeader)
+
+		return ok
+	case "image":
+		return isImage(value)
 	}
 
 	return true
@@ -113,6 +120,10 @@ func (r Rule) message() string {
 		return "must be a UUID"
 	case "array":
 		return "must be an array"
+	case "file":
+		return "must be an uploaded file"
+	case "image":
+		return "must be a JPEG, PNG, GIF or WebP image"
 	}
 
 	return "must be a " + r.Name
@@ -159,8 +170,13 @@ func (r Rule) checkSize(value any) string {
 	return strings.TrimSpace(fmt.Sprintf("must be %s %s %s", bound, strconv.FormatFloat(limit, 'f', -1, 64), unit))
 }
 
-// measure is what min and max compare: the length of a string, the value of a number, the count of an array.
+// measure is what min and max compare: the length of a string, the value of a number, the count of an array,
+// the size of a file in KB.
 func measure(value any) (float64, string, bool) {
+	if file, ok := value.(*multipart.FileHeader); ok {
+		return kilobytes(file), "KB", true
+	}
+
 	if text, ok := value.(string); ok {
 		return float64(utf8.RuneCountInString(text)), "characters", true
 	}

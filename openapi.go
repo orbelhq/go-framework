@@ -12,10 +12,13 @@ import (
 // schemaTypes gives the JSON schema type of a validation rule, in the order they are looked for.
 var schemaTypes = [][2]string{
 	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"uuid", "string"},
-	{"integer", "integer"}, {"numeric", "number"}, {"boolean", "boolean"}, {"array", "array"}, {"in", "string"},
+	{"file", "string"}, {"image", "string"}, {"integer", "integer"}, {"numeric", "number"},
+	{"boolean", "boolean"}, {"array", "array"}, {"in", "string"},
 }
 
-var formats = map[string]string{"email": "email", "url": "uri", "date": "date", "uuid": "uuid"}
+var formats = map[string]string{
+	"email": "email", "url": "uri", "date": "date", "uuid": "uuid", "file": "binary", "image": "binary",
+}
 
 var problemResponse = JSON{"$ref": "#/components/responses/Problem"}
 
@@ -56,7 +59,7 @@ func (route *Route) operation() JSON {
 	}
 
 	if hasBody {
-		content := JSON{"application/json": JSON{"schema": bodySchema(route.rules)}}
+		content := JSON{mediaType(route.rules): JSON{"schema": bodySchema(route.rules)}}
 		operation["requestBody"] = JSON{"required": true, "content": content}
 	} else {
 		for _, name := range slices.Sorted(maps.Keys(route.rules)) {
@@ -189,8 +192,33 @@ func schemaType(rules map[string][]string) string {
 	return ""
 }
 
-// bounds turns min and max into minLength, minItems or minimum, depending on the type.
+// mediaType is multipart/form-data when a field is a file, application/json otherwise.
+func mediaType(rules Rules) string {
+	for _, rule := range rules {
+		for _, parsed := range validation.Parse(rule) {
+			if parsed.Name == "file" || parsed.Name == "image" {
+				return "multipart/form-data"
+			}
+		}
+	}
+
+	return "application/json"
+}
+
+// bounds turns min and max into minLength, minItems or minimum, depending on the type; the size of a file is told
+// in its description.
 func bounds(kind string, rules map[string][]string) JSON {
+	_, file := rules["file"]
+	_, image := rules["image"]
+
+	if file || image {
+		if limit := rules["max"]; len(limit) == 1 {
+			return JSON{"description": "At most " + limit[0] + " KB"}
+		}
+
+		return JSON{}
+	}
+
 	keys := map[string][2]string{
 		"string": {"minLength", "maxLength"}, "array": {"minItems", "maxItems"},
 		"integer": {"minimum", "maximum"}, "number": {"minimum", "maximum"},
