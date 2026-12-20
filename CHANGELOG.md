@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Added
 
 - Middlewares, the standard way: `app.Use(...)` takes `func(next http.Handler) http.Handler`, first one
@@ -57,7 +59,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/orbelhq/go-framework/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/orbelhq/go-framework/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/orbelhq/go-framework/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/orbelhq/go-framework/releases/tag/v0.1.0
