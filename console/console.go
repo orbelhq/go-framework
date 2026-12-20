@@ -3,10 +3,12 @@
 package console
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -17,7 +19,7 @@ import (
 type command struct {
 	name        string
 	description string
-	run         func(c *Console) int
+	run         func(ctx context.Context, c *Console) int
 }
 
 // Console runs the commands of one API.
@@ -32,12 +34,24 @@ type Console struct {
 	streams Runner
 }
 
-// Run runs the command named by the first argument and returns the exit code: os.Exit(console.Run(app, args)).
-func Run(app *orbel.App, args []string) int {
+// Run builds the API, runs the command named by the first argument and returns the exit code:
+// os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt cancels the command.
+func Run(build func() (*orbel.App, error), args []string) int {
+	app, err := build()
+
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+
+		return 1
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+
 	console := New(app, args, os.Stdout, execRunner)
 	console.streams = streamRunner
 
-	return console.Run()
+	return console.Run(ctx)
 }
 
 // New returns a console that writes to out and runs processes with runner.
@@ -65,9 +79,9 @@ func commands() []command {
 		{"down", "Stop and remove the Docker services of the project (docker compose down)", compose("down")},
 		{"list", "List the commands", runList},
 		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
-		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
 		{"make:api", "Create the domains and routes of an OpenAPI document: make:api openapi.json", runMakeAPI},
 		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
+		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
 		{"mcp", "Start the development MCP server on stdio, for the AI agents that write the project", runMCP},
 		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
 		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
@@ -79,7 +93,7 @@ func commands() []command {
 }
 
 // Run runs the command and returns its exit code.
-func (c *Console) Run() int {
+func (c *Console) Run(ctx context.Context) int {
 	name := "list"
 
 	if len(c.args) > 0 {
@@ -88,7 +102,7 @@ func (c *Console) Run() int {
 
 	for _, command := range commands() {
 		if command.name == name {
-			return command.run(c)
+			return command.run(ctx, c)
 		}
 	}
 
@@ -97,7 +111,7 @@ func (c *Console) Run() int {
 	return 2
 }
 
-func runList(c *Console) int {
+func runList(_ context.Context, c *Console) int {
 	if c.json {
 		var list []map[string]string
 
@@ -120,7 +134,7 @@ func runList(c *Console) int {
 	return 0
 }
 
-func runRoutes(c *Console) int {
+func runRoutes(_ context.Context, c *Console) int {
 	var routes []map[string]any
 
 	for _, route := range c.app.Routes() {
@@ -148,7 +162,7 @@ func runRoutes(c *Console) int {
 	return 0
 }
 
-func runOpenAPI(c *Console) int {
+func runOpenAPI(_ context.Context, c *Console) int {
 	document, err := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
 
 	if err != nil {
@@ -184,8 +198,8 @@ func (c *Console) write(file string, content []byte) int {
 	return 0
 }
 
-func runCacheClear(c *Console) int {
-	if err := c.app.Cache.Clear(); err != nil {
+func runCacheClear(ctx context.Context, c *Console) int {
+	if err := c.app.Cache.Clear(ctx); err != nil {
 		fmt.Fprintln(c.out, err)
 
 		return 1
@@ -200,8 +214,12 @@ func runCacheClear(c *Console) int {
 	return 0
 }
 
-func runServe(c *Console) int {
-	c.app.Run()
+func runServe(_ context.Context, c *Console) int {
+	if err := c.app.Run(); err != nil {
+		c.line("%v", err)
+
+		return 1
+	}
 
 	return 0
 }

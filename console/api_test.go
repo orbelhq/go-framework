@@ -49,7 +49,7 @@ func TestMakeAPIWritesTheDomainsOfADocument(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, code := run([]string{"make:api"}, nil); code != 0 || out != "Created: products, orders\n" {
+	if out, code := run(t, []string{"make:api"}, nil); code != 0 || out != "Created: products, orders\n" {
 		t.Fatalf("make:api = %d %s", code, out)
 	}
 
@@ -83,11 +83,11 @@ func TestMakeAPIWritesTheDomainsOfADocument(t *testing.T) {
 		}
 	}
 
-	if out, _ := run([]string{"make:api", "openapi.json", "--json"}, nil); out != `{"created":[],"skipped":["products","orders"]}`+"\n" {
+	if out, _ := run(t, []string{"make:api", "openapi.json", "--json"}, nil); out != `{"created":[],"skipped":["products","orders"]}`+"\n" {
 		t.Errorf("a second make:api = %s", out)
 	}
 
-	if out, _ := run([]string{"make:api", "openapi.json"}, nil); !strings.Contains(out, "Already there: products, orders") {
+	if out, _ := run(t, []string{"make:api", "openapi.json"}, nil); !strings.Contains(out, "Already there: products, orders") {
 		t.Errorf("a second make:api = %s", out)
 	}
 }
@@ -95,7 +95,7 @@ func TestMakeAPIWritesTheDomainsOfADocument(t *testing.T) {
 func TestMakeAPINeedsADocument(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if out, code := run([]string{"make:api"}, nil); code != 2 || !strings.Contains(out, "no OpenAPI document at openapi.json") {
+	if out, code := run(t, []string{"make:api"}, nil); code != 2 || !strings.Contains(out, "no OpenAPI document at openapi.json") {
 		t.Errorf("without a document = %d %s", code, out)
 	}
 
@@ -103,7 +103,7 @@ func TestMakeAPINeedsADocument(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, code := run([]string{"make:api", "openapi.yaml"}, nil); code != 2 || !strings.Contains(out, "is not an OpenAPI document in JSON") {
+	if out, code := run(t, []string{"make:api", "openapi.yaml"}, nil); code != 2 || !strings.Contains(out, "is not an OpenAPI document in JSON") {
 		t.Errorf("YAML = %d %s", code, out)
 	}
 }
@@ -122,11 +122,11 @@ func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
 		}
 	}
 
-	if out, code := run([]string{"make:api"}, nil); code != 1 || !strings.Contains(out, "routes/v1.go has no func V1") {
+	if out, code := run(t, []string{"make:api"}, nil); code != 1 || !strings.Contains(out, "routes/v1.go has no func V1") {
 		t.Errorf("without V1 = %d %s", code, out)
 	}
 
-	if out, code := run([]string{"make:api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go has no app.Version(...) line") {
+	if out, code := run(t, []string{"make:api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go has no app.Version(...) line") {
 		t.Errorf("without app.Version = %d %s", code, out)
 	}
 }

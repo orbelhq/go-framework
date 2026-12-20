@@ -18,7 +18,7 @@ import (
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
 // otherwise.
 func readInput(r *http.Request, rules Rules) (map[string]any, error) {
-	if r.Method == "GET" || r.Method == "HEAD" {
+	if reads(r.Method) {
 		return validation.Query(r.URL.Query(), rules), nil
 	}
 

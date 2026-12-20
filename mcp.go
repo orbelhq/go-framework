@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -40,15 +41,15 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	if r.Method != "POST" {
-		w.Header().Set("Allow", "POST")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
 		a.writeError(w, r, problem.New(http.StatusMethodNotAllowed, "Send MCP messages with POST."))
 
 		return true
 	}
 
 	content, _ := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
-	response := mcp.Server{Version: Version, Tools: tools}.Respond(content)
+	response := mcp.Server{Version: Version, Tools: tools}.Respond(r.Context(), content)
 
 	if response == nil {
 		w.WriteHeader(http.StatusAccepted)
@@ -86,18 +87,18 @@ func (t routeTools) List() []mcp.Tool {
 	for i, route := range t.routes {
 		tools[i] = mcp.Tool{
 			Name: route.toolName(), Title: route.summary, Description: route.summary,
-			InputSchema: route.inputSchema(), Annotations: map[string]any{"readOnlyHint": route.Method == "GET"},
+			InputSchema: route.inputSchema(), Annotations: map[string]any{"readOnlyHint": route.Method == http.MethodGet},
 		}
 	}
 
 	return tools
 }
 
-func (t routeTools) Call(name string, arguments map[string]any) (mcp.Result, bool) {
+func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, bool) {
 	for _, route := range t.routes {
 		if route.toolName() == name {
 			recorder := httptest.NewRecorder()
-			t.app.route(recorder, t.toRequest(route, arguments))
+			t.app.route(recorder, t.toRequest(ctx, route, arguments))
 			result := mcp.Text(recorder.Body.String(), recorder.Code >= http.StatusBadRequest)
 
 			var data map[string]any
@@ -115,7 +116,7 @@ func (t routeTools) Call(name string, arguments map[string]any) (mcp.Result, boo
 
 // toRequest is the HTTP request of a tool call: the path parameters in the path, the other arguments in the query
 // string of a GET or in the JSON body.
-func (t routeTools) toRequest(route *Route, arguments map[string]any) *http.Request {
+func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[string]any) *http.Request {
 	params, rest := map[string]string{}, map[string]any{}
 
 	for name, value := range arguments {
@@ -129,13 +130,13 @@ func (t routeTools) toRequest(route *Route, arguments map[string]any) *http.Requ
 	target := &url.URL{Path: route.path(params)}
 	body := []byte{}
 
-	if route.Method == "GET" {
+	if route.Method == http.MethodGet {
 		target.RawQuery = encodeQuery(rest)
 	} else if len(rest) > 0 {
 		body, _ = json.Marshal(rest)
 	}
 
-	request := t.request.Clone(t.request.Context())
+	request := t.request.Clone(ctx)
 	request.Method, request.URL, request.RequestURI = route.Method, target, ""
 	request.Body, request.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	request.Header.Set("Content-Type", "application/json")

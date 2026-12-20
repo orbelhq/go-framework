@@ -30,33 +30,39 @@ type Client struct {
 
 // New builds the API for the test, with its storage, uploads and cache in temporary folders that are removed after
 // the test.
-func New(t testing.TB, build func() *orbel.App) *Client {
+func New(t testing.TB, build func() (*orbel.App, error)) *Client {
 	t.Helper()
 	t.Setenv("STORAGE_PATH", t.TempDir())
 	t.Setenv("UPLOAD_PATH", t.TempDir())
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	return &Client{t: t, app: build()}
+	app, err := build()
+
+	if err != nil {
+		t.Fatalf("cannot build the API: %v", err)
+	}
+
+	return &Client{t: t, app: app}
 }
 
 // Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
 func (c *Client) Get(path string, headers ...string) *Response {
-	return c.Request("GET", path, nil, headers...)
+	return c.Request(http.MethodGet, path, nil, headers...)
 }
 
 // Post sends body as JSON.
 func (c *Client) Post(path string, body any, headers ...string) *Response {
-	return c.Request("POST", path, body, headers...)
+	return c.Request(http.MethodPost, path, body, headers...)
 }
 
 // Put sends body as JSON.
 func (c *Client) Put(path string, body any, headers ...string) *Response {
-	return c.Request("PUT", path, body, headers...)
+	return c.Request(http.MethodPut, path, body, headers...)
 }
 
 // Patch sends body as JSON.
 func (c *Client) Patch(path string, body any, headers ...string) *Response {
-	return c.Request("PATCH", path, body, headers...)
+	return c.Request(http.MethodPatch, path, body, headers...)
 }
 
 // PostForm sends a multipart/form-data body: text fields and files.
@@ -79,7 +85,7 @@ func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 		c.t.Fatalf("cannot write the form: %v", err)
 	}
 
-	request := httptest.NewRequest("POST", path, &body)
+	request := httptest.NewRequestWithContext(c.t.Context(), http.MethodPost, path, &body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 
 	return c.send(request, headers)
@@ -117,7 +123,7 @@ func writeField(writer *multipart.Writer, field string, value any) error {
 
 // Delete sends a DELETE request.
 func (c *Client) Delete(path string, headers ...string) *Response {
-	return c.Request("DELETE", path, nil, headers...)
+	return c.Request(http.MethodDelete, path, nil, headers...)
 }
 
 // Request sends any request; a nil body sends none.
@@ -136,7 +142,7 @@ func (c *Client) Request(method, path string, body any, headers ...string) *Resp
 		content = bytes.NewReader(encoded)
 	}
 
-	request := httptest.NewRequest(method, path, content)
+	request := httptest.NewRequestWithContext(c.t.Context(), method, path, content)
 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")

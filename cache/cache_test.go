@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"context"
 	"errors"
 	"os"
 	"testing"
@@ -14,27 +15,27 @@ func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 
 	var name string
 
-	if found, err := store.Get("user:1", &name); found || err != nil {
+	if found, err := store.Get(t.Context(), "user:1", &name); found || err != nil {
 		t.Fatalf("Get on an empty cache = %v, %v", found, err)
 	}
 
-	if err := store.Set("user:1", "Ada", 0); err != nil {
+	if err := store.Set(t.Context(), "user:1", "Ada", 0); err != nil {
 		t.Fatal(err)
 	}
 
-	if found, err := store.Get("user:1", &name); !found || err != nil || name != "Ada" {
+	if found, err := store.Get(t.Context(), "user:1", &name); !found || err != nil || name != "Ada" {
 		t.Errorf("Get = %v, %v, %q, want Ada", found, err, name)
 	}
 
-	if err := store.Delete("user:1"); err != nil {
+	if err := store.Delete(t.Context(), "user:1"); err != nil {
 		t.Fatal(err)
 	}
 
-	if found, _ := store.Get("user:1", &name); found {
+	if found, _ := store.Get(t.Context(), "user:1", &name); found {
 		t.Error("the key is still there after Delete")
 	}
 
-	if err := store.Delete("user:1"); err != nil {
+	if err := store.Delete(t.Context(), "user:1"); err != nil {
 		t.Errorf("Delete of a missing key = %v", err)
 	}
 }
@@ -44,13 +45,13 @@ func TestAValueExpires(t *testing.T) {
 
 	var count int
 
-	if err := store.Set("count", 3, time.Nanosecond); err != nil {
+	if err := store.Set(t.Context(), "count", 3, time.Nanosecond); err != nil {
 		t.Fatal(err)
 	}
 
 	time.Sleep(time.Millisecond)
 
-	if found, err := store.Get("count", &count); found || err != nil {
+	if found, err := store.Get(t.Context(), "count", &count); found || err != nil {
 		t.Errorf("Get of an expired key = %v, %v", found, err)
 	}
 }
@@ -65,7 +66,7 @@ func TestRememberComputesOnce(t *testing.T) {
 	}
 
 	for range 2 {
-		if value, err := cache.Remember(store, "answer", time.Minute, compute); value != 42 || err != nil {
+		if value, err := cache.Remember(t.Context(), store, "answer", time.Minute, compute); value != 42 || err != nil {
 			t.Errorf("Remember = %d, %v", value, err)
 		}
 	}
@@ -76,7 +77,7 @@ func TestRememberComputesOnce(t *testing.T) {
 
 	failure := errors.New("down")
 
-	if _, err := cache.Remember(store, "other", time.Minute, func() (int, error) { return 0, failure }); err != failure {
+	if _, err := cache.Remember(t.Context(), store, "other", time.Minute, func() (int, error) { return 0, failure }); err != failure {
 		t.Errorf("Remember error = %v, want %v", err, failure)
 	}
 }
@@ -86,12 +87,12 @@ func TestClearRemovesEveryKey(t *testing.T) {
 	store := cache.New(dir)
 
 	for _, key := range []string{"a", "b"} {
-		if err := store.Set(key, key, 0); err != nil {
+		if err := store.Set(t.Context(), key, key, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := store.Clear(); err != nil {
+	if err := store.Clear(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,17 +104,39 @@ func TestClearRemovesEveryKey(t *testing.T) {
 func TestAnUnreadableEntryIsAnError(t *testing.T) {
 	store := cache.New(t.TempDir())
 
-	if err := store.Set("bad", func() {}, 0); err == nil {
+	if err := store.Set(t.Context(), "bad", func() {}, 0); err == nil {
 		t.Error("Set stored a function")
 	}
 
-	if err := store.Set("number", 1, 0); err != nil {
+	if err := store.Set(t.Context(), "number", 1, 0); err != nil {
 		t.Fatal(err)
 	}
 
 	var text string
 
-	if _, err := store.Get("number", &text); err == nil {
+	if _, err := store.Get(t.Context(), "number", &text); err == nil {
 		t.Error("Get read a number into a string")
+	}
+}
+
+func TestACanceledContextStopsTheCache(t *testing.T) {
+	store := cache.New(t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	var value int
+
+	for name, err := range map[string]error{
+		"Set":    store.Set(ctx, "key", 1, 0),
+		"Delete": store.Delete(ctx, "key"),
+		"Clear":  store.Clear(ctx),
+	} {
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("%s = %v, want context.Canceled", name, err)
+		}
+	}
+
+	if _, err := store.Get(ctx, "key", &value); !errors.Is(err, context.Canceled) {
+		t.Errorf("Get = %v, want context.Canceled", err)
 	}
 }

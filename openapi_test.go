@@ -11,7 +11,7 @@ import (
 func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {
 	t.Setenv("APP_NAME", "Library")
 
-	encoded, err := json.Marshal(api().OpenAPI())
+	encoded, err := json.Marshal(built(t, api).OpenAPI())
 
 	if err != nil {
 		t.Fatal(err)

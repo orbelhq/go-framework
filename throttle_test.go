@@ -14,11 +14,16 @@ import (
 func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	client := orbeltest.New(t, func() *orbel.App {
-		app := api()
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Use(orbel.Throttle(app.Cache, 2, time.Hour))
 
-		return app
+		return app, nil
 	})
 
 	client.Get("/v1/users").AssertOk().AssertHeader("RateLimit-Limit", "2").AssertHeader("RateLimit-Remaining", "1")
@@ -33,11 +38,16 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 }
 
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
-	app := orbeltest.New(t, func() *orbel.App {
-		app := api()
+	app := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Use(orbel.Throttle(app.Cache, 5, time.Hour))
 
-		return app
+		return app, nil
 	})
 
 	var wait sync.WaitGroup
@@ -62,11 +72,16 @@ func TestThrottleCountsConcurrentRequests(t *testing.T) {
 }
 
 func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
-	client := orbeltest.New(t, func() *orbel.App {
-		app := api()
+	client := orbeltest.New(t, func() (*orbel.App, error) {
+		app, err := api()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Use(orbel.Throttle(app.Cache, 5, time.Second))
 
-		return app
+		return app, nil
 	})
 
 	dir := os.Getenv("CACHE_PATH")

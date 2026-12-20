@@ -14,8 +14,13 @@ import (
 // png is the smallest PNG header that content sniffing reads as image/png.
 var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
 
-func avatars() *orbel.App {
-	app := orbel.New()
+func avatars() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err != nil {
+		return nil, err
+	}
+
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
 		r.Post("/avatars", func(r *orbel.Request) (any, error) {
 			path, err := app.Upload(r.Input().File("avatar"), "avatars")
@@ -27,7 +32,7 @@ func avatars() *orbel.App {
 		}).Rules(orbel.Rules{"file": "required|file"})
 	})
 
-	return app
+	return app, nil
 }
 
 func TestAnImageIsUploadedWithItsFields(t *testing.T) {
@@ -93,7 +98,7 @@ func TestARunnableExtensionIsNeverKept(t *testing.T) {
 }
 
 func TestTheOpenAPIDocumentDescribesAnUpload(t *testing.T) {
-	encoded, _ := json.Marshal(avatars().OpenAPI())
+	encoded, _ := json.Marshal(built(t, avatars).OpenAPI())
 	want := `"multipart/form-data":{"schema":{"properties":{"avatar":{"description":"At most 1 KB","format":"binary",` +
 		`"type":"string"}`
 

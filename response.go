@@ -70,8 +70,13 @@ func writeJSON(w http.ResponseWriter, status int, contentType string, value any)
 // 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var known *problem.Error
+	var notFound *data.NotFoundError
 
-	if !errors.As(err, &known) {
+	if errors.As(err, &notFound) {
+		known = problem.New(http.StatusNotFound, notFound.Error()+".")
+	}
+
+	if known == nil && !errors.As(err, &known) {
 		a.Log.Error("internal error", slog.Any("error", err), slog.String("method", r.Method),
 			slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
 		known = problem.New(http.StatusInternalServerError, "")

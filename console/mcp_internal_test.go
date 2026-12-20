@@ -11,7 +11,12 @@ import (
 func TestMCPServesTheDevelopmentTools(t *testing.T) {
 	var out bytes.Buffer
 
-	app := orbel.New()
+	app, err := orbel.New()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/users", func(*orbel.Request) (any, error) { return nil, nil })
 	})
@@ -24,7 +29,7 @@ func TestMCPServesTheDevelopmentTools(t *testing.T) {
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"serve"}}`,
 	}, "\n"))
 
-	if code := console.Run(); code != 0 {
+	if code := console.Run(t.Context()); code != 0 {
 		t.Fatalf("mcp = %d", code)
 	}
 

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -26,8 +27,8 @@ type Migration struct {
 
 // Migrate applies, in name order, each file of dir not applied yet, every one in a transaction. It returns the
 // names of the files it applied.
-func Migrate(db *sql.DB, dialect, dir string) ([]string, error) {
-	status, err := Status(db, dir)
+func Migrate(ctx context.Context, db *sql.DB, dialect, dir string) ([]string, error) {
+	status, err := Status(ctx, db, dir)
 	applied := []string{}
 
 	for _, migration := range status {
@@ -35,7 +36,7 @@ func Migrate(db *sql.DB, dialect, dir string) ([]string, error) {
 			continue
 		}
 
-		if err = apply(db, dialect, dir, migration.Name); err == nil {
+		if err = apply(ctx, db, dialect, dir, migration.Name); err == nil {
 			applied = append(applied, migration.Name)
 		}
 	}
@@ -44,14 +45,14 @@ func Migrate(db *sql.DB, dialect, dir string) ([]string, error) {
 }
 
 // Status lists the files of dir in name order, with when each was applied.
-func Status(db *sql.DB, dir string) ([]Migration, error) {
+func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
 
 	if err != nil {
 		return nil, err
 	}
 
-	done, err := appliedAt(db)
+	done, err := appliedAt(ctx, db)
 	migrations := make([]Migration, len(files))
 
 	for i, file := range files {
@@ -85,21 +86,21 @@ func Create(dir, name string) (string, error) {
 	return file, os.WriteFile(file, []byte(content), 0o600)
 }
 
-func apply(db *sql.DB, dialect, dir, name string) error {
+func apply(ctx context.Context, db *sql.DB, dialect, dir, name string) error {
 	content, err := read(dir, name)
 
 	if err != nil {
 		return err
 	}
 
-	tx, err := db.Begin()
+	tx, err := db.BeginTx(ctx, nil)
 
 	if err != nil {
 		return err
 	}
 
-	if _, err = tx.Exec(string(content)); err == nil {
-		_, err = tx.Exec(insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime))
+	if _, err = tx.ExecContext(ctx, string(content)); err == nil {
+		_, err = tx.ExecContext(ctx, insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime))
 	}
 
 	if err != nil {
@@ -109,12 +110,12 @@ func apply(db *sql.DB, dialect, dir, name string) error {
 	return tx.Commit()
 }
 
-func appliedAt(db *sql.DB) (map[string]string, error) {
-	if _, err := db.Exec(createMigrations); err != nil {
+func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
+	if _, err := db.ExecContext(ctx, createMigrations); err != nil {
 		return nil, err
 	}
 
-	rows, err := db.Query("SELECT name, applied_at FROM migrations")
+	rows, err := db.QueryContext(ctx, "SELECT name, applied_at FROM migrations")
 
 	if err != nil {
 		return nil, err

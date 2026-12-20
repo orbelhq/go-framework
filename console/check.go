@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -57,7 +58,7 @@ var steps = []struct {
 	{"tests", []string{"go", "test", "./..."}},
 }
 
-func runCheck(c *Console) int {
+func runCheck(_ context.Context, c *Console) int {
 	var results []map[string]any
 
 	passed := true

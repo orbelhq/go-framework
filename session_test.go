@@ -7,14 +7,19 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func withSessions(t *testing.T) func() *orbel.App {
+func withSessions(t *testing.T) func() (*orbel.App, error) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	return func() *orbel.App {
-		app := orbel.New()
+	return func() (*orbel.App, error) {
+		app, err := orbel.New()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Version(1, func(r *orbel.Router, app *orbel.App) {
 			r.Post("/sessions", func(r *orbel.Request) (any, error) {
-				session, err := app.Sessions.Start(orbel.JSON{"name": r.Input().String("name")})
+				session, err := app.Sessions.Start(r.Context(), orbel.JSON{"name": r.Input().String("name")})
 				r.SetCookie(app.Sessions.Cookie(session))
 
 				return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, err
@@ -25,11 +30,11 @@ func withSessions(t *testing.T) func() *orbel.App {
 			r.Delete("/sessions", func(r *orbel.Request) (any, error) {
 				r.SetCookie(app.Sessions.Cookie(nil))
 
-				return nil, app.Sessions.End(r.Session().Token)
+				return nil, app.Sessions.End(r.Context(), r.Session().Token)
 			}).RequireSession()
 		})
 
-		return app
+		return app, nil
 	}
 }
 

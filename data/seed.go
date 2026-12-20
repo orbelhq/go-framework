@@ -1,5 +1,7 @@
 package data
 
+import "context"
+
 // Seeder fills tables with fake rows, for orbel db:seed. Like a bufio.Scanner, it keeps the first error: read it
 // with Err once the seeds ran.
 type Seeder struct {
@@ -16,14 +18,14 @@ func NewSeeder(storage *Storage) *Seeder {
 
 // Table inserts count rows in the table, each made by row from the fake values and its number, from 1:
 //
-//	seed.Table("users", 20, func(fake *data.Fake, n int) data.Row {
+//	seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) data.Row {
 //		return data.Row{"name": fake.Name(), "email": fake.Email()}
 //	})
-func (s *Seeder) Table(name string, count int, row func(fake *Fake, n int) Row) {
+func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) Row) {
 	table := s.storage.Table(name)
 
 	for n := 1; n <= count && s.err == nil; n++ {
-		if _, s.err = table.Insert(row(s.fake, n)); s.err == nil {
+		if _, s.err = table.Insert(ctx, row(s.fake, n)); s.err == nil {
 			s.counts[name]++
 		}
 	}

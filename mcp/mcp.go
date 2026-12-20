@@ -2,7 +2,10 @@
 // tools/call of an AI agent, for orbel mcp and the /mcp endpoint of an API.
 package mcp
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
@@ -21,7 +24,7 @@ type Result = map[string]any
 // Tools lists and calls the tools of a server. Call returns false for an unknown tool.
 type Tools interface {
 	List() []Tool
-	Call(name string, arguments map[string]any) (Result, bool)
+	Call(ctx context.Context, name string, arguments map[string]any) (Result, bool)
 }
 
 // Text is the result of a tool that answers text.
@@ -46,7 +49,7 @@ type message struct {
 }
 
 // Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer.
-func (s Server) Respond(content []byte) map[string]any {
+func (s Server) Respond(ctx context.Context, content []byte) map[string]any {
 	var request message
 
 	if err := json.Unmarshal(content, &request); err != nil || request.Method == "" {
@@ -57,7 +60,7 @@ func (s Server) Respond(content []byte) map[string]any {
 		return nil
 	}
 
-	result, ok := s.result(request)
+	result, ok := s.result(ctx, request)
 
 	switch {
 	case ok:
@@ -69,7 +72,7 @@ func (s Server) Respond(content []byte) map[string]any {
 	}
 }
 
-func (s Server) result(request message) (any, bool) {
+func (s Server) result(ctx context.Context, request message) (any, bool) {
 	switch request.Method {
 	case "initialize":
 		return s.initialize(request.Params.ProtocolVersion), true
@@ -78,7 +81,7 @@ func (s Server) result(request message) (any, bool) {
 	case "tools/list":
 		return map[string]any{"tools": s.Tools.List()}, true
 	case "tools/call":
-		return s.Tools.Call(request.Params.Name, request.Params.Arguments)
+		return s.Tools.Call(ctx, request.Params.Name, request.Params.Arguments)
 	}
 
 	return nil, false

@@ -4,12 +4,17 @@ package orbel
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/orbelhq/go-framework/cache"
@@ -36,18 +41,25 @@ type App struct {
 	routes      []*Route
 	middlewares []Middleware
 	deprecated  map[int]deprecation
-	seeds       []func(seed *data.Seeder)
+	seeds       []func(ctx context.Context, seed *data.Seeder)
 	chain       http.Handler
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
 // internal errors, unless APP_ENV=production. DB_CONNECTION opens the database, and STORAGE_DRIVER=database keeps
-// the tables of the repositories in it.
-func New() *App {
+// the tables of the repositories in it. It returns an error for a setting that is wrong.
+func New() (*App, error) {
 	env, err := config.Load(".env")
 
 	if err != nil {
-		panic("orbel: cannot read .env: " + err.Error())
+		return nil, fmt.Errorf("orbel: cannot read .env: %w", err)
+	}
+
+	logger, logErr := newLogger(env.Get("LOG_LEVEL", "info"))
+	lifetime, lifetimeErr := env.Int("SESSION_LIFETIME", 7200)
+
+	if err := errors.Join(logErr, lifetimeErr); err != nil {
+		return nil, err
 	}
 
 	app := &App{
@@ -56,37 +68,42 @@ func New() *App {
 		Debug:   env.Bool("APP_DEBUG") && env.Get("APP_ENV", "production") != "production",
 		Storage: data.NewStorage(env.Get("STORAGE_PATH", "storage/data")),
 		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
-		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
+		Log:     logger,
 	}
-	app.useDatabase()
-	lifetime := time.Duration(env.Int("SESSION_LIFETIME", 7200)) * time.Second
-	app.Sessions = &Sessions{cache: app.Cache, lifetime: lifetime, cookies: env.Bool("SESSION_COOKIE")}
+	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(lifetime) * time.Second}
+	app.Sessions.cookies = env.Bool("SESSION_COOKIE")
 	app.chain = http.HandlerFunc(app.route)
 
-	return app
+	if err := app.useDatabase(); err != nil {
+		return nil, err
+	}
+
+	return app, nil
 }
 
 // useDatabase opens DB_CONNECTION, if set, and stores the tables in it with STORAGE_DRIVER=database.
-func (a *App) useDatabase() {
+func (a *App) useDatabase() error {
 	if a.Env.Get("DB_CONNECTION", "") != "" {
 		db, dialect, err := database.Open(a.Env)
 
 		if err != nil {
-			panic(err.Error())
+			return err
 		}
 
 		a.DB, a.Dialect = db, dialect
 	}
 
 	if a.Env.Get("STORAGE_DRIVER", "json") != "database" {
-		return
+		return nil
 	}
 
 	if a.DB == nil {
-		panic("orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
+		return errors.New("orbel: STORAGE_DRIVER=database needs DB_CONNECTION")
 	}
 
 	a.Storage = data.NewSQLStorage(a.DB, a.Dialect)
+
+	return nil
 }
 
 // Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
@@ -94,18 +111,18 @@ func (a *App) Version(n int, routes func(r *Router, app *App)) {
 	routes(&Router{version: n, routes: &a.routes}, a)
 }
 
-// Seeds adds the seeds that orbel db:seed runs: app.Seeds(seeds.Run).
-func (a *App) Seeds(seeds ...func(seed *data.Seeder)) {
+// Seeds adds the seeds that orbel db:seed runs: app.Seeds(users.Seed).
+func (a *App) Seeds(seeds ...func(ctx context.Context, seed *data.Seeder)) {
 	a.seeds = append(a.seeds, seeds...)
 }
 
 // Seed runs the seeds in the storage and returns the number of rows inserted in each table.
-func (a *App) Seed() (map[string]int, error) {
+func (a *App) Seed(ctx context.Context) (map[string]int, error) {
 	seeder := data.NewSeeder(a.Storage)
 
 	for _, seed := range a.seeds {
 		if seeder.Err() == nil {
-			seed(seeder)
+			seed(ctx, seeder)
 		}
 	}
 
@@ -117,27 +134,55 @@ func (a *App) Routes() []*Route {
 	return a.routes
 }
 
-// Run serves the API on PORT, 8000 by default, until the process stops.
-func (a *App) Run() {
+// Run serves the API on PORT, 8000 by default, until an interrupt or SIGTERM: then it lets the requests in flight
+// finish, for up to 10 seconds, and closes the database.
+func (a *App) Run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	address := ":" + a.Env.Get("PORT", "8000")
 	server := &http.Server{
 		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
 	}
+	listener, err := net.Listen("tcp", address)
+
+	if err != nil {
+		return err
+	}
+
+	failed := make(chan error, 1)
+
+	go func() { failed <- server.Serve(listener) }()
+
 	a.Log.Info("Serving " + a.Name + " on http://localhost" + address)
 
-	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		a.Log.Error(err.Error())
-		os.Exit(1)
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
 	}
+
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	return errors.Join(server.Shutdown(shutdown), a.closeDB())
 }
 
-func newLogger(level string) *slog.Logger {
+func (a *App) closeDB() error {
+	if a.DB == nil {
+		return nil
+	}
+
+	return a.DB.Close()
+}
+
+func newLogger(level string) (*slog.Logger, error) {
 	var lowest slog.Level
 
 	if err := lowest.UnmarshalText([]byte(cmp.Or(strings.ToLower(level), "info"))); err != nil {
-		panic("orbel: unknown LOG_LEVEL " + level + ": use debug, info, warn or error")
+		return nil, fmt.Errorf("orbel: unknown LOG_LEVEL %q: use debug, info, warn or error", level)
 	}
 
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest}))
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), nil
 }

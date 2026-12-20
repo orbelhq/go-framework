@@ -9,7 +9,7 @@ import (
 func TestAIInstallCopiesTheSkills(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if out, code := run([]string{"ai:install"}, nil); code != 1 || out != "no .ai/skills folder in the project\n" {
+	if out, code := run(t, []string{"ai:install"}, nil); code != 1 || out != "no .ai/skills folder in the project\n" {
 		t.Errorf("without skills = %d %s", code, out)
 	}
 
@@ -21,11 +21,11 @@ func TestAIInstallCopiesTheSkills(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, code := run([]string{"ai:install"}, nil); code != 0 || !strings.HasPrefix(out, "Installed 2 skill files") {
+	if out, code := run(t, []string{"ai:install"}, nil); code != 0 || !strings.HasPrefix(out, "Installed 2 skill files") {
 		t.Errorf("ai:install = %d %s", code, out)
 	}
 
-	out, _ := run([]string{"ai:install", "--json"}, nil)
+	out, _ := run(t, []string{"ai:install", "--json"}, nil)
 	want := `{"files":[".claude/skills/orbel-endpoint/SKILL.md",".agents/skills/orbel-endpoint/SKILL.md"]}` + "\n"
 
 	if content, err := os.ReadFile(".agents/skills/orbel-endpoint/SKILL.md"); out != want || err != nil || string(content) != "# Endpoint\n" {

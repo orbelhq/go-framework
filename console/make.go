@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"errors"
 	"fmt"
@@ -42,7 +43,7 @@ type field struct {
 	Required                      bool
 }
 
-func runMakeResource(c *Console) int {
+func runMakeResource(_ context.Context, c *Console) int {
 	d, err := domainOf(c.args)
 
 	if err != nil {

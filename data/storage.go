@@ -3,6 +3,7 @@
 package data
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -48,8 +49,8 @@ func (s *Storage) Table(name string) Table {
 }
 
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
-func (s *Storage) Unique(table, column string, value any, id int) (bool, error) {
-	rows, err := s.Table(table).Paginate(Page{Number: 1, Size: 2}, map[string]any{column: value})
+func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
+	rows, err := s.Table(table).Paginate(ctx, Page{Number: 1, Size: 2}, map[string]any{column: value})
 
 	if err != nil {
 		return false, err

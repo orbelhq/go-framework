@@ -41,7 +41,7 @@ and its handler returns a resource:
 
 ```go
 func (h *Handler) Create(r *orbel.Request) (any, error) {
-	user, err := h.users.Create(r.Input())
+	user, err := h.users.Create(r.Context(), r.Input())
 
 	return Resource(user), err
 }

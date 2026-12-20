@@ -1,6 +1,7 @@
 package validation_test
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -29,7 +30,7 @@ func TestEachRuleReportsItsMessage(t *testing.T) {
 	}
 
 	for _, test := range cases {
-		_, errors, _ := validation.Validator{}.Validate(map[string]any{"field": test.value}, validation.Rules{"field": test.rule}, 0)
+		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"field": test.value}, validation.Rules{"field": test.rule}, 0)
 
 		if got := errors["field"]; len(got) != 1 || got[0] != test.want {
 			t.Errorf("%s with %v: %v, want %q", test.rule, test.value, got, test.want)
@@ -49,7 +50,7 @@ func TestValidValuesPass(t *testing.T) {
 		"role": "in:admin,user", "missing": "string",
 	}
 
-	valid, errors, err := validation.Validator{}.Validate(input, rules, 0)
+	valid, errors, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
 	if err != nil || len(errors) > 0 {
 		t.Fatalf("errors = %v, %v", errors, err)
@@ -62,7 +63,7 @@ func TestValidValuesPass(t *testing.T) {
 
 func TestRequiredAndNullable(t *testing.T) {
 	rules := validation.Rules{"a": "required", "b": "required|nullable", "c": "nullable|string"}
-	_, errors, _ := validation.Validator{}.Validate(map[string]any{"a": "", "b": nil, "c": nil}, rules, 0)
+	_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"a": "", "b": nil, "c": nil}, rules, 0)
 
 	want := validation.Errors{"a": {"The a field is required."}}
 
@@ -74,13 +75,13 @@ func TestRequiredAndNullable(t *testing.T) {
 func TestUniqueAsksTheStorage(t *testing.T) {
 	var asked []any
 
-	validator := validation.Validator{Unique: func(table, column string, value any, id int) (bool, error) {
+	validator := validation.Validator{Unique: func(_ context.Context, table, column string, value any, id int) (bool, error) {
 		asked = []any{table, column, value, id}
 
 		return false, nil
 	}}
 
-	_, errors, _ := validator.Validate(map[string]any{"email": "a@b.co"}, validation.Rules{"email": "unique:users"}, 7)
+	_, errors, _ := validator.Validate(t.Context(), map[string]any{"email": "a@b.co"}, validation.Rules{"email": "unique:users"}, 7)
 
 	if !reflect.DeepEqual(asked, []any{"users", "email", "a@b.co", 7}) || len(errors["email"]) != 1 {
 		t.Errorf("asked = %v, errors = %v", asked, errors)

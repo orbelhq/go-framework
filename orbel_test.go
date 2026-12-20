@@ -22,40 +22,45 @@ func resource(user User) orbel.JSON {
 	return orbel.JSON{"id": user.ID, "email": user.Email, "name": user.Name}
 }
 
-func api() *orbel.App {
-	app := orbel.New()
+func api() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err != nil {
+		return nil, err
+	}
+
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
 		users := data.NewRepository[User](app.Storage)
 
 		r.Get("/users", func(r *orbel.Request) (any, error) {
-			page, err := users.Paginate(r.Page(), r.Input())
+			page, err := users.Paginate(r.Context(), r.Page(), r.Input())
 
 			return orbel.Collection(page, resource), err
 		}).Rules(orbel.Rules{"name": "string", "sort": "in:id,-id,name,-name"})
 		r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
-			user, err := users.Get(r.ID())
+			user, err := users.Get(r.Context(), r.ID())
 
 			return resource(user), err
 		}).Summary("Show a user")
 		r.Post("/users", func(r *orbel.Request) (any, error) {
-			user, err := users.Create(r.Input())
+			user, err := users.Create(r.Context(), r.Input())
 
 			return resource(user), err
 		}).Rules(orbel.Rules{"email": "required|email|unique:users", "name": "required|string|max:80"})
 		r.Patch("/users/{id}", func(r *orbel.Request) (any, error) {
-			user, err := users.Update(r.ID(), r.Input())
+			user, err := users.Update(r.Context(), r.ID(), r.Input())
 
 			return resource(user), err
 		}).Rules(orbel.Rules{"email": "email|unique:users", "name": "string|max:80"})
 		r.Delete("/users/{id}", func(r *orbel.Request) (any, error) {
-			return nil, users.Delete(r.ID())
+			return nil, users.Delete(r.Context(), r.ID())
 		})
 		r.Get("/conflict", func(*orbel.Request) (any, error) { return nil, problem.New(409, "Taken.") })
 		r.Get("/crash", func(*orbel.Request) (any, error) { return nil, errors.New("database password leaked") })
 		r.Get("/panic", func(*orbel.Request) (any, error) { panic("index out of range") })
 	})
 
-	return app
+	return app, nil
 }
 
 func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
@@ -163,7 +168,7 @@ func TestDebugShowsTheMessageOfAnInternalError(t *testing.T) {
 }
 
 func TestAnAbortedHandlerStillAbortsTheConnection(t *testing.T) {
-	app := orbel.New()
+	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/abort", func(*orbel.Request) (any, error) { panic(http.ErrAbortHandler) })
 	})
@@ -184,8 +189,13 @@ func TestHealthAnswersOk(t *testing.T) {
 }
 
 func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
-	app := func() *orbel.App {
-		app := orbel.New()
+	app := func() (*orbel.App, error) {
+		app, err := orbel.New()
+
+		if err != nil {
+			return nil, err
+		}
+
 		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
 			r.Put("/posts/{post_id}/tags/{slug}", func(r *orbel.Request) (any, error) {
 				in := r.Input()
@@ -197,7 +207,7 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 			}).Rules(orbel.Rules{"name": "string", "rank": "integer", "pinned": "boolean"})
 		})
 
-		return app
+		return app, nil
 	}
 	client := orbeltest.New(t, app)
 
@@ -210,9 +220,9 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
 	storage := data.NewStorage(t.TempDir())
 	table := storage.Table("users")
-	_, _ = table.Insert(data.Row{"name": "Zoe"})
-	_, _ = table.Insert(data.Row{})
-	page, _ := table.Paginate(data.Page{Number: 1, Size: 10}, map[string]any{"sort": "name"})
+	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
+	_, _ = table.Insert(t.Context(), data.Row{})
+	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, map[string]any{"sort": "name"})
 
 	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
 		t.Errorf("items = %v", page.Items)
@@ -223,4 +233,17 @@ func TestAProblemIsAnError(t *testing.T) {
 	if got := problem.New(409, "Taken.").Error(); got != "409 Conflict: Taken." {
 		t.Errorf("Error() = %q", got)
 	}
+}
+
+// built is the API of a builder, for a test, which stops on an error.
+func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
+	tb.Helper()
+
+	app, err := build()
+
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return app
 }

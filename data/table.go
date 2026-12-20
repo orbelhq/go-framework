@@ -2,6 +2,7 @@ package data
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,16 +22,16 @@ type Row = map[string]any
 // Table stores rows keyed by an integer id: a JSON file, or a table of the database.
 type Table interface {
 	// Find returns the row, or nil when it does not exist.
-	Find(id int) (Row, error)
+	Find(ctx context.Context, id int) (Row, error)
 	// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 	// "-name" for descending, "id" by default.
-	Paginate(page Page, query map[string]any) (Paginated[Row], error)
+	Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error)
 	// Insert stores a new row and returns it with its id.
-	Insert(values Row) (Row, error)
+	Insert(ctx context.Context, values Row) (Row, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
-	Update(id int, values Row) (Row, error)
+	Update(ctx context.Context, id int, values Row) (Row, error)
 	// Delete removes a row and tells whether it existed.
-	Delete(id int) (bool, error)
+	Delete(ctx context.Context, id int) (bool, error)
 }
 
 // jsonTable is a table stored in a JSON file: enough to prototype without a database.
@@ -40,20 +41,20 @@ type jsonTable struct {
 }
 
 // Find returns the row, or nil when it does not exist.
-func (t jsonTable) Find(id int) (Row, error) {
+func (t jsonTable) Find(ctx context.Context, id int) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
-	rows, err := t.read()
+	rows, err := t.read(ctx)
 
 	return withID(id, rows[id]), err
 }
 
 // Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 // "-name" for descending, "id" by default.
-func (t jsonTable) Paginate(page Page, query map[string]any) (Paginated[Row], error) {
+func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error) {
 	t.lock.Lock()
-	rows, err := t.read()
+	rows, err := t.read(ctx)
 	t.lock.Unlock()
 
 	if err != nil {
@@ -77,11 +78,11 @@ func (t jsonTable) Paginate(page Page, query map[string]any) (Paginated[Row], er
 }
 
 // Insert stores a new row and returns it with its id.
-func (t jsonTable) Insert(values Row) (Row, error) {
+func (t jsonTable) Insert(ctx context.Context, values Row) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
-	rows, err := t.read()
+	rows, err := t.read(ctx)
 
 	if err != nil {
 		return nil, err
@@ -99,11 +100,11 @@ func (t jsonTable) Insert(values Row) (Row, error) {
 }
 
 // Update changes the given fields of a row and returns the row, or nil when it does not exist.
-func (t jsonTable) Update(id int, values Row) (Row, error) {
+func (t jsonTable) Update(ctx context.Context, id int, values Row) (Row, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
-	rows, err := t.read()
+	rows, err := t.read(ctx)
 
 	if err != nil || rows[id] == nil {
 		return nil, err
@@ -117,11 +118,11 @@ func (t jsonTable) Update(id int, values Row) (Row, error) {
 }
 
 // Delete removes a row and tells whether it existed.
-func (t jsonTable) Delete(id int) (bool, error) {
+func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
-	rows, err := t.read()
+	rows, err := t.read(ctx)
 
 	if err != nil || rows[id] == nil {
 		return false, err
@@ -132,7 +133,12 @@ func (t jsonTable) Delete(id int) (bool, error) {
 	return true, t.write(rows)
 }
 
-func (t jsonTable) read() (map[int]Row, error) {
+// read reads the rows of the file, unless the request is already canceled: the lock may have waited.
+func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
 	content, err := os.ReadFile(t.file)
 
 	if errors.Is(err, fs.ErrNotExist) {

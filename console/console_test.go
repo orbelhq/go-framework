@@ -12,25 +12,32 @@ import (
 
 func show(*orbel.Request) (any, error) { return nil, nil }
 
-func app() *orbel.App {
-	app := orbel.New()
+func app() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err != nil {
+		return nil, err
+	}
+
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/users/{id}", show).Summary("Show a user").Rules(orbel.Rules{"name": "string"})
 	})
 
-	return app
+	return app, nil
 }
 
-func run(args []string, runner console.Runner) (string, int) {
+func run(t *testing.T, args []string, runner console.Runner) (string, int) {
+	t.Helper()
+
 	var out bytes.Buffer
 
-	code := console.New(app(), args, &out, runner).Run()
+	code := console.New(built(t, app), args, &out, runner).Run(t.Context())
 
 	return out.String(), code
 }
 
 func TestRoutesListsTheRoutes(t *testing.T) {
-	out, code := run([]string{"routes", "--json"}, nil)
+	out, code := run(t, []string{"routes", "--json"}, nil)
 
 	var result struct {
 		Routes []map[string]any `json:"routes"`
@@ -46,7 +53,7 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 		t.Errorf("route = %v", route)
 	}
 
-	if text, _ := run([]string{"routes"}, nil); !strings.Contains(text, "GET     /v1/users/{id}") {
+	if text, _ := run(t, []string{"routes"}, nil); !strings.Contains(text, "GET     /v1/users/{id}") {
 		t.Errorf("table = %s", text)
 	}
 }
@@ -64,13 +71,13 @@ func TestCheckRunsEveryStep(t *testing.T) {
 		return "", 0
 	}
 
-	out, code := run([]string{"check", "--json"}, runner)
+	out, code := run(t, []string{"check", "--json"}, runner)
 
 	if code != 1 || len(ran) != 4 || !strings.Contains(out, `"passed":false`) {
 		t.Errorf("code = %d, ran = %v, output = %s", code, ran, out)
 	}
 
-	out, code = run([]string{"check"}, func(string, ...string) (string, int) { return "", 0 })
+	out, code = run(t, []string{"check"}, func(string, ...string) (string, int) { return "", 0 })
 
 	if code != 0 || !strings.Contains(out, "✓ tests") {
 		t.Errorf("code = %d, output = %s", code, out)
@@ -78,23 +85,23 @@ func TestCheckRunsEveryStep(t *testing.T) {
 }
 
 func TestListAndUnknownCommands(t *testing.T) {
-	if out, code := run(nil, nil); code != 0 || !strings.Contains(out, "routes") {
+	if out, code := run(t, nil, nil); code != 0 || !strings.Contains(out, "routes") {
 		t.Errorf("list = %s", out)
 	}
 
-	out, code := run([]string{"list", "--json"}, nil)
+	out, code := run(t, []string{"list", "--json"}, nil)
 
 	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
 		t.Errorf("list --json = %s", out)
 	}
 
-	if _, code := run([]string{"nope"}, nil); code != 2 {
+	if _, code := run(t, []string{"nope"}, nil); code != 2 {
 		t.Errorf("code = %d, want 2", code)
 	}
 }
 
 func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
-	out, code := run([]string{"openapi"}, nil)
+	out, code := run(t, []string{"openapi"}, nil)
 
 	var document map[string]any
 
@@ -104,12 +111,12 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 
 	file := t.TempDir() + "/openapi.json"
 
-	if out, code := run([]string{"openapi", "--output=" + file, "--json"}, nil); code != 0 ||
+	if out, code := run(t, []string{"openapi", "--output=" + file, "--json"}, nil); code != 0 ||
 		strings.TrimSpace(out) != `{"written":"`+file+`"}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
-	if out, code := run([]string{"openapi", "--output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
+	if out, code := run(t, []string{"openapi", "--output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
 		t.Errorf("output = %s, code = %d, want 1", out, code)
 	}
 }
@@ -117,11 +124,24 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 func TestCacheClearEmptiesTheCache(t *testing.T) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	if out, code := run([]string{"cache:clear", "--json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
+	if out, code := run(t, []string{"cache:clear", "--json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
-	if out, _ := run([]string{"cache:clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
+	if out, _ := run(t, []string{"cache:clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
 		t.Errorf("output = %s", out)
 	}
+}
+
+// built is the API of a builder, for a test, which stops on an error.
+func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
+	tb.Helper()
+
+	app, err := build()
+
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return app
 }

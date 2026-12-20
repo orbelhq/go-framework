@@ -45,17 +45,17 @@ func TestIntReadsAnInteger(t *testing.T) {
 
 	env := config.Env{}
 
-	if env.Int("SESSION_LIFETIME", 7200) != 60 || env.Int("MISSING", 7200) != 7200 {
-		t.Error("Int does not read SESSION_LIFETIME")
+	if lifetime, err := env.Int("SESSION_LIFETIME", 7200); lifetime != 60 || err != nil {
+		t.Errorf("Int(SESSION_LIFETIME) = %d, %v", lifetime, err)
+	}
+
+	if missing, err := env.Int("MISSING", 7200); missing != 7200 || err != nil {
+		t.Errorf("Int(MISSING) = %d, %v", missing, err)
 	}
 
 	t.Setenv("SESSION_LIFETIME", "soon")
 
-	defer func() {
-		if recover() == nil {
-			t.Error("Int accepted soon")
-		}
-	}()
-
-	env.Int("SESSION_LIFETIME", 7200)
+	if _, err := env.Int("SESSION_LIFETIME", 7200); err == nil || err.Error() != `orbel: SESSION_LIFETIME must be an integer, not "soon"` {
+		t.Errorf("Int(soon) error = %v", err)
+	}
 }

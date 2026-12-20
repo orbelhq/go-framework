@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"cmp"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -65,22 +66,22 @@ func (e Env) Bool(name string) bool {
 	return false
 }
 
-// Int returns the variable as an integer, or the fallback when it is missing. It panics on a value that is not
-// an integer, as a wrong setting must stop the API when it starts.
-func (e Env) Int(name string, fallback int) int {
+// Int returns the variable as an integer, or the fallback when it is missing, and an error for a value that is
+// not an integer.
+func (e Env) Int(name string, fallback int) (int, error) {
 	value := e.Get(name, "")
 
 	if value == "" {
-		return fallback
+		return fallback, nil
 	}
 
 	number, err := strconv.Atoi(value)
 
 	if err != nil {
-		panic("orbel: " + name + " must be an integer, not " + strconv.Quote(value))
+		return fallback, fmt.Errorf("orbel: %s must be an integer, not %q", name, value)
 	}
 
-	return number
+	return number, nil
 }
 
 func unquote(value string) string {
