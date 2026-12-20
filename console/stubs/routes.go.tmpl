@@ -1,0 +1,37 @@
+package routes
+
+import (
+	orbel "github.com/orbelhq/go-framework"
+
+	"{{.Module}}/internal/{{.Package}}"
+)
+
+// {{.Routes}} declares the routes of {{.Plural}} in a version: {{.Routes}}(r, app) in V1.
+func {{.Routes}}(r *orbel.Router, app *orbel.App) {
+	{{.Variable}} := {{.Package}}.NewHandler(app)
+
+	r.Get("/{{.Path}}", {{.Variable}}.List).
+		Summary("List the {{.Plural}}")
+
+	r.Get("/{{.Path}}/{id}", {{.Variable}}.Get).
+		Summary("Show {{.A}}")
+
+	r.Post("/{{.Path}}", {{.Variable}}.Create).
+		Summary("Create {{.A}}").
+		Rules(orbel.Rules{
+{{- range .Fields}}
+			"{{.JSON}}": "required|{{.Rule}}",
+{{- end}}
+		})
+
+	r.Patch("/{{.Path}}/{id}", {{.Variable}}.Update).
+		Summary("Change {{.A}}").
+		Rules(orbel.Rules{
+{{- range .Fields}}
+			"{{.JSON}}": "{{.Rule}}",
+{{- end}}
+		})
+
+	r.Delete("/{{.Path}}/{id}", {{.Variable}}.Delete).
+		Summary("Delete {{.A}}")
+}

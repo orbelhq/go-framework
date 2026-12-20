@@ -1,0 +1,10 @@
+// Package {{.Package}} holds everything about {{.Plural}}: the model, its resource and the handler of its routes.
+package {{.Package}}
+
+// {{.Name}} is {{.A}}. Its JSON shape is Resource, the public contract of the API.
+type {{.Name}} struct {
+	ID int `json:"id"`
+{{- range .Fields}}
+	{{.Go}} {{.Type}} `json:"{{.JSON}}"`
+{{- end}}
+}

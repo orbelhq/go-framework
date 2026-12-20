@@ -1,0 +1,22 @@
+package {{.Package}}_test
+
+import (
+	"testing"
+
+	orbel "github.com/orbelhq/go-framework"
+	"github.com/orbelhq/go-framework/orbeltest"
+
+	"{{.Module}}/routes"
+)
+
+func Test{{.Name}}IsCreatedShownThenDeleted(t *testing.T) {
+	api := orbeltest.New(t, routes.API)
+
+	api.Post("/v1/{{.Path}}", orbel.JSON{ {{- range $i, $f := .Fields}}{{if $i}}, {{end}}"{{$f.JSON}}": {{$f.Example}}{{end -}} }).
+		AssertCreated().
+		AssertHeader("Location", "/v1/{{.Path}}/1")
+	api.Get("/v1/{{.Path}}/1").AssertOk().AssertJSONPath("data.id", 1)
+	api.Get("/v1/{{.Path}}").AssertOk().AssertJSONPath("meta.total", 1)
+	api.Delete("/v1/{{.Path}}/1").AssertNoContent()
+	api.Get("/v1/{{.Path}}/1").AssertNotFound()
+}

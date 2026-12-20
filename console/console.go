@@ -63,6 +63,7 @@ func commands() []command {
 		{"down", "Stop and remove the Docker services of the project (docker compose down)", compose("down")},
 		{"list", "List the commands", runList},
 		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
+		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
 		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
 		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
 		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
