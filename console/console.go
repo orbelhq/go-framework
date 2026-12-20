@@ -58,6 +58,7 @@ func (c *Console) stream(name string, args ...string) int {
 func commands() []command {
 	return []command{
 		{"about", "Show the versions and settings of the project", runAbout},
+		{"ai:install", "Copy the skills of .ai/skills to .claude/skills and .agents/skills", runAIInstall},
 		{"cache:clear", "Delete every entry of the cache (storage/cache)", runCacheClear},
 		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
 		{"db:seed", "Fill the tables with the rows of the seeds of app.Seeds(...)", runSeed},
