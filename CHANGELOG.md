@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A JSON table no longer gives the id of a deleted row to the next row, like an auto-increment key in SQL: a client
+  holding `/v1/products/2` could otherwise read or change a different product after a delete. The deleted id stays
+  in the file as `null`.
+- `orbel make:resource Product price:integer` says only that the field is wrong, instead of also asking for a model
+  in PascalCase.
+
 ## [0.8.1] - 2026-12-20
 
 ### Security

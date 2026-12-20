@@ -77,6 +77,9 @@ func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
 	client.Get("/v1/users/1").AssertNotFound().AssertJSONPath("detail", "User 1 does not exist.")
 	client.Delete("/v1/users/1").AssertNotFound()
 	client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}).AssertNotFound()
+	client.Get("/v1/users").AssertJSONPath("meta.total", 0)
+	// A deleted id is never given again, as with an auto-increment key in SQL.
+	client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"}).AssertJSONPath("data.id", 2)
 }
 
 func TestTheListFiltersSortsAndPaginates(t *testing.T) {

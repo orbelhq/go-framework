@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -75,9 +74,18 @@ func runMakeResource(_ context.Context, c *Console) int {
 // domainOf reads make:resource Product name:string price:float.
 func domainOf(args []string) (domain, error) {
 	fields, err := parseFields(args[min(2, len(args)):])
-	d, nameErr := newDomain(append(args[1:], "", "")[0], fields)
 
-	return d, errors.Join(nameErr, err)
+	if err != nil {
+		return domain{}, err
+	}
+
+	name := ""
+
+	if len(args) > 1 {
+		name = args[1]
+	}
+
+	return newDomain(name, fields)
 }
 
 func newDomain(name string, fields []field) (domain, error) {
