@@ -3,6 +3,7 @@ package console
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"text/tabwriter"
 
@@ -17,7 +18,7 @@ func runMigrate(ctx context.Context, c *Console) int {
 		return c.noDatabase()
 	}
 
-	applied, err := database.Migrate(ctx, c.app.DB, c.app.Dialect, migrations)
+	applied, err := migrate(ctx, c)
 
 	if c.json && err == nil {
 		return c.print(map[string][]string{"applied": applied})
@@ -38,6 +39,20 @@ func runMigrate(ctx context.Context, c *Console) int {
 	}
 
 	return 0
+}
+
+// migrate applies the migrations on a connection that allows several statements in a query, as a migration file
+// holds, and closes it.
+func migrate(ctx context.Context, c *Console) ([]string, error) {
+	db, dialect, err := database.OpenForMigrations(c.app.Env.Get("DATABASE_URL", ""))
+
+	if err != nil {
+		return nil, err
+	}
+
+	applied, err := database.Migrate(ctx, db, dialect, migrations)
+
+	return applied, errors.Join(err, db.Close())
 }
 
 func runMigrateStatus(ctx context.Context, c *Console) int {

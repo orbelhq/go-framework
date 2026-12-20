@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -19,7 +20,19 @@ var drivers = map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": 
 //	sqlite:storage/database.sqlite
 //	postgres://user:password@localhost:5432/shop?sslmode=disable
 //	mysql://user:password@localhost:3306/shop
+//
+// On MySQL a query runs one statement: a query built from user input by mistake can never stack a second one.
 func Open(databaseURL string) (*sql.DB, string, error) {
+	return open(databaseURL, false)
+}
+
+// OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
+// does. Close it once the migrations are applied.
+func OpenForMigrations(databaseURL string) (*sql.DB, string, error) {
+	return open(databaseURL, true)
+}
+
+func open(databaseURL string, statements bool) (*sql.DB, string, error) {
 	address, err := url.Parse(databaseURL)
 
 	if err != nil {
@@ -40,7 +53,7 @@ func Open(databaseURL string) (*sql.DB, string, error) {
 		return nil, "", fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
 	}
 
-	db, err := sql.Open(driver, source(address, dialect))
+	db, err := sql.Open(driver, source(address, dialect, statements))
 
 	if err != nil {
 		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, driver)
@@ -49,20 +62,21 @@ func Open(databaseURL string) (*sql.DB, string, error) {
 	return db, dialect, nil
 }
 
-// source is the data source name that the driver of the dialect reads.
-func source(address *url.URL, dialect string) string {
+// source is the data source name that the driver of the dialect reads; statements allows several statements in a
+// query on MySQL.
+func source(address *url.URL, dialect string, statements bool) string {
 	switch dialect {
 	case "postgres":
 		return address.String()
 	case "mysql":
-		return mysqlSource(address)
+		return mysqlSource(address, statements)
 	}
 
 	return strings.TrimPrefix(address.Opaque+address.Path, "//")
 }
 
-// mysqlSource is user:password@tcp(host:3306)/name?parseTime=true&multiStatements=true, with the query of the URL.
-func mysqlSource(address *url.URL) string {
+// mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.
+func mysqlSource(address *url.URL, statements bool) string {
 	host := address.Host
 
 	if address.Port() == "" {
@@ -71,7 +85,7 @@ func mysqlSource(address *url.URL) string {
 
 	query := address.Query()
 	query.Set("parseTime", "true")
-	query.Set("multiStatements", "true")
+	query.Set("multiStatements", strconv.FormatBool(statements))
 	user := address.User.Username()
 
 	if password, ok := address.User.Password(); ok {
