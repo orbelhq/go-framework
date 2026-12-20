@@ -27,11 +27,16 @@ type Console struct {
 	json   bool
 	out    io.Writer
 	runner Runner
+	// streams runs the processes that use the terminal, such as docker compose logs -f.
+	streams Runner
 }
 
 // Run runs the command named by the first argument and returns the exit code: os.Exit(console.Run(app, args)).
 func Run(app *orbel.App, args []string) int {
-	return New(app, args, os.Stdout, execRunner).Run()
+	console := New(app, args, os.Stdout, execRunner)
+	console.streams = streamRunner
+
+	return console.Run()
 }
 
 // New returns a console that writes to out and runs processes with runner.
@@ -39,20 +44,32 @@ func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
 	json := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" })
 
-	return &Console{app: app, args: args, json: json, out: out, runner: runner}
+	return &Console{app: app, args: args, json: json, out: out, runner: runner, streams: runner}
+}
+
+func (c *Console) stream(name string, args ...string) int {
+	output, code := c.streams(name, args...)
+	fmt.Fprintf(c.out, "%s", output)
+
+	return code
 }
 
 func commands() []command {
 	return []command{
+		{"about", "Show the versions and settings of the project", runAbout},
 		{"cache:clear", "Delete every entry of the cache (storage/cache)", runCacheClear},
 		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
+		{"db:seed", "Fill the tables with the rows of the seeds of app.Seeds(...)", runSeed},
+		{"down", "Stop and remove the Docker services of the project (docker compose down)", compose("down")},
 		{"list", "List the commands", runList},
+		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
 		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
 		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
 		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
 		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},
 		{"routes", "List the routes by version, with their rules and handler", runRoutes},
 		{"serve", "Serve the API on http://localhost:8000 (PORT)", runServe},
+		{"up", "Start the API and its services with Docker (docker compose up)", compose("up")},
 	}
 }
 
