@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 )
@@ -28,6 +29,22 @@ func execRunner(name string, args ...string) (string, int) {
 	}
 
 	return output.String(), 0
+}
+
+// streamRunner runs a process with the input and output of the terminal.
+func streamRunner(name string, args ...string) (string, int) {
+	process := exec.Command(name, args...)
+	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
+
+	if err := process.Run(); err != nil {
+		if process.ProcessState != nil {
+			return "", process.ProcessState.ExitCode()
+		}
+
+		return err.Error(), 1
+	}
+
+	return "", 0
 }
 
 var steps = []struct {

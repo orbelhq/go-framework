@@ -36,6 +36,7 @@ type App struct {
 	routes      []*Route
 	middlewares []Middleware
 	deprecated  map[int]deprecation
+	seeds       []func(seed *data.Seeder)
 	chain       http.Handler
 }
 
@@ -90,6 +91,24 @@ func (a *App) useDatabase() {
 // Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
 func (a *App) Version(n int, routes func(r *Router, app *App)) {
 	routes(&Router{version: n, routes: &a.routes}, a)
+}
+
+// Seeds adds the seeds that orbel db:seed runs: app.Seeds(seeds.Run).
+func (a *App) Seeds(seeds ...func(seed *data.Seeder)) {
+	a.seeds = append(a.seeds, seeds...)
+}
+
+// Seed runs the seeds in the storage and returns the number of rows inserted in each table.
+func (a *App) Seed() (map[string]int, error) {
+	seeder := data.NewSeeder(a.Storage)
+
+	for _, seed := range a.seeds {
+		if seeder.Err() == nil {
+			seed(seeder)
+		}
+	}
+
+	return seeder.Counts(), seeder.Err()
 }
 
 // Routes lists the routes in the order they were declared.
