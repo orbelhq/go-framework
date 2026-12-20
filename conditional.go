@@ -65,31 +65,47 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzip bool) 
 }
 
 // precondition answers 412 when the If-Match of a PUT, PATCH or DELETE does not name the current ETag of the
-// resource, read from the GET route of the same path: a client never overwrites a change it has not seen.
+// resource, read from the GET route of the same path, so that a client never overwrites a change it has not seen;
+// or when its If-None-Match names it, such as * on a resource that exists (RFC 9110 §13.1.2).
 func (a *App) precondition(w http.ResponseWriter, r *http.Request) error {
-	header := r.Header.Get("If-Match")
+	ifMatch, ifNoneMatch := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 
-	if header == "" || reads(r.Method) || r.Method == http.MethodPost {
+	if ifMatch+ifNoneMatch == "" || reads(r.Method) || r.Method == http.MethodPost {
 		return nil
 	}
 
 	tag, err := a.currentTag(w, r)
 
-	if err != nil || matchesTag(header, tag) {
+	if err != nil {
 		return err
 	}
 
-	return problem.New(http.StatusPreconditionFailed,
-		"The resource changed since its ETag was read: read it again, then send its new ETag in If-Match.")
+	return failedPrecondition(ifMatch, ifNoneMatch, tag)
 }
 
-// currentTag is the ETag that GET answers on the path of the request, or the 412 when nothing is there.
+// failedPrecondition is the 412 of a write whose If-Match does not name tag, or whose If-None-Match does; tag is
+// "" when the path has no resource.
+func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
+	switch {
+	case ifMatch != "" && tag == "":
+		return problem.New(http.StatusPreconditionFailed, "The resource of If-Match does not exist.")
+	case ifMatch != "" && !matchesTag(ifMatch, tag):
+		return problem.New(http.StatusPreconditionFailed,
+			"The resource changed since its ETag was read: read it again, then send its new ETag in If-Match.")
+	case ifNoneMatch != "" && tag != "" && matchesTag(strings.ReplaceAll(ifNoneMatch, "W/", ""), tag):
+		return problem.New(http.StatusPreconditionFailed,
+			"If-None-Match matches the current resource: it was not changed.")
+	}
+
+	return nil
+}
+
+// currentTag is the ETag that GET answers on the path of the request, or "" when nothing is there.
 func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error) {
-	changed := problem.New(http.StatusPreconditionFailed, "The resource of If-Match does not exist.")
 	route, params, err := a.match(w, http.MethodGet, resolveVersion(r))
 
 	if route == nil || err != nil {
-		return "", changed
+		return "", nil
 	}
 
 	get := r.Clone(r.Context())
@@ -102,7 +118,7 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error)
 	result, err := a.read(get, route)
 
 	if notFound := (*data.NotFoundError)(nil); errors.As(err, &notFound) {
-		return "", changed
+		return "", nil
 	}
 
 	if err != nil {

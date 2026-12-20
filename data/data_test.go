@@ -293,3 +293,17 @@ func TestASQLTableFindsNothingForAnUnknownID(t *testing.T) {
 		t.Errorf("Find(9) = %v, %v, want nothing", row, err)
 	}
 }
+
+func TestExistsFindsTheRowOfAnID(t *testing.T) {
+	storage := data.NewStorage(t.TempDir())
+
+	if _, err := storage.Table("books").Insert(t.Context(), data.Row{"title": "Dune"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[int]bool{1: true, 2: false} {
+		if found, err := storage.Exists(t.Context(), "books", id); err != nil || found != want {
+			t.Errorf("Exists(books, %d) = %v, %v, want %v", id, found, err, want)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,7 +20,7 @@ type sqlTable struct {
 }
 
 func (t sqlTable) Find(ctx context.Context, id int) (Row, error) {
-	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE id = ?", id)
+	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE "+t.idIs(), id)
 
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -29,7 +30,7 @@ func (t sqlTable) Find(ctx context.Context, id int) (Row, error) {
 }
 
 func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error) {
-	where, args, err := conditions(query)
+	where, args, err := t.conditions(query)
 
 	if err != nil {
 		return Paginated[Row]{}, err
@@ -43,7 +44,7 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 		return Paginated[Row]{}, err
 	}
 
-	order, err := orderBy(query["sort"])
+	order, err := t.orderBy(query["sort"])
 
 	if err != nil {
 		return Paginated[Row]{}, err
@@ -56,7 +57,7 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 }
 
 func (t sqlTable) Insert(ctx context.Context, values Row) (Row, error) {
-	columns, args, err := columnsOf(without(values, "id"))
+	columns, args, err := t.columnsOf(without(values, "id"))
 
 	if err != nil {
 		return nil, err
@@ -67,27 +68,27 @@ func (t sqlTable) Insert(ctx context.Context, values Row) (Row, error) {
 	id, err := t.insert(ctx, statement, args)
 
 	if err != nil {
-		return nil, err
+		return nil, conflictOr(err)
 	}
 
 	return t.Find(ctx, id)
 }
 
 func (t sqlTable) Update(ctx context.Context, id int, values Row) (Row, error) {
-	columns, args, err := columnsOf(without(values, "id"))
+	columns, args, err := t.columnsOf(without(values, "id"))
 
 	if err != nil || len(columns) == 0 {
 		return t.findAfter(ctx, id, err)
 	}
 
-	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE id = ?"
+	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
 	_, err = t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
 
-	return t.findAfter(ctx, id, err)
+	return t.findAfter(ctx, id, conflictOr(err))
 }
 
 func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
-	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.name+" WHERE id = ?"), id)
+	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.name+" WHERE "+t.idIs()), id)
 
 	if err != nil {
 		return false, err
@@ -135,6 +136,26 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]R
 	defer func() { _ = rows.Close() }()
 
 	return scanRows(rows)
+}
+
+// quote quotes a snake_case column name for the dialect, so that a column may bear a reserved word, such as rank or
+// order: `rank` on MySQL, "rank" elsewhere.
+func (t sqlTable) quote(column string) string {
+	if t.dialect == "mysql" {
+		return "`" + column + "`"
+	}
+
+	return `"` + column + `"`
+}
+
+// idIs is the condition on the id of a row. PostgreSQL reads the id as a BIGINT, so that an id too large for an
+// INTEGER column, such as /users/9999999999, finds no row instead of failing.
+func (t sqlTable) idIs() string {
+	if t.dialect == "postgres" {
+		return "id = CAST(? AS BIGINT)"
+	}
+
+	return "id = ?"
 }
 
 // placeholders turns each ? into $1, $2... on PostgreSQL.
@@ -195,8 +216,8 @@ func toRow(columns []string, values []any) Row {
 }
 
 // conditions is the WHERE of the query: every field but sort must equal its value.
-func conditions(query map[string]any) (string, []any, error) {
-	columns, args, err := columnsOf(without(query, "sort"))
+func (t sqlTable) conditions(query map[string]any) (string, []any, error) {
+	columns, args, err := t.columnsOf(without(query, "sort"))
 
 	if err != nil || len(columns) == 0 {
 		return "", nil, err
@@ -205,7 +226,7 @@ func conditions(query map[string]any) (string, []any, error) {
 	return " WHERE " + strings.Join(columns, " = ? AND ") + " = ?", args, nil
 }
 
-func orderBy(sort any) (string, error) {
+func (t sqlTable) orderBy(sort any) (string, error) {
 	name, _ := sort.(string)
 	column, descending := strings.CutPrefix(name, "-")
 
@@ -217,15 +238,22 @@ func orderBy(sort any) (string, error) {
 		return "", fmt.Errorf("orbel: %q is not a valid column to sort by", column)
 	}
 
-	if descending {
-		return " ORDER BY " + column + " DESC", nil
+	// The id breaks the ties, so that the pages of a sorted list never repeat nor skip a row.
+	tieBreak := ", id"
+
+	if column == "id" {
+		tieBreak = ""
 	}
 
-	return " ORDER BY " + column, nil
+	if descending {
+		return " ORDER BY " + t.quote(column) + " DESC" + tieBreak, nil
+	}
+
+	return " ORDER BY " + t.quote(column) + tieBreak, nil
 }
 
-// columnsOf returns the columns in name order with their values; a column name must be snake_case.
-func columnsOf(values Row) ([]string, []any, error) {
+// columnsOf returns the quoted columns in name order with their values; a column name must be snake_case.
+func (t sqlTable) columnsOf(values Row) ([]string, []any, error) {
 	columns := slices.Sorted(maps.Keys(values))
 	args := make([]any, len(columns))
 
@@ -234,8 +262,21 @@ func columnsOf(values Row) ([]string, []any, error) {
 			return nil, nil, fmt.Errorf("orbel: %q is not a valid column name", column)
 		}
 
-		args[i] = values[column]
+		columns[i], args[i] = t.quote(column), sqlValue(values[column])
 	}
 
 	return columns, args, nil
+}
+
+// sqlValue is the value a SQL column holds: a list or an object becomes its JSON text, the rest stays as it is.
+// The values come from JSON, so they always encode.
+func sqlValue(value any) any {
+	switch value.(type) {
+	case []any, map[string]any:
+		content, _ := json.Marshal(value)
+
+		return string(content)
+	}
+
+	return value
 }

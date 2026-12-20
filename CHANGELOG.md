@@ -7,9 +7,42 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- PostgreSQL: an id too big for an `int4` answers `404`, not `500`; MySQL: a column named after a reserved word
+  (`rank`) is quoted.
+- A sorted list breaks ties by `id`, so that pages never repeat nor skip a row.
+- The database storage keeps lists, objects and booleans: a `[]string` field is stored as JSON and read back, a
+  boolean read as `1` or `0` from SQLite or MySQL fits its field.
+- A constraint of the database (such as `UNIQUE`) answers `409`, never `500`, even when two requests race.
+- SQLite waits up to 5 seconds for a lock (`busy_timeout`) instead of answering `500` under parallel writes.
+- `NewStore` and `make:*` write the plural of an English noun: `Category` gives `categories`, not `categorys`.
+- `If-None-Match: *` on a write answers `412` when the resource exists.
+- A response that sets a cookie is `Cache-Control: no-store`.
+- `POST /mcp` answers `-32700` to a body that is not JSON and `-32600` to a message without `jsonrpc: "2.0"` or
+  `method`.
+- A body that is not JSON answers `400` "The request body is not valid JSON."; a number out of range (`1e999`)
+  answers `422` on its field.
+- An upload takes the extension of its content when the content tells its type (`image/png` → `.png`).
 - `orbel make:api` writes the routes at the path of the document: `/v1/order_items` gives `/order_items`, not
   `/order-items`, so the generated API answers the paths of its OpenAPI document.
 - A model starting with `u` takes `a` in the generated summaries: `Show a user`, not `Show an user`.
+
+### Added
+
+- `orbel.CORSWithCredentials(origin, more...)`: CORS with `Access-Control-Allow-Credentials: true`, for listed
+  origins only (`*` panics).
+- Rules `datetime` (RFC 3339), `lowercase` (stores the text in lower case, for `unique` emails) and `exists=table`
+  (the id of a row of that table).
+- `data.Nullable[T]`: a field that tells `null` from absent, for `PATCH` (`make:resource` uses it for a nullable
+  field); `Storage.Exists`.
+- `make:resource` takes the field type `array` (`[]string`); `make:api` reads `format: date-time`.
+- OpenAPI: `components.schemas.Problem`, `page` and `per_page` on a list, `400`, `404` and `422` answers; MCP tools
+  of a list take `page` and `per_page`.
+- CI job `Database servers`: the module `servers/` tests migrations and the store on PostgreSQL 17 and MySQL 8.4.
+
+### Changed
+
+- The session cookie is `__Host-orbel_session` (prefix of RFC 6265bis: `Secure`, path `/`, no domain); a cookie
+  `orbel_session` is no longer read.
 
 ## [0.11.1] - 2026-12-20
 

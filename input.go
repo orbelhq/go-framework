@@ -113,19 +113,41 @@ func removeFiles(r *http.Request) {
 }
 
 func decode(content []byte) (map[string]any, error) {
+	if !json.Valid(content) {
+		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
+	}
+
 	var input map[string]any
 
-	if err := json.Unmarshal(content, &input); err != nil {
-		var syntax *json.SyntaxError
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
 
-		if errors.As(err, &syntax) {
-			return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
-		}
-
+	if err := decoder.Decode(&input); err != nil || input == nil {
 		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
 	}
 
-	return input, nil
+	return numbers(input).(map[string]any), nil
+}
+
+// numbers turns the JSON numbers of a decoded value into float64, the type the rules read. A number too large for
+// a float64, such as 1e999, becomes an infinity, which the rules refuse with a 422 on its field.
+func numbers(value any) any {
+	switch typed := value.(type) {
+	case json.Number:
+		number, _ := strconv.ParseFloat(typed.String(), 64)
+
+		return number
+	case map[string]any:
+		for key, item := range typed {
+			typed[key] = numbers(item)
+		}
+	case []any:
+		for i, item := range typed {
+			typed[i] = numbers(item)
+		}
+	}
+
+	return value
 }
 
 func readPage(r *http.Request) (data.Page, error) {

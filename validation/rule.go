@@ -15,8 +15,8 @@ import (
 )
 
 var names = []string{
-	"required", "nullable", "string", "integer", "numeric", "boolean", "array", "email", "url", "date", "uuid",
-	"file", "image", "min", "max", "in", "unique",
+	"required", "nullable", "string", "integer", "numeric", "boolean", "array", "email", "url", "date", "datetime",
+	"uuid", "file", "image", "min", "max", "in", "unique", "exists", "lowercase",
 }
 
 var uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
@@ -71,9 +71,9 @@ func (r Rule) misuse() string {
 		if len(r.Arguments) == 0 {
 			return "in needs its values, such as in:draft,published"
 		}
-	case "unique":
+	case "unique", "exists":
 		if len(r.Arguments) == 0 {
-			return "unique needs its table, such as unique:users"
+			return r.Name + " needs its table, such as " + r.Name + ":users"
 		}
 	}
 
@@ -120,7 +120,7 @@ func (r Rule) passes(value any) bool {
 		return ok
 	case "array":
 		return isArray(value)
-	case "email", "url", "date", "uuid":
+	case "email", "url", "date", "datetime", "uuid":
 		return isText && hasFormat(r.Name, text)
 	case "file":
 		_, ok := value.(*multipart.FileHeader)
@@ -133,26 +133,17 @@ func (r Rule) passes(value any) bool {
 	return true
 }
 
+// messages are the messages of the rules whose message is not "must be a <rule>".
+var messages = map[string]string{
+	"integer": "must be an integer", "numeric": "must be a number", "email": "must be a valid email address",
+	"url": "must be a valid http or https URL", "date": "must be a date such as 2026-12-31",
+	"datetime": "must be a date and time such as 2026-12-31T20:00:00Z", "uuid": "must be a UUID",
+	"array": "must be an array", "file": "must be an uploaded file", "image": "must be a JPEG, PNG, GIF or WebP image",
+}
+
 func (r Rule) message() string {
-	switch r.Name {
-	case "integer":
-		return "must be an integer"
-	case "numeric":
-		return "must be a number"
-	case "email":
-		return "must be a valid email address"
-	case "url":
-		return "must be a valid http or https URL"
-	case "date":
-		return "must be a date such as 2026-12-31"
-	case "uuid":
-		return "must be a UUID"
-	case "array":
-		return "must be an array"
-	case "file":
-		return "must be an uploaded file"
-	case "image":
-		return "must be a JPEG, PNG, GIF or WebP image"
+	if message, ok := messages[r.Name]; ok {
+		return message
 	}
 
 	return "must be a " + r.Name
@@ -170,6 +161,11 @@ func hasFormat(name, value string) bool {
 		return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
 	case "date":
 		_, err := time.Parse(time.DateOnly, value)
+
+		return err == nil
+	case "datetime":
+		// RFC 3339 takes t and z in lowercase too.
+		_, err := time.Parse(time.RFC3339Nano, strings.ToUpper(value))
 
 		return err == nil
 	}

@@ -19,9 +19,11 @@ type Request struct {
 	writer  http.ResponseWriter
 }
 
-// SetCookie adds a Set-Cookie header to the response: r.SetCookie(app.Sessions.Cookie(session)).
+// SetCookie adds a Set-Cookie header to the response: r.SetCookie(app.Sessions.Cookie(session)). Such a response is
+// Cache-Control: no-store, so that no cache keeps the cookie, nor the token that often comes with it.
 func (r *Request) SetCookie(cookie *http.Cookie) {
 	http.SetCookie(r.writer, cookie)
+	r.writer.Header().Set("Cache-Control", "no-store")
 }
 
 // ID is the {id} of the path.

@@ -39,20 +39,26 @@ type Server struct {
 }
 
 type message struct {
-	ID     *json.RawMessage `json:"id"`
-	Method string           `json:"method"`
-	Params struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id"`
+	Method  string           `json:"method"`
+	Params  struct {
 		ProtocolVersion string         `json:"protocolVersion"`
 		Name            string         `json:"name"`
 		Arguments       map[string]any `json:"arguments"`
 	} `json:"params"`
 }
 
-// Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer.
+// Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer. Text that is not
+// JSON is a parse error (-32700), a message without "jsonrpc": "2.0" and a method an invalid request (-32600).
 func (s Server) Respond(ctx context.Context, content []byte) map[string]any {
 	var request message
 
-	if err := json.Unmarshal(content, &request); err != nil || request.Method == "" {
+	if !json.Valid(content) {
+		return failure(nil, -32700, "Parse error")
+	}
+
+	if err := json.Unmarshal(content, &request); err != nil || request.JSONRPC != "2.0" || request.Method == "" {
 		return failure(nil, -32600, "Invalid request")
 	}
 

@@ -2,12 +2,15 @@ package data
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 var wordStart = regexp.MustCompile(`([a-z0-9])([A-Z])`)
@@ -28,14 +31,33 @@ func (e *NotFoundError) Error() string {
 type Store[T any] struct {
 	table Table
 	name  string
+	kinds map[string]reflect.Kind
 }
 
 // NewStore returns the store of the model: data.NewStore[User](storage).
 func NewStore[T any](storage *Storage) *Store[T] {
 	name := reflect.TypeFor[T]().Name()
-	table := strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}")) + "s"
+	table := noun.Plural(strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}")))
 
-	return &Store[T]{table: storage.Table(table), name: name}
+	return &Store[T]{table: storage.Table(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
+}
+
+// kinds gives the kind of each field of the model by its json name, a pointer read as the value it points to.
+func kinds(model reflect.Type) map[string]reflect.Kind {
+	fields := map[string]reflect.Kind{}
+
+	for field := range model.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		kind := field.Type.Kind()
+
+		if kind == reflect.Pointer {
+			kind = field.Type.Elem().Kind()
+		}
+
+		fields[cmp.Or(name, field.Name)] = kind
+	}
+
+	return fields
 }
 
 // Paginate returns one page of the models equal to every field of the filter, sorted by its "sort" field: "name",
@@ -56,7 +78,7 @@ func (s *Store[T]) Paginate(ctx context.Context, page Page, filter any) (Paginat
 	models := Paginated[T]{Items: make([]T, len(rows.Items)), Total: rows.Total, Page: page}
 
 	for i, row := range rows.Items {
-		if models.Items[i], err = hydrate[T](row); err != nil {
+		if models.Items[i], err = s.hydrate(row); err != nil {
 			return Paginated[T]{}, err
 		}
 	}
@@ -85,7 +107,7 @@ func (s *Store[T]) Create(ctx context.Context, values any) (T, error) {
 		return zero, err
 	}
 
-	return hydrate[T](row)
+	return s.hydrate(row)
 }
 
 // Update changes the fields of the values, such as the UpdateParams of a route, and returns the model, or a
@@ -122,16 +144,21 @@ func (s *Store[T]) model(id int, row Row, err error) (T, error) {
 		return zero, err
 	}
 
-	return hydrate[T](row)
+	return s.hydrate(row)
 }
 
 func (s *Store[T]) notFound(id int) error {
 	return &NotFoundError{Model: s.name, ID: id}
 }
 
-// hydrate fills the model from a row through its json tags.
-func hydrate[T any](row Row) (T, error) {
+// hydrate fills the model from a row through its json tags. A SQL column holds a boolean as 0 or 1 on SQLite and
+// MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back.
+func (s *Store[T]) hydrate(row Row) (T, error) {
 	var model T
+
+	for name, value := range row {
+		row[name] = fit(s.kinds[name], value)
+	}
 
 	content, err := json.Marshal(row)
 
@@ -144,6 +171,21 @@ func hydrate[T any](row Row) (T, error) {
 	}
 
 	return model, nil
+}
+
+func fit(kind reflect.Kind, value any) any {
+	switch value := value.(type) {
+	case int:
+		if kind == reflect.Bool {
+			return value != 0
+		}
+	case string:
+		if (kind == reflect.Slice || kind == reflect.Map || kind == reflect.Struct) && json.Valid([]byte(value)) {
+			return json.RawMessage(value)
+		}
+	}
+
+	return value
 }
 
 // rowOf reads the values of a struct through its json tags; nil gives an empty row.

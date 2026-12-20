@@ -70,17 +70,20 @@ func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
 	csrf, _ := jsonPath(t, started, "data.csrf").(string)
 	cookie := started.Header.Get("Set-Cookie")
 
-	if cookie != "orbel_session="+token+"; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Lax" {
+	if cookie != "__Host-orbel_session="+token+"; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Lax" {
 		t.Errorf("Set-Cookie = %q", cookie)
 	}
 
-	want(t, client.Get("/v1/me", "Cookie", "orbel_session="+token), http.StatusOK, body("data.name", "Ada"))
-	want(t, client.Delete("/v1/sessions", "Cookie", "orbel_session="+token), 403, body("detail", "The X-CSRF-Token header is missing or does not match the session."))
-	want(t, client.Delete("/v1/sessions", "Cookie", "orbel_session="+token, "X-CSRF-Token", "wrong"), 403)
-	ended := client.Delete("/v1/sessions", "Cookie", "orbel_session="+token, "X-CSRF-Token", csrf)
+	// No cache may keep the cookie, nor the token beside it.
+	want(t, started, 0, header("Cache-Control", "no-store"))
+
+	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), http.StatusOK, body("data.name", "Ada"))
+	want(t, client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token), 403, body("detail", "The X-CSRF-Token header is missing or does not match the session."))
+	want(t, client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", "wrong"), 403)
+	ended := client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", csrf)
 	want(t, ended, http.StatusNoContent)
 
-	logout := "orbel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+	logout := "__Host-orbel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
 
 	if got := ended.Header.Get("Set-Cookie"); got != logout {
 		t.Errorf("logout Set-Cookie = %q", got)
@@ -91,7 +94,7 @@ func TestTheSessionCookieIsIgnoredWhenCookiesAreOff(t *testing.T) {
 	client := orbeltest.New(t, withSessions(t))
 	token, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
 
-	want(t, client.Get("/v1/me", "Cookie", "orbel_session="+token), 401)
+	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), 401)
 }
 
 func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {

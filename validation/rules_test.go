@@ -1,0 +1,96 @@
+package validation_test
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/validation"
+)
+
+func TestADateTimeFollowsRFC3339(t *testing.T) {
+	rules := validation.Rules{"at": "datetime"}
+
+	for value, valid := range map[string]bool{
+		"2026-12-31T20:00:00Z": true, "2026-12-31T20:00:00.5+01:00": true, "2026-12-31t20:00:00z": true,
+		"2026-12-31 20:00:00": false, "2026-12-31T20:00:00": false, "2026-02-30T20:00:00Z": false, "soon": false,
+	} {
+		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"at": value}, rules, 0)
+
+		if want := []string{"The at field must be a date and time such as 2026-12-31T20:00:00Z."}; valid != (len(errs) == 0) || (!valid && !reflect.DeepEqual(errs["at"], want)) {
+			t.Errorf("%q: errors %v, want valid %v", value, errs, valid)
+		}
+	}
+}
+
+func TestLowercaseKeepsTheTextInLowercaseBeforeUnique(t *testing.T) {
+	var asked any
+	unique := func(_ context.Context, _, _ string, value any, _ int) (bool, error) { asked = value; return true, nil }
+	input := map[string]any{"email": "Ada@Example.COM", "code": "AbC"}
+	rules := validation.Rules{"email": "email|lowercase|unique:users", "code": "string"}
+
+	valid, errs, err := validation.Validator{Unique: unique}.Validate(t.Context(), input, rules, 0)
+
+	if err != nil || len(errs) > 0 || valid["email"] != "ada@example.com" || valid["code"] != "AbC" || asked != "ada@example.com" {
+		t.Errorf("valid = %v, errors %v, %v; unique asked about %v", valid, errs, err, asked)
+	}
+}
+
+func TestExistsAsksTheStorageAboutAValidID(t *testing.T) {
+	var asked []int
+	exists := func(_ context.Context, table string, id int) (bool, error) {
+		asked = append(asked, id)
+
+		return table == "venues" && id == 1, nil
+	}
+	validator := validation.Validator{Exists: exists}
+	rules := validation.Rules{"venue_id": "integer|exists:venues"}
+	refused := []string{"The venue_id field must be the id of a row of venues."}
+
+	for value, want := range map[any][]string{1: nil, 2: refused, 0: refused, "a": {"The venue_id field must be an integer."}} {
+		_, errs, err := validator.Validate(t.Context(), map[string]any{"venue_id": value}, rules, 0)
+
+		if err != nil || !reflect.DeepEqual(errs["venue_id"], want) {
+			t.Errorf("venue_id %v: %v, %v, want %v", value, errs, err, want)
+		}
+	}
+
+	if !reflect.DeepEqual(asked, []int{1, 2}) && !reflect.DeepEqual(asked, []int{2, 1}) {
+		t.Errorf("the storage was asked about %v, want the ids 1 and 2 only", asked)
+	}
+
+	broken := validation.Validator{Exists: func(context.Context, string, int) (bool, error) { return false, errors.New("down") }}
+
+	if _, _, err := broken.Validate(t.Context(), map[string]any{"venue_id": 1}, rules, 0); err == nil {
+		t.Error("the error of the storage was lost")
+	}
+
+	if _, errs, _ := (validation.Validator{}).Validate(t.Context(), map[string]any{"venue_id": 9}, rules, 0); len(errs) > 0 {
+		t.Errorf("without storage, exists is skipped: %v", errs)
+	}
+}
+
+func TestANullableFieldTakesTheRulesOfItsValue(t *testing.T) {
+	type change struct {
+		Seat  data.Nullable[string] `json:"seat,omitzero" validate:"max=3"`
+		Count data.Nullable[int]    `json:"count,omitzero" validate:"nullable,min=1"`
+	}
+
+	want := validation.Rules{"seat": "string|nullable|max:3", "count": "integer|nullable|min:1"}
+
+	if got := validation.RulesOf(change{}); !reflect.DeepEqual(got, want) {
+		t.Errorf("RulesOf = %v, want %v", got, want)
+	}
+}
+
+func TestExistsNeedsItsTable(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Error("exists without a table did not panic")
+		}
+	}()
+
+	validation.Parse("exists")
+}

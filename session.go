@@ -19,8 +19,9 @@ var bearer = regexp.MustCompile(`(?i)^Bearer\s+(\S+)$`)
 // ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.
 var ErrNoSession = errors.New("orbel: no session for this token")
 
-// SessionCookie is the name of the session cookie.
-const SessionCookie = "orbel_session"
+// SessionCookie is the name of the session cookie. The __Host- prefix binds it to this host, over HTTPS and on every
+// path: no subdomain can set it.
+const SessionCookie = "__Host-orbel_session"
 
 const csrf = "X-CSRF-Token"
 

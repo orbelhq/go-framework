@@ -72,7 +72,19 @@ func source(address *url.URL, dialect string, statements bool) string {
 		return mysqlSource(address, statements)
 	}
 
-	return strings.TrimPrefix(address.Opaque+address.Path, "//")
+	return sqliteSource(address)
+}
+
+// sqliteSource is the file of the database, waiting up to 5 seconds for the lock of another writer rather than
+// failing at once with SQLITE_BUSY: concurrent requests write one after the other.
+func sqliteSource(address *url.URL) string {
+	query := address.RawQuery
+
+	if !address.Query().Has("_pragma") {
+		query = strings.TrimPrefix(query+"&_pragma=busy_timeout(5000)", "&")
+	}
+
+	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + query
 }
 
 // mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.

@@ -8,9 +8,11 @@ import (
 
 func TestTheURLGivesTheSourceOfTheDriver(t *testing.T) {
 	for databaseURL, want := range map[string]string{
-		"sqlite:storage/database.sqlite":                "storage/database.sqlite",
-		"sqlite:/var/lib/shop.sqlite":                   "/var/lib/shop.sqlite",
-		"sqlite:///var/lib/shop.sqlite":                 "/var/lib/shop.sqlite",
+		"sqlite:storage/database.sqlite":                "storage/database.sqlite?_pragma=busy_timeout(5000)",
+		"sqlite:/var/lib/shop.sqlite":                   "/var/lib/shop.sqlite?_pragma=busy_timeout(5000)",
+		"sqlite:///var/lib/shop.sqlite":                 "/var/lib/shop.sqlite?_pragma=busy_timeout(5000)",
+		"sqlite:shop.sqlite?_pragma=foreign_keys(1)":    "shop.sqlite?_pragma=foreign_keys(1)",
+		"sqlite:shop.sqlite?mode=ro":                    "shop.sqlite?mode=ro&_pragma=busy_timeout(5000)",
 		"postgres://ada@db:5432/shop":                   "postgres://ada@db:5432/shop",
 		"mysql://ada@db/shop?tls=true":                  "ada@tcp(db:3306)/shop?multiStatements=false&parseTime=true&tls=true",
 		"mysql://ada@db:3307/shop?multiStatements=true": "ada@tcp(db:3307)/shop?multiStatements=false&parseTime=true",

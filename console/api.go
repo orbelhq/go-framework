@@ -15,10 +15,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 // resourcePath is a collection of an OpenAPI document that make:api turns into a domain: /v1/products.
-var resourcePath = regexp.MustCompile(`^/v(\d+)/([a-z][a-z0-9_]*)s$`)
+var resourcePath = regexp.MustCompile(`^/v(\d+)/([a-z][a-z0-9_]*s)$`)
 
 // schema is the part of an OpenAPI schema that make:api reads.
 type schema struct {
@@ -100,8 +102,8 @@ func readDomains(file string) ([]domain, error) {
 		body := post.RequestBody.Content["application/json"].Schema
 		version, _ := strconv.Atoi(match[1])
 
-		if d, err := newDomain(goName(match[2]), schemaFields(body)); err == nil {
-			d.Version, d.Path = version, match[2]+"s"
+		if d, err := newDomain(goName(noun.Singular(match[2])), schemaFields(body)); err == nil {
+			d.Version, d.Path = version, match[2]
 			domains = append(domains, d)
 		}
 	}

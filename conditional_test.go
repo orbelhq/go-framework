@@ -88,3 +88,17 @@ func sha(text string) []byte {
 
 	return sum[:]
 }
+
+func TestIfNoneMatchStopsAWriteThatWouldReplaceTheResource(t *testing.T) {
+	client := orbeltest.New(t, api)
+	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
+	tag := client.Get("/v1/users/1").Header.Get("ETag")
+	name := "Ada L."
+
+	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}, "If-None-Match", "*"), http.StatusPreconditionFailed,
+		body("detail", "If-None-Match matches the current resource: it was not changed."))
+	want(t, client.Delete("/v1/users/1", "If-None-Match", "W/"+tag), http.StatusPreconditionFailed)
+	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}, "If-None-Match", `"other"`), http.StatusOK)
+	want(t, client.Patch("/v1/users/9", UpdateParams{Name: &name}, "If-None-Match", "*"), http.StatusNotFound)
+	want(t, client.Get("/v1/users/1"), 0, body("data.name", "Ada L."))
+}

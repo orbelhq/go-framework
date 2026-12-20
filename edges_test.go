@@ -117,6 +117,46 @@ func TestABodyThatIsNotJSONAnswers400(t *testing.T) {
 	}
 }
 
+func TestANumberTooLargeForAFloatIsRefusedOnItsField(t *testing.T) {
+	request := httptest.NewRequest(http.MethodPost, "/v1/numbers", strings.NewReader(`{"price":1e999,"tags":[1e999]}`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+
+	built(t, numbers).ServeHTTP(recorder, request)
+
+	if want := `"errors":{"price":["The price field must be a number."]}`; recorder.Code != 422 || !strings.Contains(recorder.Body.String(), want) {
+		t.Errorf("POST 1e999 = %d %s, want 422 with %s", recorder.Code, recorder.Body, want)
+	}
+
+	request = httptest.NewRequest(http.MethodPost, "/v1/numbers", strings.NewReader(`null`))
+	request.Header.Set("Content-Type", "application/json")
+	recorder = httptest.NewRecorder()
+
+	built(t, numbers).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "must be a JSON object") {
+		t.Errorf("POST null = %d %s, want 400", recorder.Code, recorder.Body)
+	}
+}
+
+func numbers() (*orbel.App, error) {
+	app, err := orbel.New()
+
+	if err == nil {
+		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+			r.Post("/numbers", func(r *orbel.Request) (any, error) { return orbel.Input[Price](r), nil }).Input(Price{})
+		})
+	}
+
+	return app, err
+}
+
+// Price is the body of POST /v1/numbers.
+type Price struct {
+	Price float64 `json:"price"`
+	Tags  []any   `json:"tags"`
+}
+
 func TestAnInputThatItsOwnTypeRefusesIsAnInternalError(t *testing.T) {
 	client := orbeltest.New(t, edges)
 
