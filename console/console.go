@@ -44,6 +44,7 @@ func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
 
 func commands() []command {
 	return []command{
+		{"cache:clear", "Delete every entry of the cache (storage/cache)", runCacheClear},
 		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
 		{"list", "List the commands", runList},
 		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},
@@ -154,6 +155,22 @@ func (c *Console) write(file string, content []byte) int {
 	}
 
 	fmt.Fprintln(c.out, "Written: "+file)
+
+	return 0
+}
+
+func runCacheClear(c *Console) int {
+	if err := c.app.Cache.Clear(); err != nil {
+		fmt.Fprintln(c.out, err)
+
+		return 1
+	}
+
+	if c.json {
+		return c.print(map[string]bool{"cleared": true})
+	}
+
+	fmt.Fprintln(c.out, "Cache cleared.")
 
 	return 0
 }

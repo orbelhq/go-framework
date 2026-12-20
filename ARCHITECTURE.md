@@ -25,9 +25,10 @@ Any error                           → application/problem+json (response.go)
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `validation` | `validation.go`, `rule.go` | Parses `"required\|string\|max:80"`, validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `repository.go`, `page.go` | JSON tables in `storage/data`, `Repository[T]`, pages |
+| `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `orbeltest` | `orbeltest.go` | Requests without a server and chained assertions |
-| `console` | `console.go`, `check.go` | The project command: `list`, `routes`, `openapi`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go` | The project command: `list`, `routes`, `openapi`, `cache:clear`, `check`, `serve`, with `--json` |
 
 ## Extension points
 

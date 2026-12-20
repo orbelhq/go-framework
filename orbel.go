@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/config"
 	"github.com/orbelhq/go-framework/data"
 )
@@ -18,12 +19,13 @@ import (
 // Version is the version of Orbel.
 const Version = "0.3.0"
 
-// App is an Orbel API: its settings, its storage, its logger and its routes.
+// App is an Orbel API: its settings, its storage, its cache, its logger and its routes.
 type App struct {
 	Name    string
 	Env     config.Env
 	Debug   bool
 	Storage *data.Storage
+	Cache   *cache.Cache
 	Log     *slog.Logger
 
 	routes      []*Route
@@ -46,6 +48,7 @@ func New() *App {
 		Env:     env,
 		Debug:   env.Bool("APP_DEBUG") && env.Get("APP_ENV", "production") != "production",
 		Storage: data.NewStorage(env.Get("STORAGE_PATH", "storage/data")),
+		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
 		Log:     newLogger(env.Get("LOG_LEVEL", "info")),
 	}
 	app.chain = http.HandlerFunc(app.route)
