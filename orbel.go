@@ -142,10 +142,7 @@ func (a *App) Run() error {
 	defer stop()
 
 	address := net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000"))
-	server := &http.Server{
-		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
-	}
+	server := a.server(address)
 	listener, err := net.Listen("tcp", address)
 
 	if err != nil {
@@ -155,6 +152,7 @@ func (a *App) Run() error {
 	failed := make(chan error, 1)
 
 	go func() { failed <- server.Serve(listener) }()
+	go a.pruneCache(ctx)
 
 	a.Log.Info("Serving " + a.Name + " on http://" + listener.Addr().String())
 
@@ -168,6 +166,32 @@ func (a *App) Run() error {
 	defer cancel()
 
 	return errors.Join(server.Shutdown(shutdown), a.closeDB())
+}
+
+// server serves the API with timeouts, so that a slow client cannot hold a connection forever.
+func (a *App) server(address string) *http.Server {
+	return &http.Server{
+		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
+	}
+}
+
+// pruneCache removes the expired entries of the cache every hour while the API runs.
+func (a *App) pruneCache(ctx context.Context) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+
+	for {
+		if err := a.Cache.Prune(ctx); err != nil && ctx.Err() == nil {
+			a.Log.Warn("The expired entries of the cache could not be removed.", "error", err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (a *App) closeDB() error {

@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `app.Run` removes the expired and damaged entries of the cache every hour with the new `Cache.Prune`: a session
+  never used again or the rate-limit counter of a client gone no longer stays on disk until `orbel cache:clear`.
+
 ## [0.9.1] - 2026-12-20
 
 ### Fixed
