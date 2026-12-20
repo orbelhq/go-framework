@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `orbel ai:install` copies the skills of `.ai/skills` to `.claude/skills` and `.agents/skills`, for the agents
+  that read them there.
 - `orbel mcp`: the development MCP server on stdio, for the AI agents that write the project, with the tools
   `routes`, `openapi` and `check`.
 - `.MCP()` on a route exposes it as a tool of `POST /mcp` (`get_v1_users_id` for `GET /v1/users/{id}`), with
