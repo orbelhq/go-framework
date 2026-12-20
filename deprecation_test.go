@@ -23,11 +23,11 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOk().
+	client.Get("/v1/users").AssertOK().
 		AssertHeader("Deprecation", "@1797724800").
 		AssertHeader("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT")
 	client.Get("/v1/users/99").AssertNotFound().AssertHeader("Deprecation", "@1797724800")
-	client.Get("/v2/ping").AssertOk().AssertHeader("Deprecation", "").AssertHeader("Sunset", "")
+	client.Get("/v2/ping").AssertOK().AssertHeader("Deprecation", "").AssertHeader("Sunset", "")
 }
 
 func TestDeprecateWithoutSunset(t *testing.T) {
@@ -43,7 +43,7 @@ func TestDeprecateWithoutSunset(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOk().AssertHeader("Deprecation", "@1797724800").AssertHeader("Sunset", "")
+	client.Get("/v1/users").AssertOK().AssertHeader("Deprecation", "@1797724800").AssertHeader("Sunset", "")
 }
 
 func TestDeprecateRefusesAWrongDate(t *testing.T) {

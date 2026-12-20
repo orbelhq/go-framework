@@ -44,9 +44,9 @@ func TestDocsAreServedInDebugOnly(t *testing.T) {
 	t.Setenv("APP_ENV", "local")
 
 	client := orbeltest.New(t, api)
-	client.Get("/openapi.json").AssertOk().AssertJSONPath("openapi", "3.1.0").AssertHeader("Cache-Control", "no-store")
+	client.Get("/openapi.json").AssertOK().AssertJSONPath("openapi", "3.1.0").AssertHeader("Cache-Control", "no-store")
 
-	page := client.Get("/docs").AssertOk().AssertHeader("Content-Type", "text/html; charset=utf-8")
+	page := client.Get("/docs").AssertOK().AssertHeader("Content-Type", "text/html; charset=utf-8")
 	policy := page.Recorder.Header().Get("Content-Security-Policy")
 
 	if !strings.Contains(page.Recorder.Body.String(), "<script nonce=") || !strings.Contains(policy, "'nonce-") {

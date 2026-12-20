@@ -179,8 +179,8 @@ func (r *Response) AssertStatus(status int) *Response {
 	return r
 }
 
-// AssertOk checks the status 200.
-func (r *Response) AssertOk() *Response {
+// AssertOK checks the status 200.
+func (r *Response) AssertOK() *Response {
 	r.t.Helper()
 
 	return r.AssertStatus(http.StatusOK)

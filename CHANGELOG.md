@@ -23,6 +23,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
     in `data`. `Sessions.Find` returns `orbel.ErrNoSession` for an unknown token instead of `nil, nil`.
   - The HTTP methods use the `http.Method*` constants.
 - The lint allows 5 parameters: 4, plus the `context.Context`.
+- Clearer names: `orbeltest.Response.AssertOK` (was `AssertOk`), `validation.Cast` (was `validation.Query`: it casts
+  the query string to the types of the rules), `data.Paginated.Data` (was `Values`). `orbel.Collection` maps a page
+  itself, so `data.Map` is gone.
+
+### Fixed
+
+- `/mcp` is checked before the MCP tools are listed: other requests no longer build the tool list.
+- `orbel make:api` no longer appends to the arguments of the command line to find its default file.
 
 ### Security
 

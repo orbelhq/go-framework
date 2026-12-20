@@ -92,7 +92,7 @@ func TestQueryCastsTextToTheTypeOfTheRules(t *testing.T) {
 	query := map[string][]string{"id": {"3"}, "price": {"9.5"}, "active": {"true"}, "name": {"7"}, "page": {"x"}}
 	rules := validation.Rules{"id": "integer", "price": "numeric", "active": "boolean", "name": "string"}
 
-	got := validation.Query(query, rules)
+	got := validation.Cast(query, rules)
 	want := map[string]any{"id": 3, "price": 9.5, "active": true, "name": "7", "page": "x"}
 
 	if !reflect.DeepEqual(got, want) {

@@ -71,8 +71,8 @@ func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
 		AssertCreated().
 		AssertHeader("Location", "/v1/users/1").
 		AssertJSONPath("data", ada)
-	client.Get("/v1/users").AssertOk().AssertJSONPath("data", []any{ada}).AssertJSONPath("meta.total", 1)
-	client.Patch("/v1/users/1", orbel.JSON{"name": "Ada L."}).AssertOk().AssertJSONPath("data.name", "Ada L.")
+	client.Get("/v1/users").AssertOK().AssertJSONPath("data", []any{ada}).AssertJSONPath("meta.total", 1)
+	client.Patch("/v1/users/1", orbel.JSON{"name": "Ada L."}).AssertOK().AssertJSONPath("data.name", "Ada L.")
 	client.Delete("/v1/users/1").AssertNoContent()
 	client.Get("/v1/users/1").AssertNotFound().AssertJSONPath("detail", "User 1 does not exist.")
 	client.Delete("/v1/users/1").AssertNotFound()
@@ -115,7 +115,7 @@ func TestAnEmailIsUsedOnlyOnce(t *testing.T) {
 	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}).
 		AssertUnprocessable().
 		AssertJSONPath("errors.email", []string{"The email field is already taken."})
-	client.Patch("/v1/users/1", orbel.JSON{"email": "ada@example.com"}).AssertOk()
+	client.Patch("/v1/users/1", orbel.JSON{"email": "ada@example.com"}).AssertOK()
 }
 
 func TestRoutesAnswer404405OptionsAndHead(t *testing.T) {
@@ -128,7 +128,7 @@ func TestRoutesAnswer404405OptionsAndHead(t *testing.T) {
 		AssertHeader("Allow", "GET, HEAD, PATCH, DELETE, OPTIONS")
 	client.Request("OPTIONS", "/v1/users", nil).AssertNoContent().AssertHeader("Allow", "GET, HEAD, POST, OPTIONS")
 
-	head := client.Request("HEAD", "/v1/users", nil).AssertOk()
+	head := client.Request("HEAD", "/v1/users", nil).AssertOK()
 
 	if head.Recorder.Body.Len() != 0 {
 		t.Errorf("HEAD returned a body: %s", head.Recorder.Body.String())
@@ -139,7 +139,7 @@ func TestTheAcceptVersionHeaderSelectsTheVersion(t *testing.T) {
 	client := orbeltest.New(t, api)
 	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
 
-	client.Get("/users/1", "Accept-Version", "1").AssertOk().AssertJSONPath("data.name", "Ada")
+	client.Get("/users/1", "Accept-Version", "1").AssertOK().AssertJSONPath("data.name", "Ada")
 	client.Get("/users/1").AssertNotFound()
 }
 
@@ -185,7 +185,7 @@ func TestAnAbortedHandlerStillAbortsTheConnection(t *testing.T) {
 func TestHealthAnswersOk(t *testing.T) {
 	client := orbeltest.New(t, api)
 
-	client.Get("/health").AssertOk().AssertJSONPath("data.status", "ok").AssertHeader("Cache-Control", "no-store")
+	client.Get("/health").AssertOK().AssertJSONPath("data.status", "ok").AssertHeader("Cache-Control", "no-store")
 }
 
 func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
@@ -212,7 +212,7 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 	client := orbeltest.New(t, app)
 
 	client.Put("/v2/posts/3/tags/go", orbel.JSON{"name": "Go", "rank": 2, "pinned": true}).
-		AssertOk().
+		AssertOK().
 		AssertJSONPath("data", map[string]any{"post": 3, "slug": "go", "name": "Go", "rank": 2, "pinned": true})
 	client.Get("/v2/posts/x/tags/go").AssertNotFound()
 }

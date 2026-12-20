@@ -42,7 +42,7 @@ func TestTheRoutesAreToolsOfTheMCPEndpoint(t *testing.T) {
 	client := orbeltest.New(t, tools)
 
 	client.Post("/mcp", orbel.JSON{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).
-		AssertOk().
+		AssertOK().
 		AssertJSONPath("result.tools.0.name", "get_v1_users").
 		AssertJSONPath("result.tools.0.annotations.readOnlyHint", true).
 		AssertJSONPath("result.tools.1.inputSchema.required", []string{"id"}).

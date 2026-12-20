@@ -25,7 +25,7 @@ const (
 // ServeHTTP answers a request with an X-Request-Id: GET /health, then the middlewares and the route that matches
 // the path and the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = identify(w, r)
+	r = withRequestID(w, r)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	defer a.recoverPanic(w, r)
 	a.logRequest(w, r, a.dispatch)
@@ -102,32 +102,31 @@ func resolveVersion(r *http.Request) string {
 // match finds the route, or answers OPTIONS itself (204 with Allow), or returns the 404 or 405 error.
 func (a *App) match(w http.ResponseWriter, method, path string) (*Route, map[string]string, error) {
 	segments := strings.Split(path, "/")
-	lookup := map[string]string{http.MethodHead: http.MethodGet}[method]
 
-	var same []*Route
+	var onPath []*Route
 
 	for _, route := range a.routes {
 		params, ok := route.match(segments)
 
-		if ok && (route.Method == method || route.Method == lookup) {
+		if ok && (route.Method == method || method == http.MethodHead && route.Method == http.MethodGet) {
 			return route, params, nil
 		}
 
 		if ok {
-			same = append(same, route)
+			onPath = append(onPath, route)
 		}
 	}
 
-	return nil, nil, unmatched(w, method, path, same)
+	return nil, nil, unmatched(w, method, path, onPath)
 }
 
-// unmatched answers OPTIONS on a known path, or returns the 404 or 405 error.
-func unmatched(w http.ResponseWriter, method, path string, same []*Route) error {
-	if len(same) == 0 {
+// unmatched answers OPTIONS on a known path, or returns the 404 or 405 error. onPath are the routes of the path.
+func unmatched(w http.ResponseWriter, method, path string, onPath []*Route) error {
+	if len(onPath) == 0 {
 		return problem.Newf(http.StatusNotFound, "No route matches %q.", path)
 	}
 
-	allow := strings.Join(allowed(same), ", ")
+	allow := strings.Join(allowedMethods(onPath), ", ")
 
 	if method == http.MethodOptions {
 		w.Header().Set("Allow", allow)

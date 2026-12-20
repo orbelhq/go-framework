@@ -119,14 +119,14 @@ func normalize(value any, rules []Rule) any {
 	return value
 }
 
-// Query turns the text of a query string into the type its rules ask for: ?user_id=3 gives 3, ?active=true gives
-// true. Other values stay text; a field sent twice keeps its first value.
-func Query(query map[string][]string, rules Rules) map[string]any {
+// Cast turns the text values of a query string or a form into the types their rules ask for: ?user_id=3 gives 3,
+// ?active=true gives true. Other values stay text; a field sent twice keeps its first value.
+func Cast(values map[string][]string, rules Rules) map[string]any {
 	input := map[string]any{}
 
-	for field, values := range query {
-		if len(values) > 0 {
-			input[field] = cast(values[0], rules[field])
+	for field, texts := range values {
+		if len(texts) > 0 {
+			input[field] = cast(texts[0], rules[field])
 		}
 	}
 

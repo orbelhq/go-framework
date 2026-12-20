@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +20,12 @@ import (
 // otherwise.
 func readInput(r *http.Request, rules Rules) (map[string]any, error) {
 	if reads(r.Method) {
-		return validation.Query(r.URL.Query(), rules), nil
+		return validation.Cast(r.URL.Query(), rules), nil
 	}
 
-	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media == "multipart/form-data" {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+
+	if media == "multipart/form-data" {
 		return readForm(r, rules)
 	}
 
@@ -32,11 +35,11 @@ func readInput(r *http.Request, rules Rules) (map[string]any, error) {
 		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
 	}
 
-	if strings.TrimSpace(string(content)) == "" {
+	if len(bytes.TrimSpace(content)) == 0 {
 		return map[string]any{}, nil
 	}
 
-	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); !strings.HasSuffix(media, "json") {
+	if !strings.HasSuffix(media, "json") {
 		detail := "Send the body as application/json, or multipart/form-data with files."
 
 		return nil, problem.New(http.StatusUnsupportedMediaType, detail)
@@ -60,7 +63,7 @@ func readForm(r *http.Request, rules Rules) (map[string]any, error) {
 		return nil, problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
 	}
 
-	input := validation.Query(r.MultipartForm.Value, rules)
+	input := validation.Cast(r.MultipartForm.Value, rules)
 
 	for field, files := range r.MultipartForm.File {
 		if len(files) > 0 {
@@ -95,10 +98,11 @@ func decode(content []byte) (map[string]any, error) {
 }
 
 func readPage(r *http.Request) (data.Page, error) {
-	number, numberErr := positive(r.URL.Query().Get("page"), 1)
-	size, sizeErr := positive(r.URL.Query().Get("per_page"), data.DefaultSize)
+	query := r.URL.Query()
+	number, numberOK := positive(query.Get("page"), 1)
+	size, sizeOK := positive(query.Get("per_page"), data.DefaultSize)
 
-	if numberErr != nil || sizeErr != nil || size > data.MaxSize {
+	if !numberOK || !sizeOK || size > data.MaxSize {
 		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxSize)
 
 		return data.Page{}, problem.New(http.StatusBadRequest, detail)
@@ -107,16 +111,13 @@ func readPage(r *http.Request) (data.Page, error) {
 	return data.Page{Number: number, Size: size}, nil
 }
 
-func positive(value string, fallback int) (int, error) {
+// positive reads a whole number of at least 1, or the fallback for an empty value; false when it is not one.
+func positive(value string, fallback int) (int, bool) {
 	if value == "" {
-		return fallback, nil
+		return fallback, true
 	}
 
 	number, err := strconv.Atoi(value)
 
-	if err == nil && number < 1 {
-		err = errors.New("not positive")
-	}
-
-	return number, err
+	return number, err == nil && number >= 1
 }

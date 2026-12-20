@@ -50,8 +50,8 @@ type document struct {
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
 // internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
 func runMakeAPI(_ context.Context, c *Console) int {
-	file := append(c.args[1:], "openapi.json")[0]
-	resources, err := readResources(file)
+	file := c.argument(1, "openapi.json")
+	domains, err := readDomains(file)
 
 	if err != nil {
 		c.line("%v. Usage: orbel make:api openapi.json", err)
@@ -59,7 +59,7 @@ func runMakeAPI(_ context.Context, c *Console) int {
 		return 2
 	}
 
-	created, skipped, err := writeResources(resources)
+	created, skipped, err := writeDomains(domains)
 
 	if err != nil {
 		c.line("%v", err)
@@ -80,15 +80,15 @@ func runMakeAPI(_ context.Context, c *Console) int {
 	return 0
 }
 
-// readResources reads the domains of the OpenAPI document, in the order of their paths.
-func readResources(file string) ([]domain, error) {
+// readDomains reads the domains of the OpenAPI document, in the order of their paths.
+func readDomains(file string) ([]domain, error) {
 	doc, err := readDocument(file)
 
 	if err != nil {
 		return nil, err
 	}
 
-	var resources []domain
+	var domains []domain
 
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
 		post, match := doc.Paths[path].Post, resourcePath.FindStringSubmatch(path)
@@ -102,11 +102,11 @@ func readResources(file string) ([]domain, error) {
 
 		if d, err := newDomain(goName(match[2]), schemaFields(body)); err == nil {
 			d.Version = version
-			resources = append(resources, d)
+			domains = append(domains, d)
 		}
 	}
 
-	return resources, nil
+	return domains, nil
 }
 
 func readDocument(file string) (document, error) {
@@ -125,11 +125,11 @@ func readDocument(file string) (document, error) {
 	return doc, nil
 }
 
-// writeResources writes each domain that is not in internal/ yet.
-func writeResources(resources []domain) (created, skipped []string, err error) {
+// writeDomains writes each domain that is not in internal/ yet.
+func writeDomains(domains []domain) (created, skipped []string, err error) {
 	created, skipped = []string{}, []string{}
 
-	for _, d := range resources {
+	for _, d := range domains {
 		if _, err := os.Stat(filepath.Join("internal", d.Package)); err == nil {
 			skipped = append(skipped, d.Package)
 

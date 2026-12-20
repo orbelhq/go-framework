@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/mcp"
@@ -23,7 +24,7 @@ var notWord = regexp.MustCompile(`[^a-z0-9]+`)
 // MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions and
 // handler as an HTTP request.
 func (route *Route) MCP() *Route {
-	route.mcp = true
+	route.isTool = true
 
 	return route
 }
@@ -35,9 +36,13 @@ func (route *Route) toolName() string {
 
 // serveMCP answers POST /mcp when a route is a tool; it tells whether it answered.
 func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
+	if r.URL.Path != mcpPath {
+		return false
+	}
+
 	tools := a.tools(r)
 
-	if r.URL.Path != mcpPath || len(tools.routes) == 0 {
+	if len(tools.routes) == 0 {
 		return false
 	}
 
@@ -66,7 +71,7 @@ func (a *App) tools(r *http.Request) routeTools {
 	tools := routeTools{app: a, request: r}
 
 	for _, route := range a.routes {
-		if route.mcp {
+		if route.isTool {
 			tools.routes = append(tools.routes, route)
 		}
 	}
@@ -145,13 +150,7 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 }
 
 func (route *Route) hasParameter(name string) bool {
-	for _, segment := range route.segments {
-		if segment == "{"+name+"}" {
-			return true
-		}
-	}
-
-	return false
+	return slices.Contains(route.segments, "{"+name+"}")
 }
 
 // inputSchema is the JSON schema of the arguments: the path parameters and the fields of the rules.

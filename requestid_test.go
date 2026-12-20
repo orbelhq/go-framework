@@ -26,7 +26,7 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 		return app, nil
 	})
 
-	given := client.Get("/v1/whoami", "X-Request-Id", "abc-123").AssertOk().
+	given := client.Get("/v1/whoami", "X-Request-Id", "abc-123").AssertOK().
 		AssertHeader("X-Request-Id", "abc-123").AssertHeader("X-Content-Type-Options", "nosniff")
 	given.AssertJSONPath("data.id", "abc-123")
 
@@ -58,7 +58,7 @@ func TestDebugLogsOneLinePerRequest(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123").AssertOk()
+	client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123").AssertOK()
 	client.Get("/v1/missing").AssertNotFound()
 
 	lines := strings.Split(strings.TrimSpace(log.String()), "\n")

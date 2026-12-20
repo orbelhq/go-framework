@@ -43,7 +43,7 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 	started := client.Post("/v1/sessions", map[string]any{"name": "Ada"}).AssertCreated()
 	token, _ := started.JSONPath("data.token").(string)
 
-	client.Get("/v1/me", "Authorization", "Bearer "+token).AssertOk().AssertJSONPath("data.name", "Ada")
+	client.Get("/v1/me", "Authorization", "Bearer "+token).AssertOK().AssertJSONPath("data.name", "Ada")
 	client.Delete("/v1/sessions", "Authorization", "bearer "+token).AssertNoContent()
 	client.Get("/v1/me", "Authorization", "Bearer "+token).AssertStatus(401).
 		AssertJSONPath("detail", "The token is invalid or expired.")
@@ -69,7 +69,7 @@ func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
 		t.Errorf("Set-Cookie = %q", cookie)
 	}
 
-	client.Get("/v1/me", "Cookie", "orbel_session="+token).AssertOk().AssertJSONPath("data.name", "Ada")
+	client.Get("/v1/me", "Cookie", "orbel_session="+token).AssertOK().AssertJSONPath("data.name", "Ada")
 	client.Delete("/v1/sessions", "Cookie", "orbel_session="+token).
 		AssertStatus(403).
 		AssertJSONPath("detail", "The X-CSRF-Token header is missing or does not match the session.")
