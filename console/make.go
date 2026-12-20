@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -32,24 +33,26 @@ var (
 type domain struct {
 	Name, Package, Singular, Plural, Table, Path, Variable, File, A, Routes, Module string
 	Fields                                                                          []field
+	Version                                                                         int
 }
 
+// field is one field of the model: Rule holds its rules without required, which Required adds on creation.
 type field struct {
 	Go, Type, JSON, Rule, Example string
+	Required                      bool
 }
 
 func runMakeResource(c *Console) int {
-	usage := "Usage: orbel make:resource Product name:string price:float (types: string, int, float, bool)"
-
-	d, err := newDomain(append(c.args[1:], "", "")[0], c.args[min(2, len(c.args)):])
+	d, err := domainOf(c.args)
 
 	if err != nil {
-		c.line("%v. %s", err, usage)
+		c.line("%v. Usage: orbel make:resource Product name:string price:float (types: string, int, float, bool)", err)
 
 		return 2
 	}
 
-	files, err := d.write()
+	call := d.Routes + "(r, app)"
+	files, err := d.create()
 
 	if err != nil {
 		c.line("%v", err)
@@ -57,21 +60,27 @@ func runMakeResource(c *Console) int {
 		return 1
 	}
 
-	call := d.Routes + "(r, app)"
-
 	if c.json {
 		return c.print(map[string]any{"files": files, "routes": call})
 	}
 
 	c.line("Created: %s", strings.Join(files, ", "))
-	c.line("Add %s to V1 in routes/v1.go to serve them under /v1/%s.", call, d.Path)
+	c.line("Added %s to V1 in routes/v1.go: the routes are served under /v1/%s.", call, d.Path)
 	c.line("With STORAGE_DRIVER=database, create the table: orbel make:migration create_%s.", d.Table)
 
 	return 0
 }
 
-func newDomain(name string, definitions []string) (domain, error) {
-	if !modelName.MatchString(name) || len(definitions) == 0 {
+// domainOf reads make:resource Product name:string price:float.
+func domainOf(args []string) (domain, error) {
+	fields, err := parseFields(args[min(2, len(args)):])
+	d, nameErr := newDomain(append(args[1:], "", "")[0], fields)
+
+	return d, errors.Join(nameErr, err)
+}
+
+func newDomain(name string, fields []field) (domain, error) {
+	if !modelName.MatchString(name) || len(fields) == 0 {
 		return domain{}, fmt.Errorf("give a model in PascalCase and its fields, not %q", name)
 	}
 
@@ -79,7 +88,7 @@ func newDomain(name string, definitions []string) (domain, error) {
 	d := domain{
 		Name: name, Package: strings.ReplaceAll(snake, "_", "") + "s", Table: snake + "s",
 		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(snake, "_", "-") + "s",
-		Variable: strings.ToLower(name[:1]) + name[1:],
+		Variable: strings.ToLower(name[:1]) + name[1:], Fields: fields, Version: 1,
 	}
 	d.Plural, d.File, d.A, d.Module = d.Singular+"s", snake, "a "+d.Singular, module()
 	d.Routes = d.Variable + "Routes"
@@ -92,10 +101,7 @@ func newDomain(name string, definitions []string) (domain, error) {
 		d.Variable = "item"
 	}
 
-	fields, err := parseFields(definitions)
-	d.Fields = fields
-
-	return d, err
+	return d, nil
 }
 
 // parseFields reads name:string price:float.
@@ -110,7 +116,9 @@ func parseFields(definitions []string) ([]field, error) {
 			return nil, fmt.Errorf("%q is not a field such as name:string", definition)
 		}
 
-		fields = append(fields, field{Go: goName(json), Type: types[0], JSON: json, Rule: types[1], Example: types[2]})
+		fields = append(fields, field{
+			Go: goName(json), Type: types[0], JSON: json, Rule: types[1], Example: types[2], Required: true,
+		})
 	}
 
 	return fields, nil
@@ -129,6 +137,17 @@ func goName(snake string) string {
 	}
 
 	return name.String()
+}
+
+// create writes the domain and adds its routes to its version.
+func (d domain) create() ([]string, error) {
+	files, err := d.write()
+
+	if err != nil {
+		return files, err
+	}
+
+	return files, addRoutes(d.Version, d.Routes+"(r, app)")
 }
 
 // write writes the model, the resource, the handler and the test of the domain in internal/, and its routes in

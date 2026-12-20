@@ -66,6 +66,7 @@ func commands() []command {
 		{"list", "List the commands", runList},
 		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
 		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
+		{"make:api", "Create the domains and routes of an OpenAPI document: make:api openapi.json", runMakeAPI},
 		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
 		{"mcp", "Start the development MCP server on stdio, for the AI agents that write the project", runMCP},
 		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
