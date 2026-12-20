@@ -141,7 +141,7 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 
 	defer removeFiles(r)
 
-	request.session = session
+	request.session, request.writer = session, w
 
 	result, err := route.handler(request)
 
