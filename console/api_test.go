@@ -189,3 +189,30 @@ func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
 		t.Errorf("params.go = %v:\n%s", err, params)
 	}
 }
+
+func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+
+	doc := `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+		"properties": {"qty": {"type": "integer"}}}}}}}}}}`
+
+	if err := os.WriteFile("openapi.json", []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, code := run(t, []string{"make:api"}, nil); code != 0 {
+		t.Fatalf("make:api = %d %s", code, out)
+	}
+
+	root, _ := os.OpenRoot(".")
+	routes, _ := root.ReadFile("routes/order_items.go")
+
+	if !strings.Contains(string(routes), `r.Get("/order_items/{id}", orderItem.Get).`) {
+		t.Errorf("routes/order_items.go:\n%s", routes)
+	}
+
+	if !strings.Contains(string(routes), "Show an order item") {
+		t.Errorf("routes/order_items.go has no summary with an:\n%s", routes)
+	}
+}

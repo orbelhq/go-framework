@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `orbel make:api` writes the routes at the path of the document: `/v1/order_items` gives `/order_items`, not
+  `/order-items`, so the generated API answers the paths of its OpenAPI document.
+- A model starting with `u` takes `a` in the generated summaries: `Show a user`, not `Show an user`.
+
 ## [0.11.1] - 2026-12-20
 
 ### Changed
