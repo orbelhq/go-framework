@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"net/http"
 	"strconv"
 	"sync"
@@ -22,9 +21,10 @@ type hits struct {
 }
 
 // Throttle limits each client, by IP address, to a number of requests per window, counted in the cache of the app:
-// app.Use(app.Throttle(60, time.Minute)). Beyond it, the API answers 429 with Retry-After. Every response carries
-// the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache entry, which
-// expires with its window. When the cache fails, the request answers 500 and the error is logged.
+// app.Use(app.Throttle(60, time.Minute)). Behind a load balancer, TRUSTED_PROXIES names it, so that each client is
+// counted by its own address from X-Forwarded-For. Beyond the limit, the API answers 429 with Retry-After. Every
+// response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache
+// entry, which expires with its window. When the cache fails, the request answers 500 and the error is logged.
 func (a *App) Throttle(requests int, window time.Duration) Middleware {
 	seconds := max(int64(window.Seconds()), 1)
 	counter := &hitCounter{cache: a.Cache}
@@ -33,7 +33,7 @@ func (a *App) Throttle(requests int, window time.Duration) Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			now := time.Now().Unix()
 			current := now / seconds
-			key := fmt.Sprintf("throttle.%d.%d.%s", requests, seconds, client(r))
+			key := fmt.Sprintf("throttle.%d.%d.%s", requests, seconds, client(a.clientIP(r)))
 
 			count, err := counter.add(r.Context(), key, current, seconds)
 
@@ -98,15 +98,9 @@ func tooMany(w http.ResponseWriter, reset string) {
 		problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").Body())
 }
 
-// client is a hash of the IP address of the request, so that no address is written in the cache.
-func client(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-
-	if err != nil {
-		host = r.RemoteAddr
-	}
-
-	sum := sha256.Sum256([]byte(host))
+// client is a hash of the IP address of the client, so that no address is written in the cache.
+func client(address string) string {
+	sum := sha256.Sum256([]byte(address))
 
 	return hex.EncodeToString(sum[:])
 }

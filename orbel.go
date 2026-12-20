@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -43,6 +44,7 @@ type App struct {
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder)
 	chain       http.Handler
+	proxies     []netip.Prefix
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
@@ -55,10 +57,9 @@ func New() (*App, error) {
 		return nil, fmt.Errorf("orbel: cannot read .env: %w", err)
 	}
 
-	logger, logErr := newLogger(env.Get("LOG_LEVEL", "info"))
-	lifetime, lifetimeErr := env.Int("SESSION_LIFETIME", 7200)
+	set, err := readSettings(env)
 
-	if err := errors.Join(logErr, lifetimeErr); err != nil {
+	if err != nil {
 		return nil, err
 	}
 
@@ -68,10 +69,10 @@ func New() (*App, error) {
 		Debug:   env.Bool("APP_DEBUG") && env.Get("APP_ENV", "production") != "production",
 		Storage: data.NewStorage(env.Get("STORAGE_PATH", "storage/data")),
 		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
-		Log:     logger,
+		Log:     set.logger,
+		proxies: set.proxies,
 	}
-	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(lifetime) * time.Second}
-	app.Sessions.cookies = env.Bool("SESSION_COOKIE")
+	app.Sessions = &Sessions{cache: app.Cache, lifetime: set.lifetime, cookies: env.Bool("SESSION_COOKIE")}
 	app.chain = http.HandlerFunc(app.route)
 
 	if err := app.useDatabase(); err != nil {
@@ -79,6 +80,23 @@ func New() (*App, error) {
 	}
 
 	return app, nil
+}
+
+// settings are the values of .env that New checks.
+type settings struct {
+	logger   *slog.Logger
+	lifetime time.Duration
+	proxies  []netip.Prefix
+}
+
+// readSettings reads LOG_LEVEL, SESSION_LIFETIME and TRUSTED_PROXIES, and returns every one that is wrong.
+func readSettings(env config.Env) (settings, error) {
+	logger, logErr := newLogger(env.Get("LOG_LEVEL", "info"))
+	lifetime, lifetimeErr := env.Int("SESSION_LIFETIME", 7200)
+	proxies, proxiesErr := trustedProxies(env.Get("TRUSTED_PROXIES", ""))
+	set := settings{logger: logger, lifetime: time.Duration(lifetime) * time.Second, proxies: proxies}
+
+	return set, errors.Join(logErr, lifetimeErr, proxiesErr)
 }
 
 // useDatabase opens DATABASE_URL, if set, and stores the tables in it with STORAGE_DRIVER=database.
