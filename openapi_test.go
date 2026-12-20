@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
@@ -53,5 +54,26 @@ func TestDocsAreServedInDebugOnly(t *testing.T) {
 
 	if !strings.Contains(string(page.Body), "<script nonce=") || !strings.Contains(policy, "'nonce-") {
 		t.Errorf("Content-Security-Policy = %q", policy)
+	}
+}
+
+// Note is the input of PATCH /v1/notes/{id}: a text that may be cleared with null.
+type Note struct {
+	Text *string `json:"text" validate:"nullable,max=200"`
+}
+
+func TestANullableFieldAcceptsNullInTheDocument(t *testing.T) {
+	app := built(t, orbel.New)
+	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+		r.Patch("/notes/{id}", func(*orbel.Request) (any, error) { return nil, nil }).Input(Note{})
+	})
+	encoded, err := json.Marshal(app.OpenAPI())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := `"text":{"maxLength":200,"type":["string","null"]}`; !strings.Contains(string(encoded), want) {
+		t.Errorf("the document has no %s\n%s", want, encoded)
 	}
 }

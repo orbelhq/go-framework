@@ -25,10 +25,11 @@ type Cache struct {
 	dir string
 }
 
-// entry is what a cache file holds: the value in JSON and when it expires (zero for never).
-type entry struct {
-	Expires time.Time       `json:"expires"`
-	Value   json.RawMessage `json:"value"`
+// entry is what a cache file holds: the value and when it expires (zero for never).
+// Set writes an entry[any]; readers decode an entry[json.RawMessage].
+type entry[T any] struct {
+	Expires time.Time `json:"expires"`
+	Value   T         `json:"value"`
 }
 
 // New returns the cache stored in dir; the folder is created on the first Set.
@@ -53,7 +54,7 @@ func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 		return false, err
 	}
 
-	var stored entry
+	var stored entry[json.RawMessage]
 
 	if json.Unmarshal(content, &stored) != nil {
 		return false, nil
@@ -72,19 +73,19 @@ func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duratio
 		return err
 	}
 
-	encoded, err := json.Marshal(value)
-
-	if err != nil {
-		return err
-	}
-
-	stored := entry{Value: encoded}
+	stored := entry[any]{Value: value}
 
 	if ttl > 0 {
 		stored.Expires = time.Now().Add(ttl)
 	}
 
-	return c.write(key, stored)
+	content, err := json.Marshal(stored)
+
+	if err != nil {
+		return err
+	}
+
+	return file.Write(c.file(key), content)
 }
 
 // Delete removes key; a missing key is not an error.
@@ -152,7 +153,7 @@ func expired(root *os.Root, name string) bool {
 		return false
 	}
 
-	var stored entry
+	var stored entry[json.RawMessage]
 
 	if json.Unmarshal(content, &stored) != nil {
 		return true
@@ -189,17 +190,6 @@ func Remember[T any](
 	}
 
 	return value, c.Set(ctx, key, value, ttl)
-}
-
-// write stores the entry so that a reader never sees half a file.
-func (c *Cache) write(key string, stored entry) error {
-	content, err := json.Marshal(stored)
-
-	if err != nil {
-		return err
-	}
-
-	return file.Write(c.file(key), content)
 }
 
 // file is the file of a key: the SHA-256 of the key, so that any key is a safe file name.

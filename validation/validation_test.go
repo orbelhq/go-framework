@@ -1,7 +1,10 @@
 package validation_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"mime/multipart"
 	"reflect"
 	"testing"
 
@@ -122,4 +125,70 @@ func TestAWrongArgumentPanics(t *testing.T) {
 			validation.Parse(rules)
 		})
 	}
+}
+
+func TestUniqueIsSkippedWithoutStorageAndStopsOnItsError(t *testing.T) {
+	input, rules := map[string]any{"email": "a@b.co"}, validation.Rules{"email": "unique:users"}
+
+	if valid, errors, err := (validation.Validator{}).Validate(t.Context(), input, rules, 0); err != nil ||
+		len(errors) != 0 || valid["email"] != "a@b.co" {
+		t.Errorf("Validate without storage = %v, %v, %v", valid, errors, err)
+	}
+
+	failure := errors.New("database down")
+	validator := validation.Validator{Unique: func(context.Context, string, string, any, int) (bool, error) {
+		return false, failure
+	}}
+
+	if _, _, err := validator.Validate(t.Context(), input, rules, 0); !errors.Is(err, failure) {
+		t.Errorf("Validate = %v, want the error of the storage", err)
+	}
+}
+
+func TestAnImageIsReadFromTheFile(t *testing.T) {
+	empty, _ := upload(t, nil)
+	removed, removeTemporary := upload(t, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	removeTemporary()
+
+	for name, file := range map[string]*multipart.FileHeader{"an empty file": empty, "a removed file": removed} {
+		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": file},
+			validation.Rules{"photo": "image"}, 0)
+
+		if len(errors["photo"]) != 1 {
+			t.Errorf("%s: errors = %v, want it refused as an image", name, errors)
+		}
+	}
+}
+
+// upload is the file of a form read the way a server reads a large upload: in a temporary file, which
+// removeTemporary deletes.
+func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTemporary func()) {
+	t.Helper()
+
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("photo", "photo.png")
+
+	if err == nil {
+		_, err = part.Write(content)
+	}
+
+	if err == nil {
+		err = writer.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = form.RemoveAll() })
+
+	return form.File["photo"][0], func() { _ = form.RemoveAll() }
 }

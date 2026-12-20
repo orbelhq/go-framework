@@ -1,10 +1,14 @@
 package orbel_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -108,5 +112,80 @@ func TestTheOpenAPIDocumentDescribesAnUpload(t *testing.T) {
 
 	if !strings.Contains(string(encoded), want) {
 		t.Errorf("the document has no %s\n%s", want, encoded)
+	}
+}
+
+// stored returns the file of a form read the way a server reads a large upload: kept in a temporary file, which
+// removeTemporary deletes.
+func stored(t *testing.T, content []byte) (file *multipart.FileHeader, removeTemporary func()) {
+	t.Helper()
+
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "notes.txt")
+
+	if err == nil {
+		_, err = part.Write(content)
+	}
+
+	if err == nil {
+		err = writer.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = form.RemoveAll() })
+
+	return form.File["file"][0], func() { _ = form.RemoveAll() }
+}
+
+func TestAnUploadReportsWhatTheDiskRefuses(t *testing.T) {
+	app := built(t, orbel.New)
+	file, removeTemporary := stored(t, []byte("notes"))
+	notADir := filepath.Join(t.TempDir(), "uploads")
+
+	if err := os.WriteFile(notADir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("UPLOAD_PATH", notADir)
+
+	if _, err := app.Upload(file, "notes"); err == nil {
+		t.Error("Upload() stored a file under a file")
+	}
+
+	t.Setenv("UPLOAD_PATH", t.TempDir())
+	removeTemporary()
+
+	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Upload() = %v, want the error of the missing temporary file", err)
+	}
+}
+
+func TestAnUploadReportsAFolderItCannotWriteIn(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in any folder")
+	}
+
+	app := built(t, orbel.New)
+	file, _ := stored(t, []byte("notes"))
+	uploads := t.TempDir()
+	t.Setenv("UPLOAD_PATH", uploads)
+
+	if err := os.Mkdir(filepath.Join(uploads, "notes"), 0o500); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Upload() = %v, want a permission error", err)
 	}
 }

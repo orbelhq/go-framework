@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -216,5 +217,52 @@ func TestPruneRemovesOnlyTheExpiredAndDamagedEntries(t *testing.T) {
 func TestPruneOfACacheNeverWrittenDoesNothing(t *testing.T) {
 	if err := cache.New(filepath.Join(t.TempDir(), "none")).Prune(t.Context()); err != nil {
 		t.Errorf("Prune = %v, want nil", err)
+	}
+}
+
+func TestPruneStopsWhenTheContextEnds(t *testing.T) {
+	dir := t.TempDir()
+	store := cache.New(dir)
+
+	if err := store.Set(t.Context(), "gone", 1, time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Millisecond)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	if err := store.Prune(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("Prune = %v, want context.Canceled", err)
+	}
+
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Errorf("Prune removed an entry after the end of its context")
+	}
+}
+
+func TestPruneKeepsAnEntryItCannotRead(t *testing.T) {
+	dir := t.TempDir()
+	sum := sha256.Sum256([]byte("folder"))
+
+	if err := os.Mkdir(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cache.New(dir).Prune(t.Context()); err != nil {
+		t.Errorf("Prune = %v, want nil", err)
+	}
+
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Error("Prune removed an entry it could not read")
+	}
+}
+
+func TestAValueThatJSONCannotEncodeIsNotStored(t *testing.T) {
+	store := cache.New(t.TempDir())
+
+	if err := store.Set(t.Context(), "ratio", math.Inf(1), time.Hour); err == nil {
+		t.Error("Set stored +Inf")
 	}
 }
