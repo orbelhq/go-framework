@@ -222,7 +222,7 @@ func Number(value any) (float64, bool) {
 	case int:
 		return float64(number), true
 	case float64:
-		return number, !math.IsNaN(number)
+		return number, !math.IsNaN(number) && !math.IsInf(number, 0)
 	}
 
 	return 0, false

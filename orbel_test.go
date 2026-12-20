@@ -285,3 +285,37 @@ func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
 
 	return app
 }
+
+// Measure is the input of /v1/measures: a number of the query and a list of the body.
+type Measure struct {
+	Weight float64  `json:"weight"`
+	Tags   []string `json:"tags"`
+}
+
+func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
+	app := func() (*orbel.App, error) {
+		app, err := orbel.New()
+
+		if err != nil {
+			return nil, err
+		}
+
+		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+			measure := func(r *orbel.Request) (any, error) { return orbel.Input[Measure](r), nil }
+
+			r.Get("/measures", measure).Input(Measure{})
+			r.Post("/measures", measure).Input(Measure{})
+		})
+
+		return app, nil
+	}
+	client := orbeltest.New(t, app)
+
+	want(t, client.Get("/v1/measures?weight=Inf"), http.StatusUnprocessableEntity,
+		body("errors.weight", []any{"The weight field must be a number."}))
+	want(t, client.Get("/v1/measures?weight=-Inf"), http.StatusUnprocessableEntity)
+	want(t, client.Post("/v1/measures", orbel.JSON{"tags": []any{"a", 1}}), http.StatusUnprocessableEntity,
+		body("errors.tags", []any{"The tags field holds a value of the wrong type."}))
+	want(t, client.Post("/v1/measures", orbel.JSON{"weight": 2.5, "tags": []any{"a"}}), http.StatusCreated,
+		body("data.weight", 2.5))
+}
