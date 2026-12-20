@@ -5,6 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `orbel make:api openapi.json`, design first: each `POST /v1/products` of an OpenAPI document (JSON) with a JSON
+  body becomes the domain `internal/products` and its routes, with the rules read from the schema of the body
+  (`required`, types, `email`/`uri`/`date`/`uuid` formats, `min`/`max`, `enum`). A new version gets
+  `routes/v2.go` and its `app.Version(2, V2)` line; an existing domain is left as it is.
+
+### Changed
+
+- `orbel make:resource` adds the routes call to `V1` itself, and writes the rules of the routes as variables
+  (`createProductRules`, `changeProductRules`) and the example on one line per field.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added

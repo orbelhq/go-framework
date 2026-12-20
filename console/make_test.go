@@ -13,13 +13,11 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := os.Mkdir("routes", 0o750); err != nil {
-		t.Fatal(err)
-	}
+	project(t)
 
 	out, code := run([]string{"make:resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
 
-	if code != 0 || !strings.Contains(out, "Add orderItemRoutes(r, app) to V1") {
+	if code != 0 || !strings.Contains(out, "Added orderItemRoutes(r, app) to V1") {
 		t.Fatalf("make:resource = %d %s", code, out)
 	}
 
@@ -29,6 +27,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		"internal/orderitems/handler.go":         "orderitems *data.Repository[OrderItem]",
 		"internal/orderitems/orderitems_test.go": `"shop/routes"`,
 		"routes/order_items.go":                  `Summary("Show an order item")`,
+		"routes/v1.go":                           "\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}",
 	}
 
 	root, _ := os.OpenRoot(".")

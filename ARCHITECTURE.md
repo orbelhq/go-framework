@@ -31,7 +31,7 @@ Any error                           → application/problem+json (response.go)
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `orbeltest` | `orbeltest.go` | Requests without a server and chained assertions |
-| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go` + `stubs/` | The project command: `about`, `ai:install`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `mcp`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go` + `stubs/` | The project command: `about`, `ai:install`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `make:api`, `mcp`, `check`, `serve`, with `--json` |
 
 ## Extension points
 
