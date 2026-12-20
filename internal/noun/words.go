@@ -4,10 +4,10 @@ package noun
 import "strings"
 
 // plainEndings are the endings that take es in the plural.
-var plainEndings = []string{"s", "x", "ch", "sh"}
+var plainEndings = []string{"s", "x", "z", "ch", "sh"}
 
 // Plural is the English plural of a word in lowercase: user gives users, category categories, address addresses,
-// day days. A word that ends in s, x, ch or sh takes es; a y after a consonant becomes ies.
+// day days. A word that ends in s, x, z, ch or sh takes es; a y after a consonant becomes ies.
 func Plural(word string) string {
 	for _, end := range plainEndings {
 		if strings.HasSuffix(word, end) {
