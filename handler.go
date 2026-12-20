@@ -182,7 +182,7 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 
 	request.session, request.writer = session, w
 
-	return request, a.precondition(w, r, request)
+	return request, a.precondition(w, r)
 }
 
 // write answers 204 for nil, 201 with the Location of what a POST created, 200 otherwise. A GET answers with the

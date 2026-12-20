@@ -66,14 +66,14 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzip bool) 
 
 // precondition answers 412 when the If-Match of a PUT, PATCH or DELETE does not name the current ETag of the
 // resource, read from the GET route of the same path: a client never overwrites a change it has not seen.
-func (a *App) precondition(w http.ResponseWriter, r *http.Request, request *Request) error {
+func (a *App) precondition(w http.ResponseWriter, r *http.Request) error {
 	header := r.Header.Get("If-Match")
 
 	if header == "" || reads(r.Method) || r.Method == http.MethodPost {
 		return nil
 	}
 
-	tag, err := a.currentTag(w, r, request)
+	tag, err := a.currentTag(w, r)
 
 	if err != nil || matchesTag(header, tag) {
 		return err
@@ -84,7 +84,7 @@ func (a *App) precondition(w http.ResponseWriter, r *http.Request, request *Requ
 }
 
 // currentTag is the ETag that GET answers on the path of the request, or the 412 when nothing is there.
-func (a *App) currentTag(w http.ResponseWriter, r *http.Request, request *Request) (string, error) {
+func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error) {
 	changed := problem.New(http.StatusPreconditionFailed, "The resource of If-Match does not exist.")
 	route, params, err := a.match(w, http.MethodGet, resolveVersion(r))
 
@@ -99,7 +99,7 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request, request *Reques
 		get.SetPathValue(name, value)
 	}
 
-	result, err := route.handler(&Request{Request: get, page: request.page, session: request.session})
+	result, err := a.read(get, route)
 
 	if notFound := (*data.NotFoundError)(nil); errors.As(err, &notFound) {
 		return "", changed
@@ -112,4 +112,24 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request, request *Reques
 	content, err := encodeJSON(body(result))
 
 	return entityTag(content), err
+}
+
+// read runs the GET route as a GET request would: with its session and its input, so that If-Match never shows
+// what the GET route keeps from the client.
+func (a *App) read(get *http.Request, route *Route) (any, error) {
+	session, err := a.authenticate(get, route)
+
+	if err != nil {
+		return nil, err
+	}
+
+	request, err := a.request(get, route)
+
+	if err != nil {
+		return nil, err
+	}
+
+	request.session = session
+
+	return route.handler(request)
 }

@@ -100,7 +100,7 @@ func TestABodyAboveItsLimitAnswers413(t *testing.T) {
 
 	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 11<<20))}
 
-	want(t, client.PostForm("/v1/users", form), http.StatusRequestEntityTooLarge,
+	want(t, orbeltest.New(t, avatars).PostForm("/v1/avatars", form), http.StatusRequestEntityTooLarge,
 		body("detail", "The request body is larger than 10 MB."))
 }
 

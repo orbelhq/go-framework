@@ -58,5 +58,6 @@ func TestCorsAnswersPreflightRequests(t *testing.T) {
 	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://app.example.com",
 		"Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "Content-Type"), http.StatusNoContent, header("Access-Control-Allow-Origin", "https://app.example.com"), header("Vary", "Origin"), header("Access-Control-Allow-Methods", "POST"), header("Access-Control-Allow-Headers", "Content-Type"), header("Access-Control-Max-Age", "600"), header("Allow", ""))
 	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://evil.example.com",
-		"Access-Control-Request-Method", "POST"), http.StatusNoContent, header("Access-Control-Allow-Origin", ""), header("Allow", "GET, HEAD, POST, OPTIONS"))
+		"Access-Control-Request-Method", "POST"), http.StatusNoContent, header("Access-Control-Allow-Origin", ""), header("Allow", "GET, HEAD, POST, OPTIONS"), header("Vary", "Origin"))
+	want(t, client.Get("/v1/users"), http.StatusOK, header("Access-Control-Allow-Origin", ""), header("Vary", "Origin"))
 }

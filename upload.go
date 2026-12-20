@@ -15,9 +15,10 @@ import (
 
 var (
 	folderName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
-	extension  = regexp.MustCompile(`^[a-z0-9]{1,8}$`)
-	// runnable lists the extensions a web server could run or a browser could execute: an upload never keeps them.
-	runnable = regexp.MustCompile(`^(php\d?|phtml|phar|pht|phps|cgi|pl|py|rb|sh|exe|html?|xhtml|svg|js|mjs)$`)
+	// kept lists the extensions an upload keeps: images, documents, sound, video and archives, never one that a web
+	// server could run or a browser could render as a page, such as php, html, svg or xml.
+	kept = regexp.MustCompile(`^(jpe?g|png|gif|webp|avif|heic|bmp|tiff?|ico|pdf|txt|csv|md|json|rtf|docx?|xlsx?|pptx?|` +
+		`od[tsp]|mp3|wav|ogg|oga|flac|m4a|aac|mp4|m4v|mov|webm|ogv|avi|mkv|zip|gz|tgz|bz2|xz|7z|rar|tar|epub)$`)
 )
 
 // Upload stores an uploaded file under storage/uploads/{folder} (UPLOAD_PATH) with a random name, and returns its
@@ -40,7 +41,7 @@ func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) 
 func safeExtension(filename string) string {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 
-	if !extension.MatchString(ext) || runnable.MatchString(ext) {
+	if !kept.MatchString(ext) {
 		return ""
 	}
 

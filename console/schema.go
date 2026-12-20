@@ -2,14 +2,19 @@ package console
 
 import (
 	"cmp"
-	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
 
+// maxExample is the longest text example make:api writes: a schema cannot make it allocate more.
+const maxExample = 1000
+
 var (
+	// enumText is a text value of an enum that make:api copies into the code: a word, never Go syntax.
+	enumText = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	// formatRules and typeRules turn an OpenAPI field into the rule of its type.
 	formatRules = map[string]string{"email": "email", "uri": "url", "date": "date", "uuid": "uuid"}
 	typeRules   = map[string]string{"integer": "integer", "number": "numeric", "boolean": "boolean", "array": "array"}
@@ -95,27 +100,44 @@ func (s schema) bounds() []string {
 		}
 	}
 
-	if len(s.Enum) > 0 {
-		values := make([]string, len(s.Enum))
-
-		for i, value := range s.Enum {
-			values[i] = fmt.Sprint(value)
-		}
-
+	if values := s.enum(); len(values) > 0 {
 		rules = append(rules, "oneof="+strings.Join(values, " "))
 	}
 
 	return rules
 }
 
+// enum is the values of the enum as text, when every one is a word or a finite number; nil otherwise, as a value
+// written in the generated code must never be code.
+func (s schema) enum() []string {
+	values := make([]string, len(s.Enum))
+
+	for i, value := range s.Enum {
+		switch value := value.(type) {
+		case string:
+			if !enumText.MatchString(value) {
+				return nil
+			}
+
+			values[i] = value
+		case float64:
+			values[i] = strconv.FormatFloat(value, 'f', -1, 64)
+		default:
+			return nil
+		}
+	}
+
+	return values
+}
+
 // example is a Go value that passes the rules of the schema.
 func (s schema) example(rule string) string {
-	if len(s.Enum) > 0 {
-		if value, ok := s.Enum[0].(string); ok {
-			return strconv.Quote(value)
+	if values := s.enum(); len(values) > 0 {
+		if _, isText := s.Enum[0].(string); isText {
+			return strconv.Quote(values[0])
 		}
 
-		return fmt.Sprint(s.Enum[0])
+		return values[0]
 	}
 
 	switch rule {
@@ -124,7 +146,7 @@ func (s schema) example(rule string) string {
 	case "numeric":
 		return strconv.FormatFloat(within(1.5, s.Minimum, s.Maximum), 'f', -1, 64)
 	case "string":
-		return strconv.Quote(strings.Repeat("a", int(within(3, s.MinLength, s.MaxLength))))
+		return strconv.Quote(strings.Repeat("a", int(min(max(within(3, s.MinLength, s.MaxLength), 0), maxExample))))
 	}
 
 	return examples[rule]

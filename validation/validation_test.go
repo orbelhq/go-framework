@@ -91,6 +91,36 @@ func TestUniqueAsksTheStorage(t *testing.T) {
 	}
 }
 
+func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
+	asked := 0
+
+	validator := validation.Validator{Unique: func(context.Context, string, string, any, int) (bool, error) {
+		asked++
+
+		return true, nil
+	}}
+	rules := validation.Rules{"email": "string|email|unique:users"}
+
+	for _, value := range []any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"} {
+		_, errors, err := validator.Validate(t.Context(), map[string]any{"email": value}, rules, 0)
+
+		if err != nil || len(errors["email"]) == 0 {
+			t.Errorf("Validate(%v) = %v, %v", value, errors, err)
+		}
+	}
+
+	tags := map[string]any{"tags": []any{"a"}}
+
+	if _, errors, err := validator.Validate(t.Context(), tags, validation.Rules{"tags": "array|unique:posts"}, 0); err != nil ||
+		len(errors) > 0 {
+		t.Errorf("Validate(array) = %v, %v", errors, err)
+	}
+
+	if asked != 0 {
+		t.Errorf("unique asked the storage %d times about values a column cannot hold", asked)
+	}
+}
+
 func TestQueryCastsTextToTheTypeOfTheRules(t *testing.T) {
 	query := map[string][]string{"id": {"3"}, "price": {"9.5"}, "active": {"true"}, "name": {"7"}, "page": {"x"}}
 	rules := validation.Rules{"id": "integer", "price": "numeric", "active": "boolean", "name": "string"}

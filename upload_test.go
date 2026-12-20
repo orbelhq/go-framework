@@ -94,7 +94,7 @@ func TestAnUploadIsValidated(t *testing.T) {
 func TestARunnableExtensionIsNeverKept(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext"} {
+	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.shtml", "ada.jsp", "ada.aspx"} {
 		response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
 		want(t, response, http.StatusCreated)
 		path, _ := jsonPath(t, response, "data.path").(string)
@@ -188,4 +188,18 @@ func TestAnUploadReportsAFolderItCannotWriteIn(t *testing.T) {
 	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("Upload() = %v, want a permission error", err)
 	}
+}
+
+func TestARouteWithoutFilesRefusesAMultipartForm(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	want(t, client.PostForm("/v1/users", orbeltest.Form{"email": "ada@example.com", "name": "Ada"}),
+		http.StatusUnsupportedMediaType, body("detail", "Send the body as application/json."))
+	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", "text/plain"), http.StatusUnsupportedMediaType)
+	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", "application/x-www-form-urlencoded"),
+		http.StatusUnsupportedMediaType)
+	want(t, client.Get("/v1/users"), http.StatusOK, body("meta.total", 0))
+	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", ""), http.StatusUnprocessableEntity)
+	want(t, client.Request("POST", "/v1/users", orbel.JSON{"name": "Ada"}, "Content-Type", ""),
+		http.StatusUnsupportedMediaType)
 }

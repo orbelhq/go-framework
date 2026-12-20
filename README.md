@@ -64,7 +64,7 @@ in between, so that no client overwrites a change it has not seen.
 
 ## Requirements
 
-Go 1.26 or later. No other dependency, except the driver of your database when you use one.
+Go 1.26.12 or later (the first 1.26 release without a known vulnerability of the standard library). No other dependency, except the driver of your database when you use one.
 
 ## Contributing
 

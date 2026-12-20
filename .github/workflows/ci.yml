@@ -94,6 +94,14 @@ jobs:
       - name: No known vulnerability in the code, the dependencies or Go
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
+      # The oldest Go that go.mod allows must have no known vulnerability either.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: No known vulnerability with the oldest Go of go.mod
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
   single-commit:
     name: Single commit
     if: github.event_name == 'pull_request'

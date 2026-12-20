@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -40,13 +41,11 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	tools := a.tools(r)
-
-	if len(tools.routes) == 0 {
+	if !slices.ContainsFunc(a.routes, func(route *Route) bool { return route.isTool }) {
 		return false
 	}
 
-	a.answerMCP(w, r, tools)
+	a.answerMCP(w, r, a.tools(r))
 
 	return true
 }
@@ -60,7 +59,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return
 	}
 
-	content, err := readBody(r)
+	content, err := readMessage(r)
 
 	if err != nil {
 		a.writeError(w, r, err)
@@ -79,11 +78,39 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 	writeJSON(w, r, http.StatusOK, "application/json", response)
 }
 
+// readMessage reads the JSON-RPC message of POST /mcp. It must be sent as application/json, which a page of another
+// site cannot send without a CORS preflight, and from no other origin than the API itself: a browser tab of another
+// site, or of a DNS name rebound to a local API, never calls a tool.
+func readMessage(r *http.Request) ([]byte, error) {
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
+		return nil, problem.New(http.StatusUnsupportedMediaType, "Send MCP messages as application/json.")
+	}
+
+	if origin := r.Header.Get("Origin"); origin != "" && !sameOrigin(origin, r.Host) {
+		return nil, problem.New(http.StatusForbidden, "MCP messages from another origin are refused.")
+	}
+
+	return readBody(r)
+}
+
+// sameOrigin tells whether the Origin header names the host the request was sent to.
+func sameOrigin(origin, host string) bool {
+	parsed, err := url.Parse(origin)
+
+	return err == nil && parsed.Host != "" && strings.EqualFold(parsed.Host, host)
+}
+
+// tools are the routes marked with MCP() that the request may call: a route that requires a session is only
+// listed for a request that has one.
 func (a *App) tools(r *http.Request) routeTools {
 	tools := routeTools{app: a, request: r}
 
 	for _, route := range a.routes {
-		if route.isTool {
+		if !route.isTool {
+			continue
+		}
+
+		if _, err := a.authenticate(r, route); err == nil || !route.requiresSession {
 			tools.routes = append(tools.routes, route)
 		}
 	}
@@ -114,8 +141,9 @@ func (t routeTools) List() []mcp.Tool {
 func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, bool) {
 	for _, route := range t.routes {
 		if route.toolName() == name {
+			// The tool goes through the middlewares, as the HTTP request of its route would.
 			recorder := httptest.NewRecorder()
-			t.app.route(recorder, t.toRequest(ctx, route, arguments))
+			t.app.chain.ServeHTTP(recorder, t.toRequest(ctx, route, arguments))
 			result := mcp.Text(recorder.Body.String(), recorder.Code >= http.StatusBadRequest)
 
 			var data map[string]any
@@ -157,6 +185,8 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 	request.Method, request.URL, request.RequestURI = route.Method, target, ""
 	request.Body, request.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	request.Header.Set("Content-Type", "application/json")
+	// The result is put in the JSON-RPC answer as text: it must not be compressed.
+	request.Header.Del("Accept-Encoding")
 
 	return request
 }
