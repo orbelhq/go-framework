@@ -113,3 +113,15 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 		t.Errorf("output = %s, code = %d, want 1", out, code)
 	}
 }
+
+func TestCacheClearEmptiesTheCache(t *testing.T) {
+	t.Setenv("CACHE_PATH", t.TempDir())
+
+	if out, code := run([]string{"cache:clear", "--json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
+		t.Errorf("output = %s, code = %d", out, code)
+	}
+
+	if out, _ := run([]string{"cache:clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
+		t.Errorf("output = %s", out)
+	}
+}

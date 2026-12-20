@@ -9,6 +9,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `app.Deprecate(1, "2026-12-20", "2027-07-01")` deprecates a version: its responses carry `Deprecation`
   (RFC 9745) and, when a sunset date is given, `Sunset` (RFC 8594).
+- `app.Cache`: values kept for a while in `storage/cache` (`CACHE_PATH`), one JSON file per key, shared by every
+  process. `Get`, `Set` with a duration, `Delete`, `Clear`, and `cache.Remember(app.Cache, key, ttl, compute)`.
+  `orbel cache:clear` empties it.
 
 ## [0.3.0] - 2026-12-20
 
