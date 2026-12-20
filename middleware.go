@@ -20,8 +20,8 @@ func (a *App) Use(middlewares ...Middleware) {
 	}
 }
 
-// exposed are the response headers a browser script may read.
-const exposed = "Location, Deprecation, Sunset, Retry-After, " +
+// exposedHeaders are the response headers a browser script may read.
+const exposedHeaders = "Location, Deprecation, Sunset, Retry-After, " +
 	"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"
 
 // corsMaxAge is how long, in seconds, a browser keeps the answer to a preflight request.
@@ -45,7 +45,7 @@ func CORS(origins ...string) Middleware {
 				return
 			}
 
-			withOrigin(w.Header(), origin)
+			setOrigin(w.Header(), origin)
 
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				preflight(w, r)
@@ -53,7 +53,7 @@ func CORS(origins ...string) Middleware {
 				return
 			}
 
-			w.Header().Set("Access-Control-Expose-Headers", exposed)
+			w.Header().Set("Access-Control-Expose-Headers", exposedHeaders)
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -70,7 +70,7 @@ func preflight(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func withOrigin(header http.Header, origin string) {
+func setOrigin(header http.Header, origin string) {
 	header.Set("Access-Control-Allow-Origin", origin)
 
 	if origin != "*" {

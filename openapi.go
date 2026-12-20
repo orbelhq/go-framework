@@ -81,16 +81,15 @@ func (route *Route) pathParameters() []JSON {
 	var parameters []JSON
 
 	for _, segment := range route.segments {
-		name, ok := strings.CutPrefix(segment, "{")
+		name, isParam := parameter(segment)
 
-		if !ok {
+		if !isParam {
 			continue
 		}
 
-		name = strings.TrimSuffix(name, "}")
 		schema := JSON{"type": "string"}
 
-		if isInteger(name) {
+		if isID(name) {
 			schema = JSON{"type": "integer"}
 		}
 
@@ -112,9 +111,11 @@ func (route *Route) responses() JSON {
 		responses["200"] = JSON{"description": "Success, in the data envelope"}
 	}
 
-	for _, status := range []string{"200", "201"} {
-		if response, ok := responses[status].(JSON); ok && route.responseSchema() != nil {
-			response["content"] = JSON{"application/json": JSON{"schema": route.responseSchema()}}
+	if schema := route.responseSchema(); schema != nil {
+		for _, status := range []string{"200", "201"} {
+			if response, ok := responses[status].(JSON); ok {
+				response["content"] = JSON{"application/json": JSON{"schema": schema}}
+			}
 		}
 	}
 

@@ -21,18 +21,24 @@ type Rules = map[string]string
 // Collection turns a page of models into a page of resources: orbel.Collection(users, Resource). It is
 // rendered as {"data": [...], "meta": {"page": 1, "per_page": 20, "total": 53, "last_page": 3}}.
 func Collection[T, U any](page data.Paginated[T], resource func(T) U) data.Paginated[U] {
-	return data.Map(page, resource)
+	items := make([]U, len(page.Items))
+
+	for i, item := range page.Items {
+		items[i] = resource(item)
+	}
+
+	return data.Paginated[U]{Items: items, Total: page.Total, Page: page.Page}
 }
 
 type paginated interface {
 	Meta() map[string]int
-	Values() any
+	Data() any
 }
 
 // body is the envelope of a successful response: {"data": ...}, with "meta" for a page.
 func body(result any) map[string]any {
 	if page, ok := result.(paginated); ok {
-		return map[string]any{"data": page.Values(), "meta": page.Meta()}
+		return map[string]any{"data": page.Data(), "meta": page.Meta()}
 	}
 
 	return map[string]any{"data": result}

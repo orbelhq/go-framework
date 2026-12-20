@@ -94,11 +94,7 @@ func commands() []command {
 
 // Run runs the command and returns its exit code.
 func (c *Console) Run(ctx context.Context) int {
-	name := "list"
-
-	if len(c.args) > 0 {
-		name = c.args[0]
-	}
+	name := c.argument(0, "list")
 
 	for _, command := range commands() {
 		if command.name == name {
@@ -235,6 +231,15 @@ func (c *Console) print(value any) int {
 	}
 
 	return 0
+}
+
+// argument is the argument at index i of the command line, or fallback when there is none.
+func (c *Console) argument(i int, fallback string) string {
+	if i < len(c.args) {
+		return c.args[i]
+	}
+
+	return fallback
 }
 
 func (c *Console) line(format string, args ...any) {

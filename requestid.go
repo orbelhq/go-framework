@@ -26,9 +26,9 @@ func requestID(r *http.Request) string {
 	return id
 }
 
-// identify gives the request its id: the X-Request-Id header of the client when it is safe, a new random id
+// withRequestID gives the request its id: the X-Request-Id header of the client when it is safe, a new random id
 // otherwise. Every response carries it.
-func identify(w http.ResponseWriter, r *http.Request) *http.Request {
+func withRequestID(w http.ResponseWriter, r *http.Request) *http.Request {
 	id := r.Header.Get("X-Request-Id")
 
 	if !safeID.MatchString(id) {

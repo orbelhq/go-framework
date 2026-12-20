@@ -99,7 +99,7 @@ func sessionKey(token string) string {
 // RequireSession lets a request reach the handler only with a valid Authorization: Bearer <token>, otherwise 401.
 // The handler reads the session with r.Session().
 func (route *Route) RequireSession() *Route {
-	route.session = true
+	route.requiresSession = true
 
 	return route
 }
@@ -112,7 +112,7 @@ func (r *Request) Session() *Session {
 // authenticate finds the session of a route that requires one: by the bearer token, or by the session cookie with
 // SESSION_COOKIE=true, which needs the X-CSRF-Token header on a request that changes something.
 func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
-	if !route.session {
+	if !route.requiresSession {
 		return nil, nil
 	}
 

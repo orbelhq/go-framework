@@ -26,7 +26,7 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 		return app, nil
 	})
 
-	client.Get("/v1/users").AssertOk().AssertHeader("RateLimit-Limit", "2").AssertHeader("RateLimit-Remaining", "1")
+	client.Get("/v1/users").AssertOK().AssertHeader("RateLimit-Limit", "2").AssertHeader("RateLimit-Remaining", "1")
 	client.Get("/v1/missing").AssertNotFound().AssertHeader("RateLimit-Remaining", "0")
 
 	limited := client.Get("/v1/users").AssertStatus(429).AssertHeader("RateLimit-Remaining", "0").
@@ -34,7 +34,7 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 	reset := limited.Recorder.Header().Get("RateLimit-Reset")
 
 	limited.AssertHeader("Retry-After", reset).AssertJSONPath("detail", "Retry in "+reset+" seconds.")
-	client.Get("/health").AssertOk().AssertHeader("RateLimit-Limit", "")
+	client.Get("/health").AssertOK().AssertHeader("RateLimit-Limit", "")
 }
 
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
@@ -85,9 +85,9 @@ func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
 	})
 
 	dir := os.Getenv("CACHE_PATH")
-	client.Get("/v1/users").AssertOk()
+	client.Get("/v1/users").AssertOK()
 	time.Sleep(1100 * time.Millisecond)
-	client.Get("/v1/users").AssertOk().AssertHeader("RateLimit-Remaining", "4")
+	client.Get("/v1/users").AssertOK().AssertHeader("RateLimit-Remaining", "4")
 
 	if files, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(files) != 1 {
 		t.Errorf("cache files = %v, want one", files)

@@ -20,21 +20,21 @@ type Handler func(r *Request) (any, error)
 // Router declares the routes of one version of the API, served under /v{n}.
 type Router struct {
 	version int
-	routes  *[]*Route
+	app     *App
 }
 
 // Route is one method and path of the API, with its handler, summary and rules.
 type Route struct {
-	Method   string
-	Path     string
-	Version  int
-	handler  Handler
-	summary  string
-	rules    Rules
-	session  bool
-	mcp      bool
-	example  any
-	segments []string
+	Method          string
+	Path            string
+	Version         int
+	handler         Handler
+	summary         string
+	rules           Rules
+	requiresSession bool
+	isTool          bool
+	example         any
+	segments        []string
 }
 
 // Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
@@ -66,7 +66,7 @@ func (r *Router) add(method, path string, handler Handler) *Route {
 	full := fmt.Sprintf("/v%d/%s", r.version, strings.Trim(path, "/"))
 	route := &Route{Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler}
 	route.segments = strings.Split(route.Path, "/")
-	*r.routes = append(*r.routes, route)
+	r.app.routes = append(r.app.routes, route)
 
 	return route
 }
@@ -108,35 +108,35 @@ func (route *Route) match(segments []string) (map[string]string, bool) {
 	params := map[string]string{}
 
 	for i, segment := range route.segments {
-		name, isParam := strings.CutPrefix(segment, "{")
+		name, isParam := parameter(segment)
 
-		if !isParam {
-			if segment != segments[i] {
-				return nil, false
-			}
-
-			continue
-		}
-
-		name = strings.TrimSuffix(name, "}")
-
-		if isInteger(name) && !integerSegment.MatchString(segments[i]) {
+		switch {
+		case !isParam && segment != segments[i]:
 			return nil, false
+		case isParam && isID(name) && !integerSegment.MatchString(segments[i]):
+			return nil, false
+		case isParam:
+			params[name] = segments[i]
 		}
-
-		params[name] = segments[i]
 	}
 
 	return params, true
 }
 
-// isInteger is true for the parameters that hold an id: {id} and {user_id}.
-func isInteger(name string) bool {
+// parameter is the name of a path parameter, "id" for the segment {id}; false for a fixed segment.
+func parameter(segment string) (string, bool) {
+	name, isParam := strings.CutPrefix(segment, "{")
+
+	return strings.TrimSuffix(name, "}"), isParam
+}
+
+// isID is true for the parameters that hold an id, which only match integers: {id} and {user_id}.
+func isID(name string) bool {
 	return name == "id" || strings.HasSuffix(name, "_id")
 }
 
-// allowed lists the methods of the routes, with HEAD next to GET and OPTIONS last.
-func allowed(routes []*Route) []string {
+// allowedMethods lists the methods of the routes, with HEAD next to GET and OPTIONS last.
+func allowedMethods(routes []*Route) []string {
 	var methods []string
 
 	for _, route := range routes {
@@ -157,8 +157,8 @@ func (route *Route) path(params map[string]string) string {
 	segments := make([]string, len(route.segments))
 
 	for i, segment := range route.segments {
-		if name, ok := strings.CutPrefix(segment, "{"); ok {
-			segment = params[strings.TrimSuffix(name, "}")]
+		if name, isParam := parameter(segment); isParam {
+			segment = params[name]
 		}
 
 		segments[i] = segment

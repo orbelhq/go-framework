@@ -3,6 +3,8 @@ package orbel
 import (
 	"encoding/json"
 	"math"
+
+	"github.com/orbelhq/go-framework/data"
 )
 
 // Returns documents the response of the route in the OpenAPI document with an example: its schema is read from
@@ -37,7 +39,7 @@ func (route *Route) responseSchema() JSON {
 			properties["data"] = JSON{"type": "array", "items": withExample(schemaOf(items[0]), items[0])}
 		}
 
-		meta := map[string]any{"page": 1, "per_page": 20, "total": 1, "last_page": 1}
+		meta := map[string]any{"page": 1, "per_page": data.DefaultSize, "total": 1, "last_page": 1}
 		properties["meta"] = schemaOf(meta)
 	}
 

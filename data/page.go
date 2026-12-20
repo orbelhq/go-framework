@@ -31,18 +31,7 @@ func (p Paginated[T]) Meta() map[string]int {
 	return map[string]int{"page": p.Page.Number, "per_page": p.Page.Size, "total": p.Total, "last_page": last}
 }
 
-// Map turns each item into something else, usually a resource: data.Map(users, users.Resource).
-func Map[T, U any](page Paginated[T], convert func(T) U) Paginated[U] {
-	items := make([]U, len(page.Items))
-
-	for i, item := range page.Items {
-		items[i] = convert(item)
-	}
-
-	return Paginated[U]{Items: items, Total: page.Total, Page: page.Page}
-}
-
-// Values returns the items as any, for the response.
-func (p Paginated[T]) Values() any {
+// Data returns the items as any: the "data" of the response, beside its "meta".
+func (p Paginated[T]) Data() any {
 	return p.Items
 }
