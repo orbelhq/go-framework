@@ -1,0 +1,102 @@
+package database_test
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/orbelhq/go-framework/database"
+)
+
+func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T) {
+	// SQLite reads $1 and $2 too: it stands in for PostgreSQL.
+	db, dir := open(t), t.TempDir()
+	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+
+	if applied, err := database.Migrate(t.Context(), db, "postgres", dir); err != nil || len(applied) != 1 {
+		t.Errorf("Migrate = %v, %v, want 0001_create_users.sql", applied, err)
+	}
+}
+
+func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
+	db, dir, outside := open(t), t.TempDir(), t.TempDir()
+	write(t, outside, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+
+	if err := os.Symlink(filepath.Join(outside, "0001_create_users.sql"), filepath.Join(dir, "0001.sql")); err != nil {
+		t.Fatal(err)
+	}
+
+	if applied, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil || len(applied) != 0 {
+		t.Errorf("Migrate = %v, %v, want the link refused", applied, err)
+	}
+}
+
+func TestStatusReportsAFolderNameThatIsNotAPattern(t *testing.T) {
+	if _, err := database.Status(t.Context(), open(t), "["); err == nil {
+		t.Error("Status globbed a malformed pattern")
+	}
+}
+
+func TestStatusReportsAMigrationsTableItCannotRead(t *testing.T) {
+	for name, table := range map[string]string{
+		"without applied_at": "CREATE TABLE migrations (name TEXT)",
+		"with a null date":   "CREATE TABLE migrations (name TEXT, applied_at TEXT); INSERT INTO migrations VALUES ('a', NULL)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := open(t)
+
+			if _, err := db.ExecContext(t.Context(), table); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := database.Status(t.Context(), db, t.TempDir()); err == nil {
+				t.Error("Status read the migrations table")
+			}
+		})
+	}
+}
+
+func TestCreateReportsAFolderItCannotMake(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "migrations")
+	write(t, filepath.Dir(file), "migrations", "")
+
+	if _, err := database.Create(file, "create_users"); err == nil {
+		t.Error("Create made a folder over a file")
+	}
+}
+
+func TestMigrateReportsATransactionItCannotBegin(t *testing.T) {
+	db := sql.OpenDB(noTransactions{base: open(t).Driver(), name: filepath.Join(t.TempDir(), "app.sqlite")})
+	defer func() { _ = db.Close() }()
+
+	dir := t.TempDir()
+	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+
+	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); !errors.Is(err, errNoTransactions) {
+		t.Errorf("Migrate = %v, want %v", err, errNoTransactions)
+	}
+}
+
+var errNoTransactions = errors.New("no transactions")
+
+// noTransactions is a SQLite database whose connections refuse to begin a transaction.
+type noTransactions struct {
+	base driver.Driver
+	name string
+}
+
+func (d noTransactions) Connect(context.Context) (driver.Conn, error) {
+	conn, err := d.base.Open(d.name)
+
+	return noBegin{Conn: conn}, err
+}
+
+func (d noTransactions) Driver() driver.Driver { return d.base }
+
+type noBegin struct{ driver.Conn }
+
+func (noBegin) Begin() (driver.Tx, error) { return nil, errNoTransactions }

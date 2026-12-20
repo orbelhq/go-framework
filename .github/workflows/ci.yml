@@ -71,12 +71,12 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Statement coverage is 90 % at least
+      # A block counts as run when the test of any package runs it; the job lists every block that none runs.
+      - name: Every statement is covered
         run: |
           go test -coverpkg=./... -coverprofile=coverage.out ./...
-          total=$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
-          echo "Coverage: $total %, 90 % at least"
-          awk -v total="$total" 'BEGIN { exit (total < 90) }'
+          go tool cover -func=coverage.out | tail -n 1
+          awk 'NR > 1 { runs[$1] += $3 } END { for (block in runs) if (runs[block] == 0) { print "Not covered: " block; missed = 1 } exit missed }' coverage.out
 
   security:
     name: Security

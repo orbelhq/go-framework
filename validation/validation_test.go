@@ -114,7 +114,7 @@ func TestAnUnknownRulePanics(t *testing.T) {
 }
 
 func TestAWrongArgumentPanics(t *testing.T) {
-	for _, rules := range []string{"max", "max:eighty", "min:1,2", "in", "unique"} {
+	for _, rules := range []string{"max", "max:eighty", "max:Inf", "min:NaN", "min:1,2", "in", "unique"} {
 		t.Run(rules, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {

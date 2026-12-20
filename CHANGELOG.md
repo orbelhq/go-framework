@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A rule `min` or `max` refuses `Inf` and `NaN` at declaration, like any argument that is not a number: the OpenAPI
+  document could not encode them.
+- CI requires every statement to be covered, from 90 % before.
+
 ### Security
 
 - `Throttle` counts an IPv6 client by its `/64` network, so that a client cannot get a new counter by changing its

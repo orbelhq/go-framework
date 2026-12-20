@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -172,11 +173,7 @@ func scanRows(rows *sql.Rows) ([]Row, error) {
 		}
 	}
 
-	if err != nil {
-		return nil, err
-	}
-
-	return result, rows.Err()
+	return result, errors.Join(err, rows.Err())
 }
 
 // toRow keeps the values as JSON reads them: text for bytes, int for integers.

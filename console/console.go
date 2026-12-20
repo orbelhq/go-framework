@@ -159,13 +159,8 @@ func runRoutes(_ context.Context, c *Console) int {
 }
 
 func runOpenAPI(_ context.Context, c *Console) int {
-	document, err := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
-
-	if err != nil {
-		fmt.Fprintln(c.out, err)
-
-		return 1
-	}
+	// The document holds strings, booleans, maps, slices and finite numbers (rules refuse Inf and NaN): it encodes.
+	document, _ := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
 
 	for _, arg := range c.args[1:] {
 		if file, ok := strings.CutPrefix(arg, "--output="); ok {

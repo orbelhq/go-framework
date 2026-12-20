@@ -15,7 +15,10 @@ import (
 )
 
 //go:embed stubs/*.tmpl
-var stubs embed.FS
+var stubFiles embed.FS
+
+// stubs are the templates of make:resource, named model.go.tmpl, handler.go.tmpl...
+var stubs = template.Must(template.ParseFS(stubFiles, "stubs/*.tmpl"))
 
 var (
 	modelName  = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
@@ -219,16 +222,11 @@ func (d domain) write() ([]string, error) {
 	return files, nil
 }
 
+// render writes the stub filled with the domain, formatted, at path.
 func (d domain) render(stub, path string) error {
-	parsed, err := template.ParseFS(stubs, "stubs/"+stub+".go.tmpl")
-
-	if err != nil {
-		return err
-	}
-
 	var source bytes.Buffer
 
-	if err := parsed.Execute(&source, d); err != nil {
+	if err := stubs.ExecuteTemplate(&source, stub+".go.tmpl", d); err != nil {
 		return err
 	}
 
