@@ -163,6 +163,7 @@ func TestACanceledContextStopsTheCache(t *testing.T) {
 		"Set":    store.Set(ctx, "key", 1, 0),
 		"Delete": store.Delete(ctx, "key"),
 		"Clear":  store.Clear(ctx),
+		"Prune":  store.Prune(ctx),
 	} {
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("%s = %v, want context.Canceled", name, err)
@@ -171,5 +172,49 @@ func TestACanceledContextStopsTheCache(t *testing.T) {
 
 	if _, err := store.Get(ctx, "key", &value); !errors.Is(err, context.Canceled) {
 		t.Errorf("Get = %v, want context.Canceled", err)
+	}
+}
+
+func TestPruneRemovesOnlyTheExpiredAndDamagedEntries(t *testing.T) {
+	dir := t.TempDir()
+	store := cache.New(dir)
+
+	for key, ttl := range map[string]time.Duration{"forever": 0, "later": time.Hour, "gone": time.Nanosecond} {
+		if err := store.Set(t.Context(), key, key, ttl); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sum := sha256.Sum256([]byte("damaged"))
+	files := map[string]string{hex.EncodeToString(sum[:]) + ".json": "{garbage", "openapi.json": "{garbage"}
+
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	time.Sleep(time.Millisecond)
+
+	if err := store.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if left, _ := os.ReadDir(dir); len(left) != 3 {
+		t.Errorf("Prune left %d files, want forever, later and openapi.json", len(left))
+	}
+
+	var value string
+
+	for _, key := range []string{"forever", "later"} {
+		if found, err := store.Get(t.Context(), key, &value); !found || err != nil {
+			t.Errorf("Get(%s) after Prune = %v, %v", key, found, err)
+		}
+	}
+}
+
+func TestPruneOfACacheNeverWrittenDoesNothing(t *testing.T) {
+	if err := cache.New(filepath.Join(t.TempDir(), "none")).Prune(t.Context()); err != nil {
+		t.Errorf("Prune = %v, want nil", err)
 	}
 }

@@ -93,13 +93,7 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 		return err
 	}
 
-	err := os.Remove(c.file(key))
-
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-
-	return err
+	return ignoreMissing(os.Remove(c.file(key)))
 }
 
 // Clear removes every key. It only removes the files the cache wrote, named by the SHA-256 of their key, so that a
@@ -115,6 +109,61 @@ func (c *Cache) Clear(ctx context.Context) error {
 		if entryName.MatchString(filepath.Base(file)) {
 			err = errors.Join(err, os.Remove(file))
 		}
+	}
+
+	return err
+}
+
+// Prune removes the expired and damaged entries, which Get only removes when it reads them: a session never used
+// again or the counter of a client gone would stay on disk until orbel cache:clear.
+func (c *Cache) Prune(ctx context.Context) error {
+	root, err := os.OpenRoot(c.dir)
+
+	if errors.Is(err, fs.ErrNotExist) {
+		return ctx.Err()
+	}
+
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = root.Close() }()
+
+	files, err := fs.Glob(root.FS(), "*.json")
+
+	for _, name := range files {
+		if ctx.Err() != nil {
+			break
+		}
+
+		if entryName.MatchString(name) && expired(root, name) {
+			err = errors.Join(err, ignoreMissing(root.Remove(name)))
+		}
+	}
+
+	return errors.Join(ctx.Err(), err)
+}
+
+// expired tells whether the entry in the file is past its time, or damaged.
+func expired(root *os.Root, name string) bool {
+	content, err := root.ReadFile(name)
+
+	if err != nil {
+		return false
+	}
+
+	var stored entry
+
+	if json.Unmarshal(content, &stored) != nil {
+		return true
+	}
+
+	return !stored.Expires.IsZero() && !time.Now().Before(stored.Expires)
+}
+
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
 
 	return err
