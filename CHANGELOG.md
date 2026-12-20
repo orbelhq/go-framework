@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A damaged cache file is read as a missing entry, which the next `Set` replaces, as in PHP: a damaged entry of the
+  rate limit answered `500` to its client until the window ended.
+
 ## [0.8.2] - 2026-12-20
 
 ### Fixed
