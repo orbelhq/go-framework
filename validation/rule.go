@@ -64,7 +64,7 @@ func (r Rule) misuse() string {
 			return r.Name + " takes one number, such as " + r.Name + ":80"
 		}
 
-		if _, err := strconv.ParseFloat(r.Arguments[0], 64); err != nil {
+		if number, err := strconv.ParseFloat(r.Arguments[0], 64); err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
 			return r.Name + " takes a number, not " + strconv.Quote(r.Arguments[0])
 		}
 	case "in":

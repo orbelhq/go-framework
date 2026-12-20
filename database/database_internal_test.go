@@ -2,6 +2,7 @@ package database
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -28,5 +29,13 @@ func TestOnlyTheMigrationsRunSeveralStatementsOnMySQL(t *testing.T) {
 
 	if got, want := source(address, "mysql", true), "ada@tcp(db:3306)/shop?multiStatements=true&parseTime=true"; got != want {
 		t.Errorf("source for the migrations = %q, want %q", got, want)
+	}
+}
+
+func TestTheMySQLSourceKeepsThePassword(t *testing.T) {
+	address := &url.URL{Scheme: "mysql", User: url.UserPassword("ada", "pa55"), Host: "db", Path: "/shop"}
+
+	if got := source(address, "mysql", false); !strings.HasPrefix(got, "ada:pa55@tcp(db:3306)/shop?") {
+		t.Errorf("source = %q, want the password after the user", got)
 	}
 }

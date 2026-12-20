@@ -77,14 +77,10 @@ func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 	writer := multipart.NewWriter(&body)
 
 	for _, field := range slices.Sorted(maps.Keys(form)) {
-		if err := writeField(writer, field, form[field]); err != nil {
-			c.t.Fatalf("cannot write the form: %v", err)
-		}
+		writeField(writer, field, form[field])
 	}
 
-	if err := writer.Close(); err != nil {
-		c.t.Fatalf("cannot write the form: %v", err)
-	}
+	_ = writer.Close()
 
 	request := httptest.NewRequestWithContext(c.t.Context(), http.MethodPost, path, &body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
@@ -106,20 +102,19 @@ func File(name string, content []byte) FormFile {
 	return FormFile{Name: name, Content: content}
 }
 
-func writeField(writer *multipart.Writer, field string, value any) error {
+// writeField adds a text field or a file to the form. A multipart writer on a bytes.Buffer cannot fail: the buffer
+// grows as needed.
+func writeField(writer *multipart.Writer, field string, value any) {
 	file, ok := value.(FormFile)
 
 	if !ok {
-		return writer.WriteField(field, fmt.Sprint(value))
+		_ = writer.WriteField(field, fmt.Sprint(value))
+
+		return
 	}
 
-	part, err := writer.CreateFormFile(field, file.Name)
-
-	if err == nil {
-		_, err = part.Write(file.Content)
-	}
-
-	return err
+	part, _ := writer.CreateFormFile(field, file.Name)
+	_, _ = part.Write(file.Content)
 }
 
 // Delete sends a DELETE request.
