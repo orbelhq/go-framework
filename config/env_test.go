@@ -39,3 +39,23 @@ func TestAMissingFileIsEmpty(t *testing.T) {
 		t.Errorf("env = %v, err = %v", env, err)
 	}
 }
+
+func TestIntReadsAnInteger(t *testing.T) {
+	t.Setenv("SESSION_LIFETIME", "60")
+
+	env := config.Env{}
+
+	if env.Int("SESSION_LIFETIME", 7200) != 60 || env.Int("MISSING", 7200) != 7200 {
+		t.Error("Int does not read SESSION_LIFETIME")
+	}
+
+	t.Setenv("SESSION_LIFETIME", "soon")
+
+	defer func() {
+		if recover() == nil {
+			t.Error("Int accepted soon")
+		}
+	}()
+
+	env.Int("SESSION_LIFETIME", 7200)
+}

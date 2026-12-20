@@ -12,8 +12,9 @@ import (
 type Request struct {
 	*http.Request
 
-	input Input
-	page  data.Page
+	input   Input
+	page    data.Page
+	session *Session
 }
 
 // ID is the {id} of the path.
