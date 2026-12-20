@@ -11,10 +11,12 @@ func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 	{{.Variable}} := {{.Package}}.NewHandler(app)
 
 	r.Get("/{{.Path}}", {{.Variable}}.List).
-		Summary("List the {{.Plural}}")
+		Summary("List the {{.Plural}}").
+		Returns([]orbel.JSON{ {{- .Package}}.Example})
 
 	r.Get("/{{.Path}}/{id}", {{.Variable}}.Get).
-		Summary("Show {{.A}}")
+		Summary("Show {{.A}}").
+		Returns({{.Package}}.Example)
 
 	r.Post("/{{.Path}}", {{.Variable}}.Create).
 		Summary("Create {{.A}}").
@@ -22,7 +24,8 @@ func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 {{- range .Fields}}
 			"{{.JSON}}": "required|{{.Rule}}",
 {{- end}}
-		})
+		}).
+		Returns({{.Package}}.Example)
 
 	r.Patch("/{{.Path}}/{id}", {{.Variable}}.Update).
 		Summary("Change {{.A}}").
@@ -30,7 +33,8 @@ func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 {{- range .Fields}}
 			"{{.JSON}}": "{{.Rule}}",
 {{- end}}
-		})
+		}).
+		Returns({{.Package}}.Example)
 
 	r.Delete("/{{.Path}}/{id}", {{.Variable}}.Delete).
 		Summary("Delete {{.A}}")

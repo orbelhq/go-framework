@@ -19,7 +19,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 
 	out, code := run([]string{"make:resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
 
-	if code != 0 || !strings.Contains(out, "Add orderItems(r, app) to V1") {
+	if code != 0 || !strings.Contains(out, "Add orderItemRoutes(r, app) to V1") {
 		t.Fatalf("make:resource = %d %s", code, out)
 	}
 
@@ -39,7 +39,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		}
 	}
 
-	if out, _ := run([]string{"make:resource", "Tag", "name:string", "--json"}, nil); !strings.Contains(out, `"routes":"tags(r, app)"`) {
+	if out, _ := run([]string{"make:resource", "Tag", "name:string", "--json"}, nil); !strings.Contains(out, `"routes":"tagRoutes(r, app)"`) {
 		t.Errorf("make:resource --json = %s", out)
 	}
 

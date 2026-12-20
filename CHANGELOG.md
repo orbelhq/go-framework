@@ -22,7 +22,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel up`, `orbel down` and `orbel logs` run `docker compose` with the other arguments.
 - `orbel make:resource OrderItem name:string price:float in_stock:bool` writes a domain: the model, the resource,
   the handler and an HTTP test in `internal/orderitems/`, and its routes in `routes/order_items.go`, served by
-  adding `orderItems(r, app)` to `V1`. Field types are `string`, `int`, `float` and `bool`.
+  adding `orderItemRoutes(r, app)` to `V1`, with an `Example` for `.Returns(...)`. Field types are `string`, `int`,
+  `float` and `bool`.
 - Uploads: a `multipart/form-data` body (10 MB at most) gives its fields, typed by their rules, and its files.
   The rules `file` and `image` (JPEG, PNG, GIF or WebP, read from the content), `max:2048` in KB for a file,
   `r.Input().File("avatar")`, and `app.Upload(file, "avatars")` that stores it in `storage/uploads/avatars`
@@ -36,6 +37,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `orbeltest.New` gives each test its own empty cache (`CACHE_PATH`), as it does for the storage and uploads.
 - `415` reads "Send the body as application/json, or multipart/form-data with files.", as in the PHP core.
 
 ## [0.5.0] - 2026-12-20
