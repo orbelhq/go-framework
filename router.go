@@ -13,8 +13,8 @@ import (
 
 var integerSegment = regexp.MustCompile(`^[0-9]+$`)
 
-// Action answers a route: it returns what goes in {"data": ...}, or an error.
-type Action func(r *Request) (any, error)
+// Handler answers a route: it returns what goes in {"data": ...}, or an error.
+type Handler func(r *Request) (any, error)
 
 // Router declares the routes of one version of the API, served under /v{n}.
 type Router struct {
@@ -22,45 +22,45 @@ type Router struct {
 	routes  *[]*Route
 }
 
-// Route is one method and path of the API, with its action, summary and rules.
+// Route is one method and path of the API, with its handler, summary and rules.
 type Route struct {
 	Method   string
 	Path     string
 	Version  int
-	action   Action
+	handler  Handler
 	summary  string
 	rules    Rules
 	segments []string
 }
 
 // Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
-func (r *Router) Get(path string, action Action) *Route {
-	return r.add("GET", path, action)
+func (r *Router) Get(path string, handler Handler) *Route {
+	return r.add("GET", path, handler)
 }
 
 // Post declares a POST route; what it returns answers 201 with a Location header.
-func (r *Router) Post(path string, action Action) *Route {
-	return r.add("POST", path, action)
+func (r *Router) Post(path string, handler Handler) *Route {
+	return r.add("POST", path, handler)
 }
 
 // Put declares a PUT route.
-func (r *Router) Put(path string, action Action) *Route {
-	return r.add("PUT", path, action)
+func (r *Router) Put(path string, handler Handler) *Route {
+	return r.add("PUT", path, handler)
 }
 
 // Patch declares a PATCH route.
-func (r *Router) Patch(path string, action Action) *Route {
-	return r.add("PATCH", path, action)
+func (r *Router) Patch(path string, handler Handler) *Route {
+	return r.add("PATCH", path, handler)
 }
 
-// Delete declares a DELETE route; an action that returns nil answers 204.
-func (r *Router) Delete(path string, action Action) *Route {
-	return r.add("DELETE", path, action)
+// Delete declares a DELETE route; a handler that returns nil answers 204.
+func (r *Router) Delete(path string, handler Handler) *Route {
+	return r.add("DELETE", path, handler)
 }
 
-func (r *Router) add(method, path string, action Action) *Route {
+func (r *Router) add(method, path string, handler Handler) *Route {
 	full := fmt.Sprintf("/v%d/%s", r.version, strings.Trim(path, "/"))
-	route := &Route{Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, action: action}
+	route := &Route{Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler}
 	route.segments = strings.Split(route.Path, "/")
 	*r.routes = append(*r.routes, route)
 
@@ -75,7 +75,7 @@ func (route *Route) Summary(summary string) *Route {
 }
 
 // Rules validates the input of the route: the JSON body, or the query string of a GET. Only these fields reach
-// the action; an invalid input answers 422.
+// the handler; an invalid input answers 422.
 func (route *Route) Rules(rules Rules) *Route {
 	for _, fieldRules := range rules {
 		validation.Parse(fieldRules)
@@ -86,9 +86,9 @@ func (route *Route) Rules(rules Rules) *Route {
 	return route
 }
 
-// Describe returns the summary, the rules and the name of the action, for orbel routes.
-func (route *Route) Describe() (summary string, rules Rules, action string) {
-	name := runtime.FuncForPC(reflect.ValueOf(route.action).Pointer()).Name()
+// Describe returns the summary, the rules and the name of the handler, for orbel routes.
+func (route *Route) Describe() (summary string, rules Rules, handler string) {
+	name := runtime.FuncForPC(reflect.ValueOf(route.handler).Pointer()).Name()
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)
 

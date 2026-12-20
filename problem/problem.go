@@ -1,4 +1,4 @@
-// Package problem holds the error an action returns to answer with an HTTP status. Orbel renders it as
+// Package problem holds the error a handler returns to answer with an HTTP status. Orbel renders it as
 // application/problem+json (RFC 9457).
 package problem
 

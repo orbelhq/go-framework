@@ -7,13 +7,13 @@ import (
 	"github.com/orbelhq/go-framework/data"
 )
 
-// Request is what an action receives: the HTTP request, its path parameters, its validated input and its page.
+// Request is what a handler receives: the HTTP request, with its path parameters in PathValue, its validated
+// input and its page.
 type Request struct {
 	*http.Request
 
-	params map[string]string
-	input  Input
-	page   data.Page
+	input Input
+	page  data.Page
 }
 
 // ID is the {id} of the path.
@@ -21,16 +21,12 @@ func (r *Request) ID() int {
 	return r.Int("id")
 }
 
-// Int is an integer parameter of the path, {user_id} for Int("user_id"); 0 when it is missing.
+// Int is an integer parameter of the path, {user_id} for Int("user_id"); 0 when it is missing. Read a text
+// parameter with r.PathValue("slug").
 func (r *Request) Int(name string) int {
-	number, _ := strconv.Atoi(r.params[name])
+	number, _ := strconv.Atoi(r.PathValue(name))
 
 	return number
-}
-
-// Param is a parameter of the path as text, {slug} for Param("slug").
-func (r *Request) Param(name string) string {
-	return r.params[name]
 }
 
 // Input holds the fields of the body, or of the query string for a GET, that the rules of the route declare.
