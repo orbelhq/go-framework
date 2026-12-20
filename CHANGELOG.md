@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-20
+
 ### Fixed
 
 - A JSON table no longer gives the id of a deleted row to the next row, like an auto-increment key in SQL: a client
@@ -214,7 +216,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.8.2...HEAD
+[0.8.2]: https://github.com/orbelhq/go-framework/compare/v0.8.1...v0.8.2
 [0.8.1]: https://github.com/orbelhq/go-framework/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/orbelhq/go-framework/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/orbelhq/go-framework/compare/v0.6.0...v0.7.0
