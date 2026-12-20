@@ -87,7 +87,7 @@ func commands() []command {
 		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
 		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},
 		{"routes", "List the routes by version, with their rules and handler", runRoutes},
-		{"serve", "Serve the API on http://localhost:8000 (PORT)", runServe},
+		{"serve", "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", runServe},
 		{"up", "Start the API and its services with Docker (docker compose up)", compose("up")},
 	}
 }

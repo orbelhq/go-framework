@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `App.Run` listens on `HOST`, `127.0.0.1` by default, instead of every network interface: in debug, the API, its
+  error details and `/docs` were open to the local network. A container sets `HOST=0.0.0.0`.
+- A page past `math.MaxInt / per_page` answers `400` instead of overflowing its offset into a `500`.
+- `Cache.Clear` (and `orbel cache:clear`) only removes the files the cache wrote, so a `CACHE_PATH` set to the wrong
+  folder never loses other JSON files.
+- Dependabot updates the Go modules every week.
+
 ## [0.8.0] - 2026-12-20
 
 ### Changed

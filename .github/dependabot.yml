@@ -11,3 +11,15 @@ updates:
         patterns: ['*']
     commit-message:
       prefix: ci
+
+  # The Go modules: the SQLite driver of the tests.
+  - package-ecosystem: gomod
+    directory: /
+    target-branch: 0.x
+    schedule:
+      interval: weekly
+    groups:
+      modules:
+        patterns: ['*']
+    commit-message:
+      prefix: deps
