@@ -1,0 +1,80 @@
+package console
+
+import (
+	"bytes"
+	"errors"
+	"os/exec"
+	"strings"
+)
+
+// Runner runs a process and returns its combined output and exit code.
+type Runner func(name string, args ...string) (output string, code int)
+
+func execRunner(name string, args ...string) (string, int) {
+	var output bytes.Buffer
+
+	process := exec.Command(name, args...)
+	process.Stdout = &output
+	process.Stderr = &output
+	err := process.Run()
+
+	var exit *exec.ExitError
+
+	switch {
+	case errors.As(err, &exit):
+		return output.String(), exit.ExitCode()
+	case err != nil:
+		return err.Error(), 1
+	}
+
+	return output.String(), 0
+}
+
+var steps = []struct {
+	name    string
+	command []string
+}{
+	{"style", []string{"gofmt", "-l", "."}},
+	{"vet", []string{"go", "vet", "./..."}},
+	{"lint", []string{"golangci-lint", "run"}},
+	{"tests", []string{"go", "test", "./..."}},
+}
+
+func runCheck(c *Console) int {
+	var results []map[string]any
+
+	passed := true
+
+	for _, step := range steps {
+		output, code := c.runner(step.command[0], step.command[1:]...)
+		// gofmt -l lists the files to format and still exits with 0.
+		ok := code == 0 && (step.name != "style" || strings.TrimSpace(output) == "")
+		passed = passed && ok
+		results = append(results, map[string]any{"name": step.name, "passed": ok, "exit_code": code, "output": output})
+
+		if !c.json {
+			c.report(step.name, ok, output)
+		}
+	}
+
+	if c.json {
+		c.print(map[string]any{"passed": passed, "steps": results})
+	}
+
+	if passed {
+		return 0
+	}
+
+	return 1
+}
+
+func (c *Console) report(name string, ok bool, output string) {
+	if ok {
+		c.line("✓ %s", name)
+
+		return
+	}
+
+	c.line("✗ %s", name)
+	c.line("%s", output)
+}

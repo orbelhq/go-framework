@@ -1,0 +1,247 @@
+package data
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Row is one stored item, with its "id".
+type Row = map[string]any
+
+// Table is a table stored in a JSON file, keyed by an integer id: enough to prototype without a database.
+type Table struct {
+	file string
+	lock *sync.Mutex
+}
+
+// Find returns the row, or nil when it does not exist.
+func (t Table) Find(id int) (Row, error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	rows, err := t.read()
+
+	return withID(id, rows[id]), err
+}
+
+// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
+// "-name" for descending, "id" by default.
+func (t Table) Paginate(page Page, query map[string]any) (Paginated[Row], error) {
+	t.lock.Lock()
+	rows, err := t.read()
+	t.lock.Unlock()
+
+	if err != nil {
+		return Paginated[Row]{}, err
+	}
+
+	sort, _ := query["sort"].(string)
+	matching := []Row{}
+
+	for id, row := range rows {
+		if row = withID(id, row); matches(row, query) {
+			matching = append(matching, row)
+		}
+	}
+
+	sortRows(matching, cmp.Or(sort, "id"))
+	start := min(page.Offset(), len(matching))
+	end := min(start+page.Size, len(matching))
+
+	return Paginated[Row]{Items: matching[start:end], Total: len(matching), Page: page}, nil
+}
+
+// Insert stores a new row and returns it with its id.
+func (t Table) Insert(values Row) (Row, error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	rows, err := t.read()
+
+	if err != nil {
+		return nil, err
+	}
+
+	id := 1
+
+	for existing := range rows {
+		id = max(id, existing+1)
+	}
+
+	rows[id] = without(values, "id")
+
+	return withID(id, rows[id]), t.write(rows)
+}
+
+// Update changes the given fields of a row and returns the row, or nil when it does not exist.
+func (t Table) Update(id int, values Row) (Row, error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	rows, err := t.read()
+
+	if err != nil || rows[id] == nil {
+		return nil, err
+	}
+
+	for field, value := range without(values, "id") {
+		rows[id][field] = value
+	}
+
+	return withID(id, rows[id]), t.write(rows)
+}
+
+// Delete removes a row and tells whether it existed.
+func (t Table) Delete(id int) (bool, error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	rows, err := t.read()
+
+	if err != nil || rows[id] == nil {
+		return false, err
+	}
+
+	delete(rows, id)
+
+	return true, t.write(rows)
+}
+
+func (t Table) read() (map[int]Row, error) {
+	content, err := os.ReadFile(t.file)
+
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[int]Row{}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	stored := map[string]Row{}
+
+	if err := json.Unmarshal(content, &stored); err != nil {
+		return nil, fmt.Errorf("%s is not valid JSON: %w", t.file, err)
+	}
+
+	rows := map[int]Row{}
+
+	for key, row := range stored {
+		if id, err := strconv.Atoi(key); err == nil && row != nil {
+			rows[id] = row
+		}
+	}
+
+	return rows, nil
+}
+
+func (t Table) write(rows map[int]Row) error {
+	if err := os.MkdirAll(filepath.Dir(t.file), 0o750); err != nil {
+		return err
+	}
+
+	content, err := json.MarshalIndent(rows, "", "    ")
+
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(t.file, content, 0o600)
+}
+
+func withID(id int, row Row) Row {
+	if row == nil {
+		return nil
+	}
+
+	copied := Row{"id": id}
+
+	for field, value := range row {
+		copied[field] = value
+	}
+
+	return copied
+}
+
+func without(values Row, field string) Row {
+	copied := Row{}
+
+	for name, value := range values {
+		if name != field {
+			copied[name] = value
+		}
+	}
+
+	return copied
+}
+
+func matches(row, query Row) bool {
+	for field, value := range query {
+		if field != "sort" && !reflect.DeepEqual(jsonValue(row[field]), jsonValue(value)) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// jsonValue is the value as it reads back from JSON, so that 3 equals 3.0.
+func jsonValue(value any) any {
+	if number, ok := value.(int); ok {
+		return float64(number)
+	}
+
+	return value
+}
+
+func sortRows(rows []Row, sort string) {
+	field := strings.TrimPrefix(sort, "-")
+
+	slices.SortStableFunc(rows, func(a, b Row) int {
+		order := compare(jsonValue(a[field]), jsonValue(b[field]))
+
+		if order == 0 {
+			order = compare(jsonValue(a["id"]), jsonValue(b["id"]))
+		}
+
+		if strings.HasPrefix(sort, "-") {
+			return -order
+		}
+
+		return order
+	})
+}
+
+// compare orders numbers, then text, then the rest by their printed form; nil comes first.
+func compare(a, b any) int {
+	if a == nil || b == nil {
+		return cmp.Compare(rank(a), rank(b))
+	}
+
+	x, xNumber := a.(float64)
+	y, yNumber := b.(float64)
+
+	if xNumber && yNumber {
+		return cmp.Compare(x, y)
+	}
+
+	return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b))
+}
+
+func rank(value any) int {
+	if value == nil {
+		return 0
+	}
+
+	return 1
+}

@@ -1,0 +1,161 @@
+// Package validation checks the input of a route against its rules: "required|string|max:80".
+package validation
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+var integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
+
+// Rules maps a field to its rules: {"email": "required|email", "name": "string|max:80"}.
+type Rules map[string]string
+
+// Errors maps each invalid field to its messages.
+type Errors map[string][]string
+
+// Unique tells whether no other row than id holds the value in the column of the table, for unique:users.
+type Unique func(table, column string, value any, id int) (bool, error)
+
+// Validator checks input against rules. Unique reads the tables of unique:users; nil skips that rule.
+type Validator struct {
+	Unique Unique
+}
+
+// Validate returns the declared fields only, with whole numbers of integer fields as int. id is the row being
+// updated, which unique does not count. Errors is empty when the input is valid.
+func (v Validator) Validate(input map[string]any, rules Rules, id int) (map[string]any, Errors, error) {
+	valid := map[string]any{}
+	errors := Errors{}
+
+	for field, fieldRules := range rules {
+		parsed := Parse(fieldRules)
+		value, present := input[field]
+
+		if !present {
+			errors[field] = missing(field, "", parsed)
+
+			continue
+		}
+
+		value = normalize(value, parsed)
+		messages, err := v.validateField(field, value, parsed, id)
+
+		if err != nil {
+			return nil, nil, err
+		}
+
+		errors[field] = messages
+
+		if len(messages) == 0 {
+			valid[field] = value
+		}
+	}
+
+	maps.DeleteFunc(errors, func(_ string, messages []string) bool { return len(messages) == 0 })
+
+	return valid, errors, nil
+}
+
+func (v Validator) validateField(field string, value any, rules []Rule, id int) ([]string, error) {
+	if value == nil || value == "" {
+		return missing(field, value, rules), nil
+	}
+
+	var messages []string
+
+	for _, rule := range rules {
+		message, err := v.check(rule, field, value, id)
+
+		if err != nil {
+			return nil, err
+		}
+
+		if message != "" {
+			messages = append(messages, fmt.Sprintf("The %s field %s.", field, message))
+		}
+	}
+
+	return messages, nil
+}
+
+func (v Validator) check(rule Rule, field string, value any, id int) (string, error) {
+	if rule.Name != "unique" {
+		return rule.Check(value), nil
+	}
+
+	if v.Unique == nil || len(rule.Arguments) == 0 {
+		return "", nil
+	}
+
+	free, err := v.Unique(rule.Arguments[0], field, value, id)
+
+	if err != nil || free {
+		return "", err
+	}
+
+	return "is already taken", nil
+}
+
+func missing(field string, value any, rules []Rule) []string {
+	nullAllowed := value == nil && has(rules, "nullable")
+
+	if has(rules, "required") && !nullAllowed {
+		return []string{fmt.Sprintf("The %s field is required.", field)}
+	}
+
+	return nil
+}
+
+// normalize turns a whole float64 of an integer field into an int, since JSON numbers decode as float64.
+func normalize(value any, rules []Rule) any {
+	number, ok := value.(float64)
+
+	if ok && has(rules, "integer") && number == math.Trunc(number) && math.Abs(number) < 1<<53 {
+		return int(number)
+	}
+
+	return value
+}
+
+// Query turns the text of a query string into the type its rules ask for: ?user_id=3 gives 3, ?active=true gives
+// true. Other values stay text; a field sent twice keeps its first value.
+func Query(query map[string][]string, rules Rules) map[string]any {
+	input := map[string]any{}
+
+	for field, values := range query {
+		if len(values) > 0 {
+			input[field] = cast(values[0], rules[field])
+		}
+	}
+
+	return input
+}
+
+func cast(value, fieldRules string) any {
+	names := strings.Split(fieldRules, "|")
+
+	switch {
+	case slices.Contains(names, "integer") && integerPattern.MatchString(value):
+		if number, err := strconv.Atoi(value); err == nil {
+			return number
+		}
+	case slices.Contains(names, "numeric"):
+		if number, err := strconv.ParseFloat(value, 64); err == nil {
+			return number
+		}
+	case slices.Contains(names, "boolean") && (value == "true" || value == "false"):
+		return value == "true"
+	}
+
+	return value
+}
+
+func has(rules []Rule, name string) bool {
+	return slices.ContainsFunc(rules, func(rule Rule) bool { return rule.Name == name })
+}

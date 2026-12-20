@@ -1,0 +1,145 @@
+// Package console is the orbel command of a project: go run ./cmd/orbel routes. Every command prints JSON with
+// --json, and exits with 0 on success, 1 on failure and 2 on a usage error.
+package console
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"text/tabwriter"
+
+	orbel "github.com/orbelhq/go-framework"
+)
+
+type command struct {
+	name        string
+	description string
+	run         func(c *Console) int
+}
+
+// Console runs the commands of one API.
+type Console struct {
+	app    *orbel.App
+	args   []string
+	json   bool
+	out    io.Writer
+	runner Runner
+}
+
+// Run runs the command named by the first argument and returns the exit code: os.Exit(console.Run(app, args)).
+func Run(app *orbel.App, args []string) int {
+	return New(app, args, os.Stdout, execRunner).Run()
+}
+
+// New returns a console that writes to out and runs processes with runner.
+func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
+	json := slices.Contains(args, "--json")
+	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" })
+
+	return &Console{app: app, args: args, json: json, out: out, runner: runner}
+}
+
+func commands() []command {
+	return []command{
+		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
+		{"list", "List the commands", runList},
+		{"routes", "List the routes by version, with their rules and action", runRoutes},
+		{"serve", "Serve the API on http://localhost:8000 (PORT)", runServe},
+	}
+}
+
+// Run runs the command and returns its exit code.
+func (c *Console) Run() int {
+	name := "list"
+
+	if len(c.args) > 0 {
+		name = c.args[0]
+	}
+
+	for _, command := range commands() {
+		if command.name == name {
+			return command.run(c)
+		}
+	}
+
+	fmt.Fprintf(c.out, "Unknown command %q. Run orbel list.\n", name)
+
+	return 2
+}
+
+func runList(c *Console) int {
+	if c.json {
+		var list []map[string]string
+
+		for _, command := range commands() {
+			list = append(list, map[string]string{"name": command.name, "description": command.description})
+		}
+
+		return c.print(map[string]any{"commands": list})
+	}
+
+	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintf(table, "Orbel %s\n\n", orbel.Version)
+
+	for _, command := range commands() {
+		fmt.Fprintf(table, "  %s\t%s\n", command.name, command.description)
+	}
+
+	_ = table.Flush()
+
+	return 0
+}
+
+func runRoutes(c *Console) int {
+	var routes []map[string]any
+
+	for _, route := range c.app.Routes() {
+		summary, rules, action := route.Describe()
+		routes = append(routes, map[string]any{
+			"method": route.Method, "path": route.Path, "version": route.Version,
+			"handler": action, "summary": summary, "rules": rules,
+		})
+	}
+
+	if c.json {
+		return c.print(map[string]any{"routes": routes})
+	}
+
+	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(table, "METHOD\tPATH\tVERSION\tHANDLER\tSUMMARY")
+
+	for _, route := range routes {
+		fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%s\n",
+			route["method"], route["path"], route["version"], route["handler"], route["summary"])
+	}
+
+	_ = table.Flush()
+
+	return 0
+}
+
+func runServe(c *Console) int {
+	c.app.Run()
+
+	return 0
+}
+
+func (c *Console) print(value any) int {
+	encoder := json.NewEncoder(c.out)
+	encoder.SetEscapeHTML(false)
+
+	if err := encoder.Encode(value); err != nil {
+		fmt.Fprintln(c.out, err)
+
+		return 1
+	}
+
+	return 0
+}
+
+func (c *Console) line(format string, args ...any) {
+	fmt.Fprintln(c.out, strings.TrimRight(fmt.Sprintf(format, args...), "\n"))
+}
