@@ -1,6 +1,9 @@
 package orbel_test
 
 import (
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,4 +30,51 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 
 	limited.AssertHeader("Retry-After", reset).AssertJSONPath("detail", "Retry in "+reset+" seconds.")
 	client.Get("/health").AssertOk().AssertHeader("RateLimit-Limit", "")
+}
+
+func TestThrottleCountsConcurrentRequests(t *testing.T) {
+	app := orbeltest.New(t, func() *orbel.App {
+		app := api()
+		app.Use(orbel.Throttle(app.Cache, 5, time.Hour))
+
+		return app
+	})
+
+	var wait sync.WaitGroup
+	var lock sync.Mutex
+	limited := 0
+
+	for range 20 {
+		wait.Go(func() {
+			if app.Get("/v1/users").Recorder.Code == 429 {
+				lock.Lock()
+				limited++
+				lock.Unlock()
+			}
+		})
+	}
+
+	wait.Wait()
+
+	if limited != 15 {
+		t.Errorf("%d of 20 concurrent requests were limited, want 15", limited)
+	}
+}
+
+func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
+	client := orbeltest.New(t, func() *orbel.App {
+		app := api()
+		app.Use(orbel.Throttle(app.Cache, 5, time.Second))
+
+		return app
+	})
+
+	dir := os.Getenv("CACHE_PATH")
+	client.Get("/v1/users").AssertOk()
+	time.Sleep(1100 * time.Millisecond)
+	client.Get("/v1/users").AssertOk().AssertHeader("RateLimit-Remaining", "4")
+
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(files) != 1 {
+		t.Errorf("cache files = %v, want one", files)
+	}
 }

@@ -7,31 +7,37 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/problem"
 )
 
+// hits is what the cache holds for a client: its number of requests in the current window.
+type hits struct {
+	Window int64 `json:"window"`
+	Count  int   `json:"count"`
+}
+
 // Throttle limits each client, by IP address, to a number of requests per window, counted in the cache:
 // app.Use(orbel.Throttle(app.Cache, 60, time.Minute)). Beyond it, the API answers 429 with Retry-After. Every
-// response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers.
+// response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. Each client has one cache
+// entry, which expires with its window.
 func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware {
 	seconds := max(int64(window.Seconds()), 1)
+	var lock sync.Mutex
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			now := time.Now().Unix()
 			current := now / seconds
-			key := fmt.Sprintf("throttle.%d.%d.%s.%d", requests, seconds, client(r), current)
-			count := 0
+			key := fmt.Sprintf("throttle.%d.%d.%s", requests, seconds, client(r))
 
-			if _, err := store.Get(key, &count); err != nil {
-				count = 0
-			}
+			lock.Lock()
+			count := countHit(store, key, current, seconds)
+			lock.Unlock()
 
-			count++
-			_ = store.Set(key, count, time.Duration(seconds)*time.Second)
 			reset := strconv.FormatInt((current+1)*seconds-now, 10)
 			w.Header().Set("RateLimit-Limit", strconv.Itoa(requests))
 			w.Header().Set("RateLimit-Remaining", strconv.Itoa(max(requests-count, 0)))
@@ -46,6 +52,21 @@ func Throttle(store *cache.Cache, requests int, window time.Duration) Middleware
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// countHit adds the request to the hits of the client in the current window and returns them. The caller holds the
+// lock, so that concurrent requests cannot read the same count.
+func countHit(store *cache.Cache, key string, current, seconds int64) int {
+	var stored hits
+
+	if found, err := store.Get(key, &stored); !found || err != nil || stored.Window != current {
+		stored = hits{Window: current}
+	}
+
+	stored.Count++
+	_ = store.Set(key, stored, time.Duration(seconds)*time.Second)
+
+	return stored.Count
 }
 
 func tooMany(w http.ResponseWriter, reset string) {
