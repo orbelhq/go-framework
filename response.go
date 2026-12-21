@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -143,10 +144,19 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	a.writeProblem(w, r, known)
 }
 
-// logInternal logs the error behind a 500 or more, which the client never reads outside debug.
+// logInternal logs the error behind a 500 or more, which the client never reads outside debug, with the stack of a
+// panic.
 func (a *App) logInternal(r *http.Request, err error) {
-	a.config.Logger.ErrorContext(r.Context(), "internal error", slog.Any("error", err),
-		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
+	attrs := []slog.Attr{
+		slog.Any("error", err), slog.String("method", r.Method), slog.String("path", r.URL.Path),
+		slog.String("request_id", requestID(r)),
+	}
+
+	if panicked, ok := errors.AsType[*panicError](err); ok {
+		attrs = append(attrs, slog.String("stack", string(panicked.stack)))
+	}
+
+	a.config.Logger.LogAttrs(r.Context(), slog.LevelError, "internal error", attrs...)
 }
 
 // toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a conflict
@@ -166,4 +176,47 @@ func toProblem(err error) (*problem.Error, bool) {
 	}
 
 	return problem.New(http.StatusInternalServerError, ""), false
+}
+
+// writeResult writes what the handler returned: a *Response as it says, nil as 204, any other value as 200. A
+// response that sets a cookie is never stored by a cache. A 200 to a GET answers with the ETag of its body, and
+// 304 without the body when If-None-Match already names it. A value that encoding/json cannot encode is an error,
+// written before anything of the response.
+func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
+	response := responseOf(result)
+
+	if response.Data == nil {
+		response.writeHeader(w, http.StatusNoContent)
+
+		return nil
+	}
+
+	content, err := json.Marshal(envelope(response.Data))
+	if err != nil {
+		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	status := cmp.Or(response.Status, http.StatusOK)
+	gzip := gzipFor(w.Header(), r, len(content))
+
+	if status == http.StatusOK && notModified(w, r, entityTag(content), gzip) {
+		return nil
+	}
+
+	if gzip {
+		content = compress(w.Header(), content)
+	}
+
+	response.writeHeader(w, status)
+	writeContent(w, r, content)
+
+	return nil
+}
+
+// writeContent writes the body, but to a HEAD request, which gets the headers of a GET without its body.
+func writeContent(w http.ResponseWriter, r *http.Request, content []byte) {
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(content)
+	}
 }

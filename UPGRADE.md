@@ -26,6 +26,8 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `STORAGE_DRIVER` is `json` or `database`; any other value is an error.
 - The session cookie is now `__Host-orbel_session`, and `orbel_session` is no longer read: browsers sign in again
   once. A client that reads or sets the cookie by name takes the new one.
+- Two routes of the same method whose paths match the same requests, such as `/users/{id}` and `/users/{user_id}`,
+  and a malformed parameter such as `{id` now panic when the API starts: remove the second route or fix the path.
 - `validation` and `mcp` moved under `internal/`: a project that imported them uses the `validate` tags of its
   input struct and `Route.MCP()` instead.
 - `Route.Describe()` returns a `Description` (`Summary`, `Handler`, `Rules`) instead of three values.

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -20,9 +19,17 @@ import (
 	"github.com/orbelhq/go-framework/problem"
 )
 
+// maxBody is the largest JSON body read, 1 MB; maxForm the largest multipart/form-data body, 10 MB, of which
+// maxFormMemory is kept in memory and the rest in temporary files.
+const (
+	maxBody       = 1 << 20
+	maxForm       = 10 << 20
+	maxFormMemory = 1 << 20
+)
+
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
 // otherwise.
-func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) {
+func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
 	if reads(r.Method) {
 		return validation.Cast(r.URL.Query(), rules), nil
 	}
@@ -30,7 +37,7 @@ func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 
 	if media == "multipart/form-data" && rules.TakesFiles() {
-		return readForm(r, rules)
+		return readForm(w, r, rules)
 	}
 
 	// A declared type that is not JSON is refused even without a body: a form of another site always declares one.
@@ -38,7 +45,7 @@ func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) 
 		return nil, unsupportedMedia(rules)
 	}
 
-	content, err := readBody(r)
+	content, err := readBody(w, r)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +80,10 @@ func unsupportedMedia(rules validation.Rules) error {
 
 // readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
 // of each field.
-func readForm(r *http.Request, rules validation.Rules) (map[string]any, error) {
-	r.Body = http.MaxBytesReader(nil, r.Body, maxForm)
+func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 
-	if err := r.ParseMultipartForm(maxBody); err != nil {
+	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
 		}
@@ -102,21 +109,26 @@ func removeFiles(r *http.Request) {
 	}
 }
 
+// decode reads a JSON object in one pass: a body that is not JSON, or holds more than one value, answers 400, and
+// so does JSON that is not an object.
 func decode(content []byte) (map[string]any, error) {
-	if !json.Valid(content) {
-		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
-	}
-
 	var input map[string]any
 
 	decoder := json.NewDecoder(bytes.NewReader(content))
 	decoder.UseNumber()
+	err := decoder.Decode(&input)
 
-	if err := decoder.Decode(&input); err != nil || input == nil {
+	if _, mismatch := errors.AsType[*json.UnmarshalTypeError](err); mismatch || err == nil && input == nil {
 		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
 	}
 
-	return numbers(input).(map[string]any), nil
+	if _, trailing := decoder.Token(); err != nil || !errors.Is(trailing, io.EOF) {
+		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
+	}
+
+	numbers(input)
+
+	return input, nil
 }
 
 // numbers turns the JSON numbers of a decoded value into float64, the type the rules read. A number too large for
@@ -140,40 +152,19 @@ func numbers(value any) any {
 	return value
 }
 
-func readPage(r *http.Request) (data.Page, error) {
-	query := r.URL.Query()
-	number, numberOK := positive(query.Get("page"), 1)
-	size, sizeOK := positive(query.Get("per_page"), data.DefaultSize)
-
-	// A page past math.MaxInt / per_page would overflow its offset.
-	if !numberOK || !sizeOK || size > data.MaxSize || number > math.MaxInt/size {
-		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxSize)
-
-		return data.Page{}, problem.New(http.StatusBadRequest, detail)
-	}
-
-	return data.Page{Number: number, Size: size}, nil
-}
-
-// positive reads a whole number of at least 1, or the fallback for an empty value; false when it is not one.
-func positive(value string, fallback int) (int, bool) {
-	if value == "" {
-		return fallback, true
-	}
-
-	number, err := strconv.Atoi(value)
-
-	return number, err == nil && number >= 1
-}
-
-// readBody reads a body of at most 1 MB, and answers 413 beyond.
-func readBody(r *http.Request) ([]byte, error) {
-	content, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
+// readBody reads a body of at most 1 MB, and answers 413 beyond: the server then closes the connection. A body cut
+// short by the client answers 400.
+func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
 	}
 
-	return content, err
+	if err != nil {
+		return nil, problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)
+	}
+
+	return content, nil
 }
 
 // bind fills a new value of the input type with the validated fields: the files as they are, the others through
@@ -183,7 +174,11 @@ func bind(input reflect.Type, valid map[string]any) (any, error) {
 	target := reflect.New(input)
 	err := jsonconv.Convert(values, target.Interface())
 	if mismatch, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		return nil, invalidField(strings.SplitN(mismatch.Field, ".", 2)[0])
+		field, _, _ := strings.Cut(mismatch.Field, ".")
+
+		return nil, invalidInput(validation.Errors{field: {
+			fmt.Sprintf("The %s field holds a value of the wrong type.", field),
+		}})
 	}
 
 	if err != nil {
@@ -199,11 +194,10 @@ func bind(input reflect.Type, valid map[string]any) (any, error) {
 	return target.Elem().Interface(), nil
 }
 
-// invalidField answers 422 for a value that passed the rules but does not fit the Go type of its field, such as
-// ["a", 1] for a []string.
-func invalidField(field string) error {
-	return problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors",
-		map[string][]string{field: {fmt.Sprintf("The %s field holds a value of the wrong type.", field)}})
+// invalidInput is the 422 of an input, with the errors of each field: those of the rules, or a value that passed
+// them but does not fit the Go type of its field, such as ["a", 1] for a []string.
+func invalidInput(errs validation.Errors) *problem.Error {
+	return problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors", errs)
 }
 
 // splitFiles separates the uploaded files, set by reflection, from the values decoded through json.
@@ -219,4 +213,63 @@ func splitFiles(valid map[string]any) (files, values map[string]any) {
 	}
 
 	return files, values
+}
+
+// prepare checks the session and the input of the request, then gives it to the handler.
+func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
+	session, err := a.authenticate(r, route)
+	if err != nil {
+		return nil, err
+	}
+
+	request, err := a.newRequest(w, r, route)
+	if err != nil {
+		return nil, err
+	}
+
+	request.session = session
+
+	return request, nil
+}
+
+// newRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
+func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
+	request := &Request{Request: r, route: route, page: data.Page{Number: 1, Size: data.DefaultSize}}
+	raw, err := readInput(w, r, route.rules)
+	if err != nil {
+		return nil, err
+	}
+
+	if route.paginated && reads(r.Method) {
+		if request.page, err = readPage(r); err != nil {
+			return nil, err
+		}
+	}
+
+	valid, err := a.validate(r, route, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	if route.input == nil {
+		return request, nil
+	}
+
+	if request.input, err = bind(route.input, valid); err != nil {
+		return nil, err
+	}
+
+	return request, nil
+}
+
+// validate checks the input against the rules of the route, and answers 422 with the errors of each field.
+func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[string]any, error) {
+	id, _ := strconv.Atoi(r.PathValue("id"))
+	validator := validation.Validator{Unique: a.storage.Unique, Exists: a.storage.Exists}
+	valid, errs, err := validator.Validate(r.Context(), raw, route.rules, id)
+	if err != nil || len(errs) == 0 {
+		return valid, err
+	}
+
+	return nil, invalidInput(errs)
 }

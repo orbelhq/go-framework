@@ -13,7 +13,7 @@ type Middleware func(next http.Handler) http.Handler
 // answers, but not GET /health.
 func (a *App) Use(middlewares ...Middleware) {
 	a.middlewares = append(a.middlewares, middlewares...)
-	a.chain = http.HandlerFunc(a.route)
+	a.chain = http.HandlerFunc(a.serveRoute)
 
 	for _, middleware := range slices.Backward(a.middlewares) {
 		a.chain = middleware(a.chain)
