@@ -22,33 +22,28 @@ type (
 	}
 )
 
-func tools(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
+// tools is an API whose routes of the users are tools of MCP.
+var tools = versioned(userTools)
 
-	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		users := store.NewTable[User](app.Storage())
+// userTools list, show and create the users, each route a tool.
+func userTools(r *orbel.Router, app *orbel.App) {
+	users := store.NewTable[User](app.Storage())
 
-		orbel.Get(r, "/users", func(r *orbel.Request, in Filter) (store.Page[UserResponse], error) {
-			page, err := users.Paginate(r.Context(), r.Page(), in)
+	orbel.Get(r, "/users", func(r *orbel.Request, in Filter) (store.Page[UserResponse], error) {
+		page, err := users.Paginate(r.Context(), r.Page(), in)
 
-			return store.MapPage(page, newResponse), err
-		}).Summary("List the users").Returns([]UserResponse{{ID: 1, Name: "Ada"}}).MCP()
-		orbel.Get(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
-			user, err := users.Find(r.Context(), r.ID())
+		return store.MapPage(page, newResponse), err
+	}).Summary("List the users").Returns([]UserResponse{{ID: 1, Name: "Ada"}}).MCP()
+	orbel.Get(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
+		user, err := users.Find(r.Context(), r.ID())
 
-			return newResponse(user), err
-		}).MCP()
-		orbel.Post(r, "/users", func(r *orbel.Request, in Signup) (any, error) {
-			user, err := users.Create(r.Context(), in)
+		return newResponse(user), err
+	}).MCP()
+	orbel.Post(r, "/users", func(r *orbel.Request, in Signup) (any, error) {
+		user, err := users.Create(r.Context(), in)
 
-			return newResponse(user), err
-		}).MCP()
-	})
-
-	return app, nil
+		return newResponse(user), err
+	}).MCP()
 }
 
 // rpc is a JSON-RPC request to the MCP endpoint.

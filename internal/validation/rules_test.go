@@ -3,6 +3,7 @@ package validation_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"testing"
@@ -12,31 +13,32 @@ import (
 )
 
 func TestADateTimeFollowsRFC3339(t *testing.T) {
+	refused := []string{"The at field must be a date and time such as 2026-12-31T20:00:00Z."}
+	want := map[string][]string{
+		"2026-12-31T20:00:00Z": nil, "2026-12-31T20:00:00.5+01:00": nil, "2026-12-31t20:00:00z": nil,
+		"2026-12-31 20:00:00": refused, "2026-12-31T20:00:00": refused, "2026-02-30T20:00:00Z": refused,
+		"soon": refused,
+	}
 	rules := ruleset(map[string]string{"at": "datetime"})
 
-	for value, valid := range map[string]bool{
-		"2026-12-31T20:00:00Z": true, "2026-12-31T20:00:00.5+01:00": true, "2026-12-31t20:00:00z": true,
-		"2026-12-31 20:00:00": false, "2026-12-31T20:00:00": false, "2026-02-30T20:00:00Z": false, "soon": false,
-	} {
-		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"at": value}, rules, 0)
-		want := []string{"The at field must be a date and time such as 2026-12-31T20:00:00Z."}
+	got := eachFieldErrors(t, validation.Validator{}, rules, "at", slices.Collect(maps.Keys(want)))
 
-		if valid != (len(errs) == 0) || (!valid && !reflect.DeepEqual(errs["at"], want)) {
-			t.Errorf("%q: errors %v, want valid %v", value, errs, valid)
-		}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %v, want %v", got, want)
 	}
 }
 
 func TestLowercaseKeepsTheTextInLowercaseBeforeUnique(t *testing.T) {
-	var asked any
-	unique := func(_ context.Context, _, _ string, value any, _ int) (bool, error) { asked = value; return true, nil }
+	asked := &storage{free: true}
 	input := map[string]any{"email": "Ada@Example.COM", "code": "AbC"}
 	rules := ruleset(map[string]string{"email": "email,lowercase,unique=users", "code": "string"})
 
-	valid, errs, err := validation.Validator{Unique: unique}.Validate(t.Context(), input, rules, 0)
-	if err != nil || len(errs) > 0 || valid["email"] != "ada@example.com" || valid["code"] != "AbC" ||
-		asked != "ada@example.com" {
-		t.Errorf("valid = %v, errors %v, %v; unique asked about %v", valid, errs, err, asked)
+	valid, errs, err := validation.Validator{Unique: asked.unique}.Validate(t.Context(), input, rules, 0)
+	got := []any{valid["email"], valid["code"], errs, err, asked.asked}
+	want := []any{"ada@example.com", "AbC", validation.Errors{}, nil, []any{[]any{"users", "email", "ada@example.com", 0}}}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("email, code, errors, error, questions to the storage = %v, want %v", got, want)
 	}
 }
 
@@ -44,27 +46,16 @@ func TestLowercaseKeepsTheTextInLowercaseBeforeUnique(t *testing.T) {
 var venueRules = ruleset(map[string]string{"venue_id": "integer,exists=venues"})
 
 func TestExistsAsksTheStorageAboutAValidID(t *testing.T) {
-	var asked []int
-	exists := func(_ context.Context, table string, id int) (bool, error) {
-		asked = append(asked, id)
-
-		return table == "venues" && id == 1, nil
-	}
+	venues := &storage{existing: []int{1}}
 	refused := []string{"The venue_id field must be the id of a row of venues."}
-	notAnInteger := []string{"The venue_id field must be an integer."}
+	want := map[any][]string{1: nil, 2: refused, 0: refused, "a": {"The venue_id field must be an integer."}}
 
-	for value, want := range map[any][]string{1: nil, 2: refused, 0: refused, "a": notAnInteger} {
-		input := map[string]any{"venue_id": value}
-		_, errs, err := validation.Validator{Exists: exists}.Validate(t.Context(), input, venueRules, 0)
-		if err != nil || !reflect.DeepEqual(errs["venue_id"], want) {
-			t.Errorf("venue_id %v: %v, %v, want %v", value, errs, err, want)
-		}
-	}
+	validator := validation.Validator{Exists: venues.exists}
+	got := eachFieldErrors(t, validator, venueRules, "venue_id", slices.Collect(maps.Keys(want)))
+	slices.Sort(venues.ids)
 
-	slices.Sort(asked)
-
-	if !reflect.DeepEqual(asked, []int{1, 2}) {
-		t.Errorf("the storage was asked about %v, want the ids 1 and 2 only", asked)
+	if !reflect.DeepEqual([]any{got, venues.ids}, []any{want, []int{1, 2}}) {
+		t.Errorf("errors = %v, ids asked = %v; want %v and the ids 1 and 2 only", got, venues.ids, want)
 	}
 }
 
@@ -109,16 +100,19 @@ func TestExistsNeedsItsTable(t *testing.T) {
 }
 
 func TestAFieldWritesItselfAsATag(t *testing.T) {
-	tests := []struct{ tag, want string }{
-		{"max=80,required,oneof=draft live", "required,max=80,oneof=draft live"},
-		{"email,lowercase,string,unique=users", "string,email,lowercase,unique=users"},
-		{"integer,nullable,min=1,exists=venues", "integer,nullable,min=1,exists=venues"},
-		{"", ""},
+	want := map[string]string{
+		"max=80,required,oneof=draft live":     "required,max=80,oneof=draft live",
+		"email,lowercase,string,unique=users":  "string,email,lowercase,unique=users",
+		"integer,nullable,min=1,exists=venues": "integer,nullable,min=1,exists=venues",
+		"":                                     "",
+	}
+	got := map[string]string{}
+
+	for tag := range want {
+		got[tag] = validation.Parse("field", tag).Tag()
 	}
 
-	for _, test := range tests {
-		if got := validation.Parse("field", test.tag).Tag(); got != test.want {
-			t.Errorf("Parse(%q).Tag() = %q, want %q", test.tag, got, test.want)
-		}
+	if !maps.Equal(got, want) {
+		t.Errorf("Tag = %q, want %q", got, want)
 	}
 }

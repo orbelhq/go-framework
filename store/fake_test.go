@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"reflect"
 	"regexp"
 	"slices"
 	"testing"
@@ -9,25 +10,17 @@ import (
 )
 
 func TestFakeValuesAreTheSameEveryTime(t *testing.T) {
-	first, second := &store.Fake{}, &store.Fake{}
-
-	if first.Name() != second.Name() || first.Email() != second.Email() {
-		t.Error("two fakes made different values")
+	one, other, fake := &store.Fake{}, &store.Fake{}, &store.Fake{}
+	got := []bool{
+		one.Name() == other.Name(), one.Email() == other.Email(),
+		regexp.MustCompile(`^[a-z]+\.\d+@example\.com$`).MatchString(fake.Email()),
+		regexp.MustCompile(`^[A-Z][a-z]+( [a-z]+){3}\.$`).MatchString(fake.Sentence(4)),
+		regexp.MustCompile(`^2026-\d\d-\d\d$`).MatchString(fake.Date()),
+		fake.Number(5, 5) == 5, store.Pick(fake, []string{"draft"}) == "draft",
 	}
 
-	fake := &store.Fake{}
-	checks := map[string]bool{
-		"email":    regexp.MustCompile(`^[a-z]+\.\d+@example\.com$`).MatchString(fake.Email()),
-		"sentence": regexp.MustCompile(`^[A-Z][a-z]+( [a-z]+){3}\.$`).MatchString(fake.Sentence(4)),
-		"date":     regexp.MustCompile(`^2026-\d\d-\d\d$`).MatchString(fake.Date()),
-		"number":   fake.Number(5, 5) == 5,
-		"pick":     store.Pick(fake, []string{"draft"}) == "draft",
-	}
-
-	for name, ok := range checks {
-		if !ok {
-			t.Errorf("%s is not valid", name)
-		}
+	if slices.Contains(got, false) {
+		t.Errorf("same name, same email, valid email, sentence, date, number, pick = %v, want all true", got)
 	}
 
 	_ = fake.Bool()
@@ -35,30 +28,14 @@ func TestFakeValuesAreTheSameEveryTime(t *testing.T) {
 
 func TestFakeValuesDoNotChangeFromOneVersionToTheNext(t *testing.T) {
 	// The seeds of a project fill the same rows after an upgrade of Orbel.
-	fake := &store.Fake{}
-	bools := []bool{}
+	fake, numbers := &store.Fake{}, &store.Fake{}
+	name := fake.Name()
+	got := []any{name, repeat(6, fake.Bool), repeat(4, func() int { return numbers.Number(10, 12) })}
 
-	if name := fake.Name(); name != "Linus Kim" {
-		t.Errorf("Name = %q, want Linus Kim", name)
-	}
+	want := []any{"Linus Kim", []bool{true, true, true, true, true, false}, []int{11, 10, 12, 12}}
 
-	for range 6 {
-		bools = append(bools, fake.Bool())
-	}
-
-	if want := []bool{true, true, true, true, true, false}; !slices.Equal(bools, want) {
-		t.Errorf("Bool = %v, want %v", bools, want)
-	}
-
-	numbers := &store.Fake{}
-	got := []int{}
-
-	for range 4 {
-		got = append(got, numbers.Number(10, 12))
-	}
-
-	if want := []int{11, 10, 12, 12}; !slices.Equal(got, want) {
-		t.Errorf("Number(10, 12) = %v, want %v", got, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Name, Bool, Number(10, 12) = %v, want %v", got, want)
 	}
 }
 

@@ -10,10 +10,15 @@ import (
 )
 
 func TestTheTitleIsTheReasonPhraseOfTheStatus(t *testing.T) {
-	for status, want := range map[int]string{404: "Not Found", 422: "Unprocessable Content", 499: "Error"} {
-		if got := problem.New(status, "").Document()["title"]; got != want {
-			t.Errorf("title of %d = %q, want %q", status, got, want)
-		}
+	want := map[int]any{404: "Not Found", 422: "Unprocessable Content", 499: "Error"}
+	got := map[int]any{}
+
+	for status := range want {
+		got[status] = problem.New(status, "").Document()["title"]
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("titles = %v, want %v", got, want)
 	}
 }
 
@@ -38,11 +43,10 @@ func TestAProblemCarriesHeadersAndACause(t *testing.T) {
 	err := problem.New(http.StatusServiceUnavailable, "Try again later.").WithHeader("Retry-After", "30").
 		WithHeader("Vary", "Accept").WithHeader("Vary", "Origin").WithCause(cause)
 
-	if !errors.Is(err, cause) || err.Header.Get("Retry-After") != "30" || len(err.Header.Values("Vary")) != 2 {
-		t.Errorf("problem = %+v", err)
-	}
+	got := []any{errors.Is(err, cause), err.Header.Get("Retry-After"), err.Header.Values("Vary"), err.Error()}
+	want := []any{true, "30", []string{"Accept", "Origin"}, "503 Service Unavailable: Try again later."}
 
-	if got := err.Error(); got != "503 Service Unavailable: Try again later." {
-		t.Errorf("Error = %q", got)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cause, Retry-After, Vary, Error = %v, want %v", got, want)
 	}
 }

@@ -2,8 +2,12 @@ package database_test
 
 import (
 	"database/sql"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,83 +33,122 @@ func write(t *testing.T, dir, name, content string) {
 	}
 }
 
+// writeAll writes the files of dir.
+func writeAll(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+
+	for name, content := range files {
+		write(t, dir, name, content)
+	}
+}
+
+// migrate applies the migrations of dir on SQLite and writes the names it applied and the error.
+func migrate(t *testing.T, db *sql.DB, dir string) string {
+	t.Helper()
+
+	applied, err := database.Migrate(t.Context(), db, database.SQLite, dir)
+
+	return fmt.Sprint(applied, " ", err)
+}
+
+// statusOf is the status of the migrations of dir; an error fails the test.
+func statusOf(t *testing.T, db *sql.DB, dir string) []database.Migration {
+	t.Helper()
+
+	status, err := database.Status(t.Context(), db, dir)
+	if err != nil {
+		t.Error(err)
+	}
+
+	return status
+}
+
+// openError is the error of Open, as text.
+func openError(t *testing.T, databaseURL string) string {
+	t.Helper()
+
+	_, _, err := database.Open(t.Context(), databaseURL)
+
+	return fmt.Sprint(err)
+}
+
+const createUsers = "CREATE TABLE users (id INTEGER PRIMARY KEY);"
+
 func TestMigrateAppliesEachFileOnce(t *testing.T) {
 	db, dir := open(t), t.TempDir()
-	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
-	write(t, dir, "0002_create_posts.sql", "CREATE TABLE posts (id INTEGER PRIMARY KEY);")
-
-	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err != nil || len(applied) != 2 {
-		t.Fatalf("Migrate = %v, %v", applied, err)
-	}
-
-	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err != nil || len(applied) != 0 {
-		t.Errorf("second Migrate = %v, %v", applied, err)
-	}
-
+	writeAll(t, dir, map[string]string{
+		"0001_create_users.sql": createUsers, "0002_create_posts.sql": "CREATE TABLE posts (id INTEGER PRIMARY KEY);",
+	})
+	first, second := migrate(t, db, dir), migrate(t, db, dir)
 	write(t, dir, "0003_broken.sql", "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
-	applied, err := database.Migrate(t.Context(), db, database.SQLite, dir)
-	if err == nil || !strings.HasPrefix(err.Error(), "0003_broken.sql: ") || len(applied) != 0 {
-		t.Errorf("broken Migrate = %v, %v", applied, err)
-	}
+	broken, status := migrate(t, db, dir), statusOf(t, db, dir)
 
-	status, _ := database.Status(t.Context(), db, dir)
-
-	if status[0].AppliedAt == "" || status[2] != (database.Migration{Name: "0003_broken.sql"}) {
-		t.Errorf("status = %v", status)
+	got := []any{first, second, strings.HasPrefix(broken, "[] 0003_broken.sql: "), status[0].AppliedAt != "", status[2]}
+	if want := []any{
+		"[0001_create_users.sql 0002_create_posts.sql] <nil>", "[] <nil>", true, true,
+		database.Migration{Name: "0003_broken.sql"},
+	}; !reflect.DeepEqual(got, want) {
+		t.Errorf("first, second, broken, applied, pending = %v, want %v; broken: %s", got, want, broken)
 	}
 }
 
 func TestCreateWritesTheNextMigration(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "migrations")
 
-	file, err := database.NewMigration(dir, "create_users")
-	if err != nil || file != filepath.Join(dir, "0001_create_users.sql") {
-		t.Fatalf("Create = %q, %v", file, err)
-	}
+	first, err := database.NewMigration(dir, "create_users")
+	second, _ := database.NewMigration(dir, "create_posts")
+	_, refused := database.NewMigration(dir, "Create Posts")
 
-	if file, _ := database.NewMigration(dir, "create_posts"); file != filepath.Join(dir, "0002_create_posts.sql") {
-		t.Errorf("second Create = %q", file)
-	}
+	got := []any{first, err, second, refused != nil}
+	want := []any{filepath.Join(dir, "0001_create_users.sql"), nil, filepath.Join(dir, "0002_create_posts.sql"), true}
 
-	if _, err := database.NewMigration(dir, "Create Posts"); err == nil {
-		t.Error("a name that is not snake_case was accepted")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("first, error, second, snake_case refused = %v, want %v", got, want)
 	}
 }
 
 func TestOpenNeedsTheDriver(t *testing.T) {
-	for databaseURL, driver := range map[string]string{
+	drivers := map[string]string{
 		"postgres://ada:secret@localhost/shop": "pgx",
 		"postgresql://localhost/shop":          "pgx",
 		"mysql://localhost/shop":               "mysql",
-	} {
-		if _, _, err := database.Open(t.Context(), databaseURL); err == nil ||
-			!strings.Contains(err.Error(), "import the "+driver+" driver") {
-			t.Errorf("Open(%s) = %v", databaseURL, err)
-		}
+	}
+
+	wrong := slices.DeleteFunc(slices.Sorted(maps.Keys(drivers)), func(databaseURL string) bool {
+		return strings.Contains(openError(t, databaseURL), "import the "+drivers[databaseURL]+" driver")
+	})
+
+	if len(wrong) > 0 {
+		t.Errorf("Open did not ask for the driver of %v", wrong)
 	}
 }
 
 func TestOpenNeedsAURLOfAKnownDatabase(t *testing.T) {
-	for databaseURL, want := range map[string]string{
+	messages := map[string]string{
 		"oracle://localhost/shop": `not "oracle:"`, "storage/database.sqlite": `not ":"`, "::": "is not a URL",
-	} {
-		if _, _, err := database.Open(t.Context(), databaseURL); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("Open(%s) = %v, want %s", databaseURL, err, want)
-		}
+	}
+
+	wrong := slices.DeleteFunc(slices.Sorted(maps.Keys(messages)), func(databaseURL string) bool {
+		return strings.Contains(openError(t, databaseURL), messages[databaseURL])
+	})
+
+	if len(wrong) > 0 {
+		t.Errorf("Open did not refuse %v with its message", wrong)
 	}
 }
 
 func TestMigrateURLOpensAppliesAndCloses(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+	write(t, dir, "0001_create_users.sql", createUsers)
 	databaseURL := "sqlite:" + filepath.Join(t.TempDir(), "database.sqlite")
 
-	if applied, err := database.MigrateURL(t.Context(), databaseURL, dir); err != nil || len(applied) != 1 {
-		t.Errorf("MigrateURL = %v, %v", applied, err)
-	}
+	applied, err := database.MigrateURL(t.Context(), databaseURL, dir)
+	_, refused := database.MigrateURL(t.Context(), "oracle://localhost/shop", dir)
 
-	if applied, err := database.MigrateURL(t.Context(), "oracle://localhost/shop", dir); err == nil {
-		t.Errorf("MigrateURL(oracle) = %v, want the error of the URL", applied)
+	got := []any{applied, err, refused != nil}
+
+	if !reflect.DeepEqual(got, []any{[]string{"0001_create_users.sql"}, nil, true}) {
+		t.Errorf("applied, error, oracle refused = %v", got)
 	}
 }
 

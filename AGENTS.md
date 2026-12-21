@@ -31,14 +31,13 @@ with its cause, never as passed.
 | Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
 
-The limits hold for tests too. `strict-pending.txt` lists the files written before these limits: `make lint` and the
-test of `internal/strictlint` fail on any issue in a file it does not list. Remove a file from the list once it
-passes; never add one. An `else if` continues its `if` and does not nest.
+The limits hold for tests too: `make lint` and the test of `internal/strictlint` fail on any issue. An `else if`
+continues its `if` and does not nest.
 
 ## Never (blocking: `make guard`)
 
 - Add `//nolint`, `#nosec`, `//lint:ignore` or `revive:disable`, an exclusion to `.golangci.yml`, or raise a limit.
-- Add a line to `strict-pending.txt`, or a `t.Skip` (only a test that needs a non-root user skips as root).
+- Add a `t.Skip` (only a test that needs a non-root user skips as root).
 - Write code whose only purpose is to quiet a linter (such as a `filepath.Clean` before a read): fix the cause.
 
 ## Never (review)

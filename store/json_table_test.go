@@ -2,9 +2,12 @@ package store_test
 
 import (
 	"context"
+	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -14,19 +17,16 @@ import (
 
 func TestAJSONTableReportsAFileItCannotUse(t *testing.T) {
 	dir := t.TempDir()
-
-	if err := os.Mkdir(filepath.Join(dir, "books.json"), 0o750); err != nil {
-		t.Fatal(err)
-	}
+	mkdir(t, filepath.Join(dir, "books.json"))
 
 	books := store.NewStorage(dir).Table("books")
-
-	if _, err := books.Paginate(t.Context(), first, store.Query(nil, "")); err == nil {
-		t.Error("Paginate read a folder")
+	errs := []error{
+		errOf(books.Paginate(t.Context(), first, store.Query(nil, ""))),
+		errOf(books.Insert(t.Context(), store.Row{"title": "Dune"})),
 	}
 
-	if _, err := books.Insert(t.Context(), store.Row{"title": "Dune"}); err == nil {
-		t.Error("Insert read a folder")
+	if slices.Contains(errs, nil) {
+		t.Errorf("Paginate and Insert of a table that is a folder = %v, want each refused", errs)
 	}
 }
 
@@ -57,44 +57,59 @@ func TestAJSONTableReportsAFolderThatIsAFile(t *testing.T) {
 }
 
 func TestAJSONTableReportsAFileThatIsNotATable(t *testing.T) {
-	for name, content := range map[string]string{"not JSON": "nope", "a key that is not an id": `{"note": null}`} {
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+	contents := map[string]string{"not JSON": "nope", "a key that is not an id": `{"note": null}`}
 
-			if err := os.WriteFile(filepath.Join(dir, "books.json"), []byte(content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+	read := slices.DeleteFunc(slices.Sorted(maps.Keys(contents)), func(name string) bool {
+		return strings.Contains(findError(t, contents[name]), "is not a JSON table")
+	})
 
-			_, err := store.NewStorage(dir).Table("books").Find(t.Context(), 1)
-			if err == nil || !strings.Contains(err.Error(), "is not a JSON table") {
-				t.Errorf("Find = %v, want a file that is not a JSON table", err)
-			}
-		})
+	if len(read) > 0 {
+		t.Errorf("Find read %q, want a file that is not a JSON table", read)
 	}
+}
+
+// findError is the error of Find in a table books.json of that content, as text.
+func findError(t *testing.T, content string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "books.json"), content)
+
+	return fmt.Sprint(errOf(store.NewStorage(dir).Table("books").Find(t.Context(), 1)))
 }
 
 func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
 	table := store.NewStorage(t.TempDir()).Table("books")
+	insert(t, table, store.Row{"title": "b", "rank": 5}, store.Row{"title": "a", "rank": "x"}, store.Row{"title": "a"})
 
-	for _, row := range []store.Row{{"title": "b", "rank": 5}, {"title": "a", "rank": "x"}, {"title": "a"}} {
-		if _, err := table.Insert(t.Context(), row); err != nil {
-			t.Fatal(err)
-		}
+	want := map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}}
+	got := map[string][]int{}
+
+	for sort := range want {
+		got[sort] = sortedIDs(t, table, sort)
 	}
 
-	for sort, want := range map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}} {
-		page, err := table.Paginate(t.Context(), first, store.Query(nil, sort))
-		ids := []int{}
-
-		for _, row := range page.Entries {
-			id, _ := row["id"].(int)
-			ids = append(ids, id)
-		}
-
-		if err != nil || !slices.Equal(ids, want) {
-			t.Errorf("sort %s = %v, %v, want %v", sort, ids, err, want)
-		}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ids by sort = %v, want %v", got, want)
 	}
+}
+
+// sortedIDs are the ids of the first page of the table, by the sort.
+func sortedIDs(t *testing.T, table store.RowTable, sort string) []int {
+	t.Helper()
+
+	page, err := table.Paginate(t.Context(), first, store.Query(nil, sort))
+	if err != nil {
+		t.Error(err)
+	}
+
+	ids := make([]int, len(page.Entries))
+
+	for i, row := range page.Entries {
+		ids[i], _ = row["id"].(int)
+	}
+
+	return ids
 }
 
 func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {

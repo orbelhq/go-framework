@@ -10,19 +10,12 @@ import (
 )
 
 func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := api(cfg)
-		if err != nil {
-			return nil, err
-		}
-
+	client := orbeltest.New(t, extended(api, func(app *orbel.App) {
 		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
 			orbel.Get(r, "/ping", func(*orbel.Request, orbel.None) (any, error) { return orbel.JSON{"pong": true}, nil })
 		})
 		app.Deprecate(1, day(2026, time.December, 20), day(2027, time.July, 1))
-
-		return app, nil
-	})
+	}))
 
 	want(
 		t,
@@ -36,16 +29,9 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 }
 
 func TestDeprecateWithoutSunset(t *testing.T) {
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := api(cfg)
-		if err != nil {
-			return nil, err
-		}
-
+	client := orbeltest.New(t, extended(api, func(app *orbel.App) {
 		app.Deprecate(1, day(2026, time.December, 20), time.Time{})
-
-		return app, nil
-	})
+	}))
 
 	want(t, client.Get("/v1/users"), http.StatusOK, header("Deprecation", "@1797724800"), header("Sunset", ""))
 }
@@ -65,16 +51,6 @@ func TestAWrongVersionPanicsWhenDeclared(t *testing.T) {
 			app.Deprecate(1, day(2026, time.December, 20), day(2026, time.December, 19))
 		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			app := built(t, api)
-
-			defer func() {
-				if recover() == nil {
-					t.Errorf("%s did not panic", name)
-				}
-			}()
-
-			declare(app)
-		})
+		t.Run(name, declaresAndPanics(declare))
 	}
 }

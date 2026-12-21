@@ -27,6 +27,31 @@ func TestPostgreSQLNumbersThePlaceholders(t *testing.T) {
 }
 
 func TestScanRowsReportsRowsAlreadyClosed(t *testing.T) {
+	if _, err := scanRows(closedRows(t)); err == nil {
+		t.Error("scanRows read rows already closed")
+	}
+}
+
+// closedRows are the rows of a query, closed.
+func closedRows(t *testing.T) *sql.Rows {
+	t.Helper()
+
+	rows, err := memory(t).QueryContext(t.Context(), "SELECT 1")
+	if err == nil {
+		err = rows.Close()
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return rows
+}
+
+// memory is a SQLite database in memory, closed at the end of the test.
+func memory(t *testing.T) *sql.DB {
+	t.Helper()
+
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -34,18 +59,7 @@ func TestScanRowsReportsRowsAlreadyClosed(t *testing.T) {
 
 	t.Cleanup(func() { _ = db.Close() })
 
-	rows, err := db.QueryContext(t.Context(), "SELECT 1")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := scanRows(rows); err == nil {
-		t.Error("scanRows read rows already closed")
-	}
+	return db
 }
 
 func TestScanRowsReportsAValueItCannotScan(t *testing.T) {

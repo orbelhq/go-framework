@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,24 +103,13 @@ func TestABodyOfOneKilobyteIsGzipped(t *testing.T) {
 
 func TestTheDocumentShowsOnlyWhatARouteHas(t *testing.T) {
 	document := built(t, limits).OpenAPI()
-	paths, _ := document["paths"].(orbel.JSON)
-	pings, _ := paths["/v1/pings"].(orbel.JSON)
-	post, _ := pings["post"].(orbel.JSON)
-	responses, _ := post["responses"].(orbel.JSON)
+	ping := jsonAt(t, document, "paths", "/v1/pings", "post")
+	label := jsonAt(t, document, "paths", "/v1/labels", "post", "requestBody", "content", "application/json", "schema")
 
-	if _, ok := post["requestBody"]; ok {
-		t.Errorf("POST /v1/pings has a request body: %v", post)
-	}
-
-	if _, ok := responses["422"]; ok {
-		t.Errorf("POST /v1/pings answers 422: %v", responses)
-	}
-
-	labels, _ := paths["/v1/labels"].(orbel.JSON)
-	schema := jsonAt(t, labels, "post", "requestBody", "content", "application/json", "schema")
-
-	if _, ok := schema["required"]; ok {
-		t.Errorf("the schema of POST /v1/labels requires a field: %v", schema)
+	// POST /v1/pings has no body and never answers 422; the schema of POST /v1/labels requires no field.
+	got := []bool{has(ping, "requestBody"), has(jsonAt(t, ping, "responses"), "422"), has(label, "required")}
+	if !slices.Equal(got, []bool{false, false, false}) {
+		t.Errorf("request body, 422, required = %v, want none: %v %v", got, ping, label)
 	}
 }
 
@@ -128,14 +118,27 @@ func jsonAt(t *testing.T, document orbel.JSON, keys ...string) orbel.JSON {
 	t.Helper()
 
 	for _, key := range keys {
-		next, ok := document[key].(orbel.JSON)
-
-		if !ok {
-			t.Fatalf("no object at %q in %v", key, document)
-		}
-
-		document = next
+		document = objectAt(t, document, key)
 	}
 
 	return document
+}
+
+// objectAt is the object at a key of a document, which stops the test when there is none.
+func objectAt(t *testing.T, document orbel.JSON, key string) orbel.JSON {
+	t.Helper()
+
+	object, found := document[key].(orbel.JSON)
+	if !found {
+		t.Fatalf("no object at %q in %v", key, document)
+	}
+
+	return object
+}
+
+// has tells whether the object has the key.
+func has(object orbel.JSON, key string) bool {
+	_, found := object[key]
+
+	return found
 }

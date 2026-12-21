@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ func ok(*orbel.Request, orbel.None) (any, error) {
 	return orbel.JSON{"ok": true}, nil
 }
 
+// grouped is an API whose routes sit in groups, each with its middlewares.
 func grouped(cfg orbel.Config) (*orbel.App, error) {
 	app, err := orbel.New(cfg)
 	if err != nil {
@@ -30,38 +32,34 @@ func grouped(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Use(trace("app"))
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/open", ok)
-		r.Use(trace("router"))
-		orbel.Get(r, "/public", ok).Use(trace("route"))
-		r.Group("/admin/", func(admin *orbel.Router) {
-			admin.Use(trace("admin"))
-			orbel.Get(admin, "/stats", ok).MCP()
-			admin.Group("reports", func(reports *orbel.Router) {
-				orbel.Get(reports, "/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
-					return orbel.JSON{"id": r.ID()}, nil
-				})
-			})
-		})
-		orbel.Get(r, "/after", ok)
-	})
+	app.Version(1, groupedRoutes)
 
 	return app, nil
 }
 
+// groupedRoutes are the routes of grouped.
+func groupedRoutes(r *orbel.Router, _ *orbel.App) {
+	orbel.Get(r, "/open", ok)
+	r.Use(trace("router"))
+	orbel.Get(r, "/public", ok).Use(trace("route"))
+	r.Group("/admin/", func(admin *orbel.Router) {
+		admin.Use(trace("admin"))
+		orbel.Get(admin, "/stats", ok).MCP()
+		admin.Group("reports", func(reports *orbel.Router) {
+			orbel.Get(reports, "/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
+				return orbel.JSON{"id": r.ID()}, nil
+			})
+		})
+	})
+	orbel.Get(r, "/after", ok)
+}
+
+// traced fails the test unless the middlewares of the names wrapped the response, in their order.
 func traced(t *testing.T, res *orbeltest.Response, names ...string) {
 	t.Helper()
 
-	got := res.Header.Values("X-Trace")
-
-	if len(got) != len(names) {
-		t.Fatalf("X-Trace = %v, want %v", got, names)
-	}
-
-	for i, name := range names {
-		if got[i] != name {
-			t.Errorf("X-Trace = %v, want %v", got, names)
-		}
+	if got := res.Header.Values("X-Trace"); !slices.Equal(got, names) {
+		t.Errorf("X-Trace = %v, want %v", got, names)
 	}
 }
 
@@ -85,30 +83,23 @@ func TestMiddlewaresOfARouterAndARouteWrapOnlyTheirRoutes(t *testing.T) {
 }
 
 func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
-	refuse := func(http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/problem+json")
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"Admins only."}`))
-		})
-	}
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			orbel.Get(r, "/stats", ok).MCP().Use(refuse)
-		})
-
-		return app, nil
-	})
+	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
+		orbel.Get(r, "/stats", ok).MCP().Use(refuseAll)
+	}))
 	call := orbel.JSON{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
 		"params": orbel.JSON{"name": "get_v1_stats", "arguments": orbel.JSON{}}}
 
 	want(t, client.Get("/v1/stats"), http.StatusForbidden)
 	want(t, client.Post("/mcp", call), http.StatusOK, body("result.isError", true))
+}
+
+// refuseAll is a middleware that answers 403 to every request.
+func refuseAll(http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"Admins only."}`))
+	})
 }
 
 func TestEachThrottleCountsOnItsOwn(t *testing.T) {
@@ -151,30 +142,25 @@ func TestOnlyAPaginatedRouteReadsThePage(t *testing.T) {
 }
 
 func TestARouteMiddlewareIsBuiltOnce(t *testing.T) {
-	built := 0
-	counted := func(next http.Handler) http.Handler {
-		built++
-
-		return next
-	}
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			orbel.Get(r, "/home", func(*orbel.Request, orbel.None) (any, error) { return "home", nil }).Use(counted)
-		})
-
-		return app, nil
-	})
+	counter := &builds{}
+	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
+		orbel.Get(r, "/home", func(*orbel.Request, orbel.None) (any, error) { return "home", nil }).Use(counter.wrap)
+	}))
 
 	for range 3 {
 		want(t, client.Get("/v1/home"), http.StatusOK)
 	}
 
-	if built != 1 {
-		t.Errorf("the middleware was built %d times, want once", built)
+	if counter.count != 1 {
+		t.Errorf("the middleware was built %d times, want once", counter.count)
 	}
+}
+
+// builds is a middleware that counts the handlers it wraps.
+type builds struct{ count int }
+
+func (b *builds) wrap(next http.Handler) http.Handler {
+	b.count++
+
+	return next
 }

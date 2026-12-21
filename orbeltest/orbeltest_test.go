@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"reflect"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -31,29 +32,35 @@ func (r *recorder) failed(t *testing.T, want string) {
 	r.failures = nil
 }
 
-func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
+func TestNewFailsTheTestOnAnAPIItCannotBuild(t *testing.T) {
 	test := &recorder{TB: t}
 
 	orbeltest.New(test, func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") })
 	test.failed(t, "cannot build the API: no routes")
+}
 
+func TestTheClientFailsTheTestOnWhatItCannotSend(t *testing.T) {
+	test := &recorder{TB: t}
 	client := orbeltest.New(test, orbel.New)
+
 	client.Post("/v1/ratios", orbel.JSON{"ratio": math.Inf(1)})
 	test.failed(t, "cannot encode the body: json: unsupported value: +Inf")
 
 	client.Get("/health", "X-Request-Id")
 	test.failed(t, `GET /health: the headers come in pairs, name then value: ["X-Request-Id"]`)
+}
 
-	if client.App() == nil {
-		t.Error("the client has no API")
-	}
+func TestDecodeFailsTheTestOnABodyOfAnotherType(t *testing.T) {
+	test := &recorder{TB: t}
+	client := orbeltest.New(test, orbel.New)
 
 	var number int
 
 	client.Get("/missing").Decode(&number)
 
-	if len(test.failures) != 1 {
-		t.Errorf("Decode of a problem into an int did not fail the test")
+	if client.App() == nil || len(test.failures) != 1 {
+		t.Errorf("the client has the API %v; Decode of a problem into an int failed %d times, want once",
+			client.App(), len(test.failures))
 	}
 }
 
@@ -92,7 +99,9 @@ func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
 	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2")
 	response.Decode(&echoed)
 
-	if response.Status != http.StatusOK || echoed.Body["a"] != "1" || echoed.Body["b"] != "2" {
+	got := []any{response.Status, echoed.Body}
+
+	if want := []any{http.StatusOK, map[string]string{"a": "1", "b": "2"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("response = %d %s, want both headers echoed", response.Status, response.Body)
 	}
 }

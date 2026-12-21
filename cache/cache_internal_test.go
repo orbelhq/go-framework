@@ -4,16 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 )
 
-func TestRemovingEntriesStopsWhenTheContextEnds(t *testing.T) {
-	dir := t.TempDir()
-	store := New(dir)
-
-	if err := errors.Join(store.Set(t.Context(), "a", 1, 0), store.Set(t.Context(), "b", 2, 0)); err != nil {
-		t.Fatal(err)
-	}
+// rootOf opens the folder until the end of the test.
+func rootOf(t *testing.T, dir string) *os.Root {
+	t.Helper()
 
 	folder, err := os.OpenRoot(dir)
 	if err != nil {
@@ -22,21 +19,31 @@ func TestRemovingEntriesStopsWhenTheContextEnds(t *testing.T) {
 
 	t.Cleanup(func() { _ = folder.Close() })
 
-	ctx, cancel := context.WithCancel(t.Context())
+	return folder
+}
 
-	// The first entry removed ends the context: the second stays.
-	err = removeEntries(ctx, folder, func(*os.Root, string) bool {
+// cancelOnRemove selects every entry and ends the context at the first one.
+func cancelOnRemove(cancel context.CancelFunc) func(*os.Root, string) bool {
+	return func(*os.Root, string) bool {
 		cancel()
 
 		return true
-	})
+	}
+}
 
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("removeEntries = %v, want context.Canceled", err)
+func TestRemovingEntriesStopsWhenTheContextEnds(t *testing.T) {
+	dir := t.TempDir()
+	if err := errors.Join(New(dir).Set(t.Context(), "a", 1, 0), New(dir).Set(t.Context(), "b", 2, 0)); err != nil {
+		t.Fatal(err)
 	}
 
-	if left, _ := os.ReadDir(dir); len(left) != 1 {
-		t.Errorf("removeEntries left %d entries, want 1", len(left))
+	// The first entry removed ends the context: the second stays.
+	ctx, cancel := context.WithCancel(t.Context())
+	err := removeEntries(ctx, rootOf(t, dir), cancelOnRemove(cancel))
+	left, _ := os.ReadDir(dir)
+
+	if got := []any{errors.Is(err, context.Canceled), len(left)}; !reflect.DeepEqual(got, []any{true, 1}) {
+		t.Errorf("removeEntries canceled, entries left = %v, want true and 1", got)
 	}
 }
 
@@ -45,21 +52,21 @@ func TestRemovingEntriesReportsAFolderItCannotList(t *testing.T) {
 		t.Skip("root lists any folder")
 	}
 
-	dir := t.TempDir()
-
-	folder, err := os.OpenRoot(dir)
-	if err != nil {
-		t.Fatal(err)
+	if err := removeEntries(t.Context(), writeOnlyFolder(t), every); err == nil {
+		t.Error("removeEntries listed a folder it cannot read")
 	}
+}
 
-	t.Cleanup(func() { _ = folder.Close() })
+// writeOnlyFolder is a folder opened, then made write-only: it cannot be listed since.
+func writeOnlyFolder(t *testing.T) *os.Root {
+	t.Helper()
 
-	// Once write-only, the folder open since cannot be listed.
+	dir := t.TempDir()
+	folder := rootOf(t, dir)
+
 	if err := os.Chmod(dir, 0o200); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := removeEntries(t.Context(), folder, every); err == nil {
-		t.Error("removeEntries listed a folder it cannot read")
-	}
+	return folder
 }

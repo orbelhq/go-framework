@@ -42,14 +42,23 @@ func TestALocalAPIOnlyAnswersRequestsToLocalhost(t *testing.T) {
 		"localhost:8000": http.StatusOK, "127.0.0.1:8000": http.StatusOK, "[::1]:8000": http.StatusOK,
 		"LOCALHOST": http.StatusOK, "rebound.example:8000": http.StatusMisdirectedRequest, "10.0.0.2": 421,
 	} {
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil)
-		r.Host = host
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, r)
+		answersHost(t, handler, host, status)
+	}
+}
 
-		if w.Code != status || status == 421 && !strings.Contains(w.Body.String(), "only answers on localhost") {
-			t.Errorf("Host %s = %d %s, want %d", host, w.Code, w.Body, status)
-		}
+// answersHost fails the test unless the handler answers the status to a request to the host, and tells why it
+// refuses one with 421.
+func answersHost(t *testing.T, handler http.Handler, host string, status int) {
+	t.Helper()
+
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health", nil)
+	r.Host = host
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+
+	why := map[bool]string{true: "only answers on localhost"}[status == http.StatusMisdirectedRequest]
+	if w.Code != status || !strings.Contains(w.Body.String(), why) {
+		t.Errorf("Host %s = %d %s, want %d", host, w.Code, w.Body, status)
 	}
 }
 

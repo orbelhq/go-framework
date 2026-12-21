@@ -6,8 +6,10 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,15 +31,15 @@ func TestOnMySQLAFailingMigrationTellsWhatIsAlreadyCommitted(t *testing.T) {
 	db, dir := open(t), t.TempDir()
 	write(t, dir, "0001_broken.sql", "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n")
 
-	_, err := database.Migrate(t.Context(), db, database.MySQL, dir)
-	if message := fmt.Sprint(err); !strings.HasPrefix(message, "0001_broken.sql: ") ||
-		!strings.Contains(message, "MySQL committed") {
-		t.Errorf("Migrate = %v, want the file and what MySQL committed", err)
-	}
+	_, onMySQL := database.Migrate(t.Context(), db, database.MySQL, dir)
+	onSQLite := migrate(t, db, dir)
+	mysql := fmt.Sprint(onMySQL)
 
-	_, err = database.Migrate(t.Context(), db, database.SQLite, dir)
-	if err == nil || strings.Contains(err.Error(), "MySQL") {
-		t.Errorf("Migrate on SQLite = %v, want the error alone", err)
+	if got := []bool{
+		strings.HasPrefix(mysql, "0001_broken.sql: "), strings.Contains(mysql, "MySQL committed"),
+		strings.HasPrefix(onSQLite, "[] 0001_broken.sql: "), strings.Contains(onSQLite, "MySQL"),
+	}; !slices.Equal(got, []bool{true, true, true, false}) {
+		t.Errorf("Migrate on MySQL = %s, on SQLite = %s, want what MySQL committed on MySQL only", mysql, onSQLite)
 	}
 }
 
@@ -49,8 +51,8 @@ func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err == nil || len(applied) != 0 {
-		t.Errorf("Migrate = %v, %v, want the link refused", applied, err)
+	if got := migrate(t, db, dir); !strings.Contains(got, "0001.sql: path escapes") {
+		t.Errorf("Migrate = %s, want the link refused", got)
 	}
 }
 
@@ -84,23 +86,34 @@ func TestStatusOfAMissingFolderIsEmpty(t *testing.T) {
 }
 
 func TestStatusReportsAMigrationsTableItCannotRead(t *testing.T) {
-	for name, table := range map[string]string{
+	tables := map[string]string{
 		"without applied_at": "CREATE TABLE migrations (name TEXT)",
 		"with a null date": "CREATE TABLE migrations (name TEXT, applied_at TEXT); " +
 			"INSERT INTO migrations VALUES ('a', NULL)",
-	} {
-		t.Run(name, func(t *testing.T) {
-			db := open(t)
-
-			if _, err := db.ExecContext(t.Context(), table); err != nil {
-				t.Fatal(err)
-			}
-
-			if _, err := database.Status(t.Context(), db, t.TempDir()); err == nil {
-				t.Error("Status read the migrations table")
-			}
-		})
 	}
+
+	read := slices.DeleteFunc(slices.Sorted(maps.Keys(tables)), func(name string) bool {
+		return statusFails(t, tables[name])
+	})
+
+	if len(read) > 0 {
+		t.Errorf("Status read the migrations table %v", read)
+	}
+}
+
+// statusFails tells whether Status fails on a database whose migrations table is created by the statement.
+func statusFails(t *testing.T, table string) bool {
+	t.Helper()
+
+	db := open(t)
+
+	if _, err := db.ExecContext(t.Context(), table); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := database.Status(t.Context(), db, t.TempDir())
+
+	return err != nil
 }
 
 func TestCreateReportsAFolderItCannotMake(t *testing.T) {
@@ -162,14 +175,20 @@ func TestNewMigrationReportsAFolderItCannotList(t *testing.T) {
 		t.Skip("root lists any folder")
 	}
 
+	if _, err := database.NewMigration(writeOnlyDir(t), "create_users"); err == nil {
+		t.Error("NewMigration numbered a migration in a folder it cannot list")
+	}
+}
+
+// writeOnlyDir is a folder that cannot be listed.
+func writeOnlyDir(t *testing.T) string {
+	t.Helper()
+
 	dir := t.TempDir()
 
-	// Once write-only, the folder cannot be listed.
 	if err := os.Chmod(dir, 0o200); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := database.NewMigration(dir, "create_users"); err == nil {
-		t.Error("NewMigration numbered a migration in a folder it cannot list")
-	}
+	return dir
 }

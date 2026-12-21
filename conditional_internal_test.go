@@ -2,6 +2,8 @@ package orbel
 
 import (
 	"maps"
+	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -14,12 +16,13 @@ func TestEntityTagsReadsAListOfTags(t *testing.T) {
 		` , ,W/"e" ,  "f" `: {`"e"`: true, `"f"`: false},
 	}
 
-	for header, want := range cases {
-		got := tagsOf(header)
+	got := map[string]map[string]bool{}
+	for header := range cases {
+		got[header] = tagsOf(header)
+	}
 
-		if !maps.Equal(got, want) {
-			t.Errorf("entityTags(%q) = %v, want %v", header, got, want)
-		}
+	if !reflect.DeepEqual(got, cases) {
+		t.Errorf("entityTags = %v, want %v", got, cases)
 	}
 }
 
@@ -35,21 +38,16 @@ func tagsOf(header string) map[string]bool {
 }
 
 func TestATagMatchesStronglyOrWeakly(t *testing.T) {
-	cases := []struct {
-		header string
-		strong bool
-		want   bool
-	}{
-		{`W/"tag"`, true, false},
-		{`W/"tag"`, false, true},
-		{`"other", "tag-gzip"`, true, true},
-		{`"W/tag"`, false, false},
+	got := []bool{
+		matchesTag(`W/"tag"`, `"tag"`, true),
+		matchesTag(`W/"tag"`, `"tag"`, false),
+		matchesTag(`"other", "tag-gzip"`, `"tag"`, true),
+		matchesTag(`"W/tag"`, `"tag"`, false),
 	}
 
-	for _, c := range cases {
-		if got := matchesTag(c.header, `"tag"`, c.strong); got != c.want {
-			t.Errorf("matchesTag(%q, strong %v) = %v, want %v", c.header, c.strong, got, c.want)
-		}
+	// A weak tag matches weakly only; the gzip tag matches its plain resource; W/ inside the quotes is no weakness.
+	if want := []bool{false, true, true, false}; !slices.Equal(got, want) {
+		t.Errorf("matchesTag = %v, want %v", got, want)
 	}
 }
 
@@ -59,10 +57,13 @@ func TestAcceptsGzipReadsTheWeights(t *testing.T) {
 		"x-gzip": true, "br": false, "": false, "*;q=0": false, "gzip;q=0, x-gzip": true,
 	}
 
-	for header, want := range cases {
-		if got := acceptsGzip(header); got != want {
-			t.Errorf("acceptsGzip(%q) = %v, want %v", header, got, want)
-		}
+	got := map[string]bool{}
+	for header := range cases {
+		got[header] = acceptsGzip(header)
+	}
+
+	if !maps.Equal(got, cases) {
+		t.Errorf("acceptsGzip = %v, want %v", got, cases)
 	}
 }
 

@@ -2,30 +2,19 @@ package console_test
 
 import (
 	"os"
-	"strings"
 	"testing"
 )
 
 func TestAIInstallCopiesTheSkills(t *testing.T) {
 	t.Chdir(t.TempDir())
-
-	if out, code := run(t, []string{"ai", "install"}, nil); code != 1 ||
-		!strings.HasPrefix(out, "no .ai/skills folder in the project: ") {
-		t.Errorf("without skills = %d %s", code, out)
-	}
-
+	expect(t, []string{"ai", "install"}, nil, 1, "^no .ai/skills folder in the project: ")
 	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
+	expect(t, []string{"ai", "install"}, nil, 0, "^Installed 2 skill files")
+	expectOutput(t, []string{"ai", "install", "-json"}, 0,
+		`{"files":[".claude/skills/orbel-endpoint/SKILL.md",".agents/skills/orbel-endpoint/SKILL.md"]}`+"\n")
 
-	if out, code := run(t, []string{"ai", "install"}, nil); code != 0 ||
-		!strings.HasPrefix(out, "Installed 2 skill files") {
-		t.Errorf("ai install = %d %s", code, out)
-	}
-
-	out, _ := run(t, []string{"ai", "install", "-json"}, nil)
-	want := `{"files":[".claude/skills/orbel-endpoint/SKILL.md",".agents/skills/orbel-endpoint/SKILL.md"]}` + "\n"
-
-	if content := read(t, ".agents/skills/orbel-endpoint/SKILL.md"); out != want || content != "# Endpoint\n" {
-		t.Errorf("ai install -json = %s, %q", out, content)
+	if content := read(t, ".agents/skills/orbel-endpoint/SKILL.md"); content != "# Endpoint\n" {
+		t.Errorf("skill copied = %q", content)
 	}
 }
 
@@ -38,7 +27,5 @@ func TestAIInstallReportsASkillItCannotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, code := run(t, []string{"ai", "install"}, nil); code != 1 || !strings.Contains(out, "notes.md") {
-		t.Errorf("ai install with a link outside = %d %s", code, out)
-	}
+	expect(t, []string{"ai", "install"}, nil, 1, "notes.md")
 }

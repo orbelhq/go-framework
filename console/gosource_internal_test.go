@@ -1,7 +1,7 @@
 package console
 
 import (
-	"os"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -14,15 +14,7 @@ func TestASourceThatAnEditBreaksIsNotWritten(t *testing.T) {
 
 	source.appendTo(source.function("V1"), "broken(")
 
-	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = root.Close() })
-
-	err = project{root: root}.writeSource("v1.go", source)
-	if err == nil || !strings.HasPrefix(err.Error(), "routes/v1.go: ") {
+	if err := scratchProject(t).writeSource("v1.go", source); !strings.HasPrefix(fmt.Sprint(err), "routes/v1.go: ") {
 		t.Errorf("writeSource = %v, want the error of the file", err)
 	}
 }

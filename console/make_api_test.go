@@ -1,7 +1,7 @@
 package console_test
 
 import (
-	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -37,18 +37,25 @@ const document = `{"openapi": "3.1.0", "paths": {
 	"/v1/tags": {"post": {"requestBody": {"content": {"application/json": {"schema": {}}}}}}
 }}`
 
-// hasText fails the test for each text that its file of the project does not hold.
+// hasText fails the test for each text that its file of the project does not hold, as holds reads it.
 func hasText(t *testing.T, files map[string][]string) {
 	t.Helper()
 
-	for file, texts := range files {
-		content := read(t, file)
+	for name, texts := range files {
+		hasTexts(t, name, texts)
+	}
+}
 
-		for _, text := range texts {
-			if !strings.Contains(content, text) {
-				t.Errorf("%s has no %s:\n%s", file, text, content)
-			}
-		}
+// hasTexts fails the test unless the file of the project holds each text.
+func hasTexts(t *testing.T, name string, texts []string) {
+	t.Helper()
+
+	content := read(t, name)
+
+	if missing := slices.DeleteFunc(slices.Clone(texts), func(text string) bool {
+		return holds(content, text)
+	}); len(missing) > 0 {
+		t.Errorf("%s has no %q:\n%s", name, missing, content)
 	}
 }
 
@@ -58,10 +65,7 @@ func apiProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "openapi.json", document)
-
-	if out, code := run(t, []string{"make", "api"}, nil); code != 0 || out != "Created: products, orders\n" {
-		t.Fatalf("make api = %d %s", code, out)
-	}
+	expectOutput(t, []string{"make", "api"}, 0, "Created: products, orders\n")
 }
 
 func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
@@ -116,41 +120,19 @@ func TestASecondMakeAPISkipsTheDomainsAlreadyThere(t *testing.T) {
 
 func TestMakeAPINeedsADocument(t *testing.T) {
 	t.Chdir(t.TempDir())
-
-	if out, code := run(t, []string{"make", "api"}, nil); code != 2 ||
-		!strings.Contains(out, "cannot read the OpenAPI document (JSON)") {
-		t.Errorf("without a document = %d %s", code, out)
-	}
-
+	expect(t, []string{"make", "api"}, nil, 2, "cannot read the OpenAPI document (JSON)")
 	file(t, "openapi.yaml", "openapi: 3.1.0")
-
-	if out, code := run(t, []string{"make", "api", "openapi.yaml"}, nil); code != 2 ||
-		!strings.Contains(out, "is not an OpenAPI document in JSON") {
-		t.Errorf("YAML = %d %s", code, out)
-	}
+	expect(t, []string{"make", "api", "openapi.yaml"}, nil, 2, "is not an OpenAPI document in JSON")
 }
 
 func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
-
-	for name, content := range map[string]string{
-		"openapi.json":  document,
-		"routes/api.go": "package routes\n",
-		"routes/v1.go":  "package routes\n",
-	} {
-		file(t, name, content)
-	}
-
-	if out, code := run(t, []string{"make", "api"}, nil); code != 1 ||
-		!strings.Contains(out, "routes/v1.go has no func V1") {
-		t.Errorf("without V1 = %d %s", code, out)
-	}
-
-	if out, code := run(t, []string{"make", "api"}, nil); code != 1 ||
-		!strings.Contains(out, "routes/api.go has no app.Version(...) line") {
-		t.Errorf("without app.Version = %d %s", code, out)
-	}
+	file(t, "openapi.json", document)
+	file(t, "routes/api.go", "package routes\n")
+	file(t, "routes/v1.go", "package routes\n")
+	expect(t, []string{"make", "api"}, nil, 1, "routes/v1.go has no func V1")
+	expect(t, []string{"make", "api"}, nil, 1, "routes/api.go has no app.Version(...) line")
 }
 
 // hostile is a document whose enums and bounds try to write code in the generated domain.
@@ -165,24 +147,23 @@ const hostile = `{"paths": {"/v1/widgets": {"post": {"requestBody": {"content": 
 func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
-
 	file(t, "openapi.json", hostile)
+	expect(t, []string{"make", "api"}, nil, 0)
 
-	if out, code := run(t, []string{"make", "api"}, nil); code != 0 {
-		t.Fatalf("make api = %d %s", code, out)
+	unsafe := slices.DeleteFunc([]string{"params.go", "response.go", "widgets_test.go"}, func(name string) bool {
+		return isSafe(read(t, "internal/widgets/"+name))
+	})
+
+	if len(unsafe) > 0 {
+		t.Errorf("%v hold code or a value of the document", unsafe)
 	}
+}
 
-	root, _ := os.OpenRoot("internal/widgets")
-
-	for _, file := range []string{"params.go", "response.go", "widgets_test.go"} {
-		content, err := root.ReadFile(file)
-		text := string(content)
-
-		if err != nil || strings.Contains(text, "func()") || strings.Contains(text, "go:generate") ||
-			strings.Contains(text, "oneof") || len(content) > 10_000 {
-			t.Errorf("%s holds code or a value of the document:\n%s", file, content)
-		}
-	}
+// isSafe tells whether generated code holds no code of the hostile document, and no value it made too long.
+func isSafe(code string) bool {
+	return len(code) <= 10_000 && !slices.ContainsFunc([]string{"func()", "go:generate", "oneof"}, func(text string) bool {
+		return strings.Contains(code, text)
+	})
 }
 
 func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
@@ -204,23 +185,10 @@ func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
 func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
-
-	doc := `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {"schema": {
-		"properties": {"qty": {"type": "integer"}}}}}}}}}}`
-
-	file(t, "openapi.json", doc)
-
-	if out, code := run(t, []string{"make", "api"}, nil); code != 0 {
-		t.Fatalf("make api = %d %s", code, out)
-	}
-
-	routes := read(t, "routes/order_items.go")
-
-	if !strings.Contains(routes, `orbel.Get(r, "/order_items/{id}", orderItem.Get).`) {
-		t.Errorf("routes/order_items.go:\n%s", routes)
-	}
-
-	if !strings.Contains(routes, "Show an order item") {
-		t.Errorf("routes/order_items.go has no summary with an:\n%s", routes)
-	}
+	file(t, "openapi.json", `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {
+		"schema": {"properties": {"qty": {"type": "integer"}}}}}}}}}}`)
+	expect(t, []string{"make", "api"}, nil, 0)
+	hasText(t, map[string][]string{"routes/order_items.go": {
+		`orbel.Get(r, "/order_items/{id}", orderItem.Get).`, "Show an order item",
+	}})
 }

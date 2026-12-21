@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,21 +36,16 @@ func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
 
 func TestANumberIsFinite(t *testing.T) {
 	rules := ruleset(map[string]string{"weight": "numeric"})
-	tests := []struct {
-		name  string
-		value any
-		valid bool
-	}{
-		{"int", 1, true}, {"float", 1.5, true}, {"NaN", math.NaN(), false}, {"infinity", math.Inf(1), false},
-		{"text", "1", false},
+	values := map[string]any{"int": 1, "float": 1.5, "NaN": math.NaN(), "infinity": math.Inf(1), "text": "1"}
+	want := map[string]bool{"int": true, "float": true, "NaN": false, "infinity": false, "text": false}
+	got := map[string]bool{}
+
+	for name, value := range values {
+		got[name] = fieldErrors(t, validation.Validator{}, rules, "weight", value) == nil
 	}
 
-	for _, test := range tests {
-		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"weight": test.value}, rules, 0)
-
-		if valid := len(errs) == 0; valid != test.valid {
-			t.Errorf("%s: errors %v, want valid %v", test.name, errs, test.valid)
-		}
+	if !maps.Equal(got, want) {
+		t.Errorf("valid = %v, want %v", got, want)
 	}
 }
 
@@ -61,17 +58,14 @@ func TestAJSONNumberIsReadByTheKindOfItsField(t *testing.T) {
 		"age": "integer", "big": "integer", "whole": "integer", "half": "integer", "name": "integer",
 		"score": "numeric", "huge": "numeric",
 	})
-	valid, errors, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
+	valid, errs, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
 	// 2^53 + 1 is past the integers a float64 holds: it is read exactly.
-	if valid["age"] != 36 || valid["big"] != 9007199254740993 || valid["score"] != 9.5 {
-		t.Errorf("valid = %#v, want age and big as an int, score as a float64", valid)
-	}
+	got := []any{valid["age"], valid["big"], valid["score"], slices.Sorted(maps.Keys(errs))}
+	want := []any{36, 9007199254740993, 9.5, []string{"half", "huge", "name", "whole"}}
 
-	for _, field := range []string{"whole", "half", "name", "huge"} {
-		if len(errors[field]) != 1 {
-			t.Errorf("errors = %v, want %s refused", errors, field)
-		}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("age, big, score, refused = %#v, want %#v", got, want)
 	}
 }
 
@@ -95,14 +89,16 @@ func TestCastKeepsTheTextThatItsRulesDoNotRead(t *testing.T) {
 }
 
 func TestAnImageIsKnownByItsContent(t *testing.T) {
+	rules := ruleset(map[string]string{"photo": "image"})
+	got := map[int][]string{}
+
 	for _, size := range []int{100, 2048} {
 		file, _ := upload(t, png(size))
-		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": file},
-			ruleset(map[string]string{"photo": "image"}), 0)
+		got[size] = fieldErrors(t, validation.Validator{}, rules, "photo", file)
+	}
 
-		if len(errors) > 0 {
-			t.Errorf("a PNG of %d bytes: errors = %v", size, errors)
-		}
+	if want := (map[int][]string{100: nil, 2048: nil}); !reflect.DeepEqual(got, want) {
+		t.Errorf("errors of PNG images by size = %v, want none", got)
 	}
 }
 

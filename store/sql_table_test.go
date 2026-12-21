@@ -3,6 +3,7 @@ package store_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -11,35 +12,25 @@ import (
 
 func TestASQLTableReadsBytesAsText(t *testing.T) {
 	db := sqlite(t)
-
-	if _, err := db.ExecContext(t.Context(), "INSERT INTO books (title, cover) VALUES ('Dune', x'6f6b')"); err != nil {
-		t.Fatal(err)
-	}
+	execute(t, db, "INSERT INTO books (title, cover) VALUES ('Dune', x'6f6b')")
 
 	row, err := store.NewSQLStorage(db, database.SQLite).Table("books").Find(t.Context(), 1)
-	if err != nil || row["cover"] != "ok" {
-		t.Errorf("Find = %v, %v, want the cover as text", row, err)
+	if got := []any{row["cover"], err}; !reflect.DeepEqual(got, []any{"ok", nil}) {
+		t.Errorf("cover, error = %v, want the cover as text", got)
 	}
 }
 
 func TestASQLTableReportsTheErrorsOfItsDatabase(t *testing.T) {
 	db := sqlite(t)
 	books := store.NewSQLStorage(db, database.SQLite).Table("books")
+	execute(t, db, "DROP TABLE books")
 
-	if _, err := db.ExecContext(t.Context(), "DROP TABLE books"); err != nil {
-		t.Fatal(err)
+	errs := []error{
+		errOf(books.Paginate(t.Context(), first, store.Query(nil, ""))),
+		errOf(books.Insert(t.Context(), store.Row{"title": "Dune"})), errOf(books.Find(t.Context(), 1)),
 	}
-
-	if _, err := books.Paginate(t.Context(), first, store.Query(nil, "")); err == nil {
-		t.Error("Paginate counted a table that does not exist")
-	}
-
-	if _, err := books.Insert(t.Context(), store.Row{"title": "Dune"}); err == nil {
-		t.Error("Insert wrote into a table that does not exist")
-	}
-
-	if _, err := books.Find(t.Context(), 1); err == nil {
-		t.Error("Find read a table that does not exist")
+	if slices.Contains(errs, nil) {
+		t.Errorf("Paginate, Insert and Find of a table that does not exist = %v, want each refused", errs)
 	}
 }
 
@@ -49,36 +40,24 @@ func TestOnMySQLTheIDIsTheLastInsertID(t *testing.T) {
 	books := store.NewSQLStorage(db, database.MySQL).Table("books")
 
 	row, err := books.Insert(t.Context(), store.Row{"title": "Dune"})
-	if err != nil || row["id"] != 1 {
-		t.Errorf("Insert = %v, %v, want id 1", row, err)
-	}
+	execute(t, db, "DROP TABLE books")
 
-	if _, err := db.ExecContext(t.Context(), "DROP TABLE books"); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := books.Insert(t.Context(), store.Row{"title": "Emma"}); err == nil {
-		t.Error("Insert wrote into a table that does not exist")
+	got := []any{row["id"], err, errOf(books.Insert(t.Context(), store.Row{"title": "Emma"})) != nil}
+	if !reflect.DeepEqual(got, []any{1, nil, true}) {
+		t.Errorf("id, error, insert into a table that does not exist refused = %v, want 1, nil, true", got)
 	}
 }
 
 func TestASQLTableFiltersAndCounts(t *testing.T) {
 	books := store.NewSQLStorage(sqlite(t), database.SQLite).Table("books")
-
-	for _, title := range []string{"Dune", "Emma"} {
-		if _, err := books.Insert(t.Context(), store.Row{"title": title}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	insert(t, books, store.Row{"title": "Dune"}, store.Row{"title": "Emma"})
 
 	all, err := books.Paginate(t.Context(), first, store.Query(nil, ""))
-	if err != nil || all.Total != 2 || len(all.Entries) != 2 {
-		t.Errorf("Paginate = %v, %v, want 2 books", all, err)
-	}
+	emma, emmaErr := books.Paginate(t.Context(), first, store.Query(store.Row{"title": "Emma"}, ""))
 
-	emma, err := books.Paginate(t.Context(), first, store.Query(store.Row{"title": "Emma"}, ""))
-	if err != nil || emma.Total != 1 || emma.Entries[0]["title"] != "Emma" {
-		t.Errorf("Paginate(title Emma) = %v, %v", emma, err)
+	got := []any{all.Total, len(all.Entries), err, emma.Total, emma.Entries[0]["title"], emmaErr}
+	if want := []any{2, 2, nil, 1, "Emma", nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("total, books, error, then for Emma = %v, want %v", got, want)
 	}
 }
 
@@ -92,27 +71,17 @@ func TestASQLTableFindsNothingForAnUnknownID(t *testing.T) {
 
 func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
 	table := store.NewSQLStorage(sqlite(t), database.SQLite).Table("books")
-
-	if _, err := table.Insert(t.Context(), store.Row{"bad name": 1}); err == nil {
-		t.Error("an invalid column was inserted")
+	one := store.PageRequest{Number: 1, Size: 1}
+	errs := []error{
+		errOf(table.Insert(t.Context(), store.Row{"bad name": 1})),
+		errOf(table.Paginate(t.Context(), one, store.Query(nil, "-1"))),
+		errOf(table.Paginate(t.Context(), one, store.Query(store.Row{"bad name": 1}, ""))),
+		errOf(table.Update(t.Context(), 1, store.Row{"missing": 1})),
+		errOf(table.Update(t.Context(), 1, store.Row{"bad name": 1})),
 	}
 
-	if _, err := table.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 1}, store.Query(nil, "-1")); err == nil {
-		t.Error("an invalid column was sorted")
-	}
-
-	badName := store.Query(store.Row{"bad name": 1}, "")
-
-	if _, err := table.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 1}, badName); err == nil {
-		t.Error("an invalid column was filtered")
-	}
-
-	if _, err := table.Update(t.Context(), 1, store.Row{"missing": 1}); err == nil {
-		t.Error("a missing column was updated")
-	}
-
-	if _, err := table.Update(t.Context(), 1, store.Row{"bad name": 1}); err == nil {
-		t.Error("an invalid column was updated")
+	if slices.Contains(errs, nil) {
+		t.Errorf("insert, sort, filter and updates of invalid columns = %v, want each refused", errs)
 	}
 }
 

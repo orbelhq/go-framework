@@ -20,12 +20,7 @@ func FuzzABodyNeverAnswers500(f *testing.F) {
 	app := isolated(f)
 
 	f.Fuzz(func(t *testing.T, body string) {
-		recorder := httptest.NewRecorder()
-		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/users", strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
-		app.ServeHTTP(recorder, request)
-
-		if recorder.Code >= http.StatusInternalServerError {
+		if recorder := postJSON(t, app, "/v1/users", body); recorder.Code >= http.StatusInternalServerError {
 			t.Errorf("POST %q = %d %s", body, recorder.Code, recorder.Body)
 		}
 	})
@@ -42,18 +37,27 @@ func FuzzConditionalHeadersNeverAnswer500(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, ifMatch, ifNoneMatch string) {
 		for _, method := range []string{http.MethodGet, http.MethodPatch} {
-			recorder := httptest.NewRecorder()
-			request := httptest.NewRequestWithContext(t.Context(), method, "/v1/users/1", strings.NewReader(`{"name":"Ada"}`))
-			request.Header.Set("Content-Type", "application/json")
-			request.Header.Set("If-Match", ifMatch)
-			request.Header.Set("If-None-Match", ifNoneMatch)
-			app.ServeHTTP(recorder, request)
-
-			if recorder.Code >= http.StatusInternalServerError {
-				t.Errorf("%s with %q, %q = %d %s", method, ifMatch, ifNoneMatch, recorder.Code, recorder.Body)
-			}
+			preconditions{ifMatch, ifNoneMatch}.neverFail(t, app, method)
 		}
 	})
+}
+
+// preconditions are the values of If-Match and If-None-Match.
+type preconditions struct{ ifMatch, ifNoneMatch string }
+
+// neverFail fails the test when the API answers 5xx to a request to user 1 with the preconditions.
+func (p preconditions) neverFail(t *testing.T, app *orbel.App, method string) {
+	t.Helper()
+
+	request := httptest.NewRequestWithContext(t.Context(), method, "/v1/users/1", strings.NewReader(`{"name":"Ada"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("If-Match", p.ifMatch)
+	request.Header.Set("If-None-Match", p.ifNoneMatch)
+
+	recorder := httptest.NewRecorder()
+	if app.ServeHTTP(recorder, request); recorder.Code >= http.StatusInternalServerError {
+		t.Errorf("%s with %q, %q = %d %s", method, p.ifMatch, p.ifNoneMatch, recorder.Code, recorder.Body)
+	}
 }
 
 // isolated is the API of the tests, with its tables, uploads and cache in folders of the fuzz test.

@@ -143,6 +143,12 @@ func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Ada L."}), http.StatusOK, body("data.name", "Ada L."))
 	want(t, client.Delete("/v1/users/1"), http.StatusNoContent)
 	want(t, client.Get("/v1/users/1"), http.StatusNotFound, body("detail", "User 1 does not exist."))
+}
+
+func TestADeletedUserIsGoneAndItsIDIsNeverGivenAgain(t *testing.T) {
+	client, _ := withAda(t)
+
+	want(t, client.Delete("/v1/users/1"), http.StatusNoContent)
 	want(t, client.Delete("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}), http.StatusNotFound)
 	want(t, client.Get("/v1/users"), 0, body("meta.total", 0))
@@ -151,9 +157,7 @@ func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
 }
 
 func TestTheListFiltersSortsAndPaginates(t *testing.T) {
-	client := orbeltest.New(t, api)
-	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
-	client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"})
+	client := withAdaAndAlan(t)
 
 	want(t, client.Get("/v1/users?sort=-id"), 0, body("data.0.name", "Alan"))
 	want(t, client.Get("/v1/users?sort=name"), 0, body("data.0.name", "Ada"))
@@ -165,6 +169,11 @@ func TestTheListFiltersSortsAndPaginates(t *testing.T) {
 		body("data.0.name", "Alan"),
 		body("meta", map[string]any{"page": 2, "per_page": 1, "total": 2, "last_page": 2}),
 	)
+}
+
+func TestTheListRefusesAWrongSortOrPage(t *testing.T) {
+	client := withAdaAndAlan(t)
+
 	want(t, client.Get("/v1/users?sort=email"), http.StatusUnprocessableEntity)
 	want(t, client.Get("/v1/users?per_page=101"), 400)
 	want(t, client.Get("/v1/users?page=0"), 400)
@@ -184,12 +193,7 @@ func TestRoutesAnswer404405OptionsAndHead(t *testing.T) {
 		header("Allow", "GET, HEAD, POST, OPTIONS"),
 	)
 
-	head := client.Request("HEAD", "/v1/users", nil)
-	want(t, head, http.StatusOK)
-
-	if len(head.Body) != 0 {
-		t.Errorf("HEAD returned a body: %s", head.Body)
-	}
+	want(t, client.Request("HEAD", "/v1/users", nil), http.StatusOK, emptyBody)
 }
 
 func TestTheAcceptVersionHeaderSelectsTheVersion(t *testing.T) {
@@ -232,25 +236,27 @@ type Tag struct {
 	Pinned bool   `json:"pinned"`
 }
 
-func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
-	app := func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
-			orbel.Put(r, "/posts/{post_id}/tags/{slug}", func(r *orbel.Request, in Tag) (any, error) {
-				return orbel.JSON{
-					"post": r.Int("post_id"), "slug": r.PathValue("slug"),
-					"name": in.Name, "rank": in.Rank, "pinned": in.Pinned,
-				}, nil
-			})
-		})
-
-		return app, nil
+// taggedPosts is an API whose version 2 tags a post with PUT /v2/posts/{post_id}/tags/{slug}.
+func taggedPosts(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
+	if err != nil {
+		return nil, err
 	}
-	client := orbeltest.New(t, app)
+
+	app.Version(2, func(r *orbel.Router, _ *orbel.App) {
+		orbel.Put(r, "/posts/{post_id}/tags/{slug}", func(r *orbel.Request, in Tag) (any, error) {
+			return orbel.JSON{
+				"post": r.Int("post_id"), "slug": r.PathValue("slug"),
+				"name": in.Name, "rank": in.Rank, "pinned": in.Pinned,
+			}, nil
+		})
+	})
+
+	return app, nil
+}
+
+func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
+	client := orbeltest.New(t, taggedPosts)
 
 	want(
 		t,

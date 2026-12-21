@@ -1,11 +1,11 @@
 package console_test
 
 import (
-	"bytes"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,15 +37,7 @@ func TestRunExitsWithOneWhenTheAPICannotBeBuilt(t *testing.T) {
 
 func TestACommandWithoutTheAPIRunsWhenItCannotBeBuilt(t *testing.T) {
 	failing := func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") }
-	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stdout := os.Stdout
-	os.Stdout = null
-
-	t.Cleanup(func() { os.Stdout = stdout; _ = null.Close() })
+	silenceStdout(t)
 
 	if code := console.Run(failing, []string{"list"}); code != 0 {
 		t.Errorf("Run list = %d, want 0", code)
@@ -61,15 +53,7 @@ func TestRunExitsWithOneOnAWrongSetting(t *testing.T) {
 }
 
 func TestRunRunsTheCommandOnTheTerminal(t *testing.T) {
-	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	stdout := os.Stdout
-	os.Stdout = null
-
-	t.Cleanup(func() { os.Stdout = stdout; _ = null.Close() })
+	silenceStdout(t)
 
 	if code := console.Run(app, []string{"list"}); code != 0 {
 		t.Errorf("Run list = %d, want 0", code)
@@ -113,29 +97,32 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed terminal") }
 
 func TestAJSONOutputThatCannotBeWrittenExitsWithOne(t *testing.T) {
-	if code := console.New(built(t, app), []string{"routes", "-json"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
+	command := console.New(built(t, app), []string{"routes", "-json"}).WithOutput(failingWriter{})
+	if code := command.Run(t.Context()); code != 1 {
 		t.Errorf("routes -json = %d, want 1", code)
 	}
 }
 
 func TestATextOutputThatCannotBeWrittenExitsWithOne(t *testing.T) {
-	if code := console.New(built(t, app), []string{"list"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
+	if code := console.New(built(t, app), []string{"list"}).WithOutput(failingWriter{}).Run(t.Context()); code != 1 {
 		t.Errorf("list = %d, want 1", code)
 	}
 }
 
 func TestACheckThatCannotShowItsResultExitsWithOne(t *testing.T) {
-	passing := func(*exec.Cmd) (string, int) { return "", 0 }
+	codes := []int{
+		console.New(built(t, app), []string{"check"}).WithOutput(failingWriter{}).WithRunner(passing).Run(t.Context()),
+		console.New(built(t, app), []string{"check", "-json"}).WithOutput(failingWriter{}).WithRunner(passing).
+			Run(t.Context()),
+	}
 
-	for _, args := range [][]string{{"check"}, {"check", "-json"}} {
-		if code := console.New(built(t, app), args, failingWriter{}, passing).Run(t.Context()); code != 1 {
-			t.Errorf("%v = %d, want 1", args, code)
-		}
+	if !slices.Equal(codes, []int{1, 1}) {
+		t.Errorf("check, check -json = %v, want 1 each", codes)
 	}
 }
 
 func TestAnMCPServerThatCannotAnswerExitsWithOne(t *testing.T) {
-	server := console.New(built(t, app), []string{"mcp"}, failingWriter{}, nil)
+	server := console.New(built(t, app), []string{"mcp"}).WithOutput(failingWriter{})
 	server.SetInput(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"))
 
 	if code := server.Run(t.Context()); code != 1 {
@@ -166,15 +153,8 @@ func TestMakeResourceReportsAFolderItCannotMake(t *testing.T) {
 func TestMakeResourceNeedsTheRoutesOfTheProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	file(t, "go.mod", "module app\n")
-
-	if err := os.Mkdir("routes", 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 ||
-		!strings.Contains(out, "routes/api.go") {
-		t.Errorf("make resource without routes/api.go = %d %s", code, out)
-	}
+	folder(t, "routes", 0o750)
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "routes/api.go")
 }
 
 func TestMakeResourceRefusesRoutesThatAreNotGo(t *testing.T) {
@@ -209,17 +189,7 @@ func TestACommandNeedsToOpenTheProjectFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "locked")
 
 	// The folder can be entered but not listed, so it cannot be opened; it stays empty, so the test removes it.
-	if err := os.Mkdir(dir, 0o300); err != nil {
-		t.Fatal(err)
-	}
-
+	folder(t, dir, 0o300)
 	t.Chdir(dir)
-
-	var out bytes.Buffer
-
-	code := console.New(application, []string{"list"}, &out, nil).Run(t.Context())
-
-	if code != 1 || !strings.Contains(out.String(), "cannot open the folder of the project") {
-		t.Errorf("list = %d %s", code, out.String())
-	}
+	expectOn(t, application, []string{"list"}, 1, "cannot open the folder of the project")
 }

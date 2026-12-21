@@ -2,7 +2,6 @@ package orbel_test
 
 import (
 	"bytes"
-	"compress/gzip"
 	"errors"
 	"io"
 	"log/slog"
@@ -36,49 +35,38 @@ type Coupon struct {
 }
 
 // edges is an API whose routes return what cannot be encoded, fail behind If-Match or read a dated input.
-func edges(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
+var edges = versioned(edgeRoutes)
 
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/infinite", func(*orbel.Request, orbel.None) (any, error) {
-			return orbel.JSON{"ratio": math.Inf(1)}, nil
-		})
-		orbel.Get(r, "/infinite-problem", func(*orbel.Request, orbel.None) (any, error) {
-			taken := problem.New(http.StatusConflict, "Taken.")
-			taken.Extensions = map[string]any{"ratio": math.Inf(1)}
-
-			return nil, taken
-		})
-		orbel.Delete(r, "/sessions/current", func(r *orbel.Request, _ orbel.None) (any, error) {
-			return nil, r.CheckPrecondition(nil)
-		})
-		orbel.Post(r, "/coupons", func(r *orbel.Request, in Coupon) (any, error) {
-			return orbel.JSON{"code": in.Code}, nil
-		})
+// edgeRoutes are the routes of edges.
+func edgeRoutes(r *orbel.Router, _ *orbel.App) {
+	orbel.Get(r, "/infinite", func(*orbel.Request, orbel.None) (any, error) {
+		return orbel.JSON{"ratio": math.Inf(1)}, nil
 	})
+	orbel.Get(r, "/infinite-problem", func(*orbel.Request, orbel.None) (any, error) {
+		taken := problem.New(http.StatusConflict, "Taken.")
+		taken.Extensions = map[string]any{"ratio": math.Inf(1)}
 
-	return app, nil
+		return nil, taken
+	})
+	orbel.Delete(r, "/sessions/current", func(r *orbel.Request, _ orbel.None) (any, error) {
+		return nil, r.CheckPrecondition(nil)
+	})
+	orbel.Post(r, "/coupons", func(r *orbel.Request, in Coupon) (any, error) {
+		return orbel.JSON{"code": in.Code}, nil
+	})
 }
 
 func TestABodyThatJSONCannotEncodeIsALoggedInternalError(t *testing.T) {
 	var log bytes.Buffer
 
-	client := orbeltest.New(t, configured(edges, func(cfg *orbel.Config) {
-		cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
-	}))
+	client := orbeltest.New(t, logged(edges, &log))
 
 	for _, path := range []string{"/v1/infinite", "/v1/infinite-problem"} {
 		want(t, client.Get(path), http.StatusInternalServerError,
 			header("Content-Type", "application/problem+json"), body("title", "Internal Server Error"))
 	}
 
-	if logged := log.String(); !strings.Contains(logged, "msg=\"internal error\"") ||
-		!strings.Contains(logged, "msg=\"unencodable response\"") {
-		t.Errorf("log = %s, want both errors", logged)
-	}
+	holdsAll(t, log.String(), `msg="internal error"`, `msg="unencodable response"`)
 }
 
 func TestIfMatchNeedsAResourceToCompare(t *testing.T) {
@@ -117,12 +105,7 @@ func TestABodyAboveItsLimitAnswers413(t *testing.T) {
 }
 
 func TestABodyThatIsNotJSONAnswers400(t *testing.T) {
-	app := built(t, api)
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/users", strings.NewReader(`{"name":`))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-
-	app.ServeHTTP(recorder, request)
+	recorder := postJSON(t, built(t, api), "/v1/users", `{"name":`)
 
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "is not valid JSON.") {
 		t.Errorf("POST invalid JSON = %d %s, want 400", recorder.Code, recorder.Body)
@@ -130,45 +113,26 @@ func TestABodyThatIsNotJSONAnswers400(t *testing.T) {
 }
 
 func TestANumberTooLargeForAFloatIsRefusedOnItsField(t *testing.T) {
-	request := httptest.NewRequestWithContext(
-		t.Context(),
-		http.MethodPost,
-		"/v1/numbers",
-		strings.NewReader(`{"price":1e999,"tags":[1e999]}`),
-	)
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-
-	built(t, numbers).ServeHTTP(recorder, request)
+	recorder := postJSON(t, built(t, numbers), "/v1/numbers", `{"price":1e999,"tags":[1e999]}`)
 
 	if want := `"errors":{"price":["The price field must be a number."]}`; recorder.Code != 422 ||
 		!strings.Contains(recorder.Body.String(), want) {
 		t.Errorf("POST 1e999 = %d %s, want 422 with %s", recorder.Code, recorder.Body, want)
 	}
+}
 
-	request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/numbers", strings.NewReader(`null`))
-	request.Header.Set("Content-Type", "application/json")
-	recorder = httptest.NewRecorder()
-
-	built(t, numbers).ServeHTTP(recorder, request)
+func TestABodyThatIsNotAnObjectAnswers400(t *testing.T) {
+	recorder := postJSON(t, built(t, numbers), "/v1/numbers", `null`)
 
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "must be a JSON object") {
 		t.Errorf("POST null = %d %s, want 400", recorder.Code, recorder.Body)
 	}
 }
 
-func numbers(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Post(r, "/numbers", func(r *orbel.Request, in Price) (any, error) { return in, nil })
-	})
-
-	return app, nil
-}
+// numbers is an API that answers the Price it reads with POST /v1/numbers.
+var numbers = versioned(func(r *orbel.Router, _ *orbel.App) {
+	orbel.Post(r, "/numbers", func(_ *orbel.Request, in Price) (any, error) { return in, nil })
+})
 
 // Price is the body of POST /v1/numbers.
 type Price struct {
@@ -178,19 +142,21 @@ type Price struct {
 }
 
 func TestAnIntegerPastTheExactFloatsIsReadExactly(t *testing.T) {
-	for body, want := range map[string]string{
+	for content, answer := range map[string]string{
 		`{"count":9007199254740993}`: `"count":9007199254740993`,
 		`{"count":36.0}`:             `"errors":{"count":["The count field must be an integer."]}`,
 	} {
-		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/numbers", strings.NewReader(body))
-		request.Header.Set("Content-Type", "application/json")
-		recorder := httptest.NewRecorder()
+		postedNumber(t, content, answer)
+	}
+}
 
-		built(t, numbers).ServeHTTP(recorder, request)
+// postedNumber fails the test unless the answer to the body posted to /v1/numbers holds the text.
+func postedNumber(t *testing.T, content, answer string) {
+	t.Helper()
 
-		if !strings.Contains(recorder.Body.String(), want) {
-			t.Errorf("POST %s = %d %s, want %s", body, recorder.Code, recorder.Body, want)
-		}
+	recorder := postJSON(t, built(t, numbers), "/v1/numbers", content)
+	if !strings.Contains(recorder.Body.String(), answer) {
+		t.Errorf("POST %s = %d %s, want %s", content, recorder.Code, recorder.Body, answer)
 	}
 }
 
@@ -204,20 +170,11 @@ func TestAnInputThatItsOwnTypeRefusesIsAnInternalError(t *testing.T) {
 func TestALargeProblemOrDocumentIsGzipped(t *testing.T) {
 	t.Setenv("APP_DEBUG", "true")
 	t.Setenv("APP_ENV", "local")
+
 	res := orbeltest.New(t, api).Get("/openapi.json", "Accept-Encoding", "gzip")
+	want(t, res, 0, header("Content-Encoding", "gzip"))
 
-	if res.Header.Get("Content-Encoding") != "gzip" {
-		t.Fatalf("Content-Encoding = %q, want gzip", res.Header.Get("Content-Encoding"))
-	}
-
-	reader, err := gzip.NewReader(bytes.NewReader(res.Body))
-	if err != nil {
-		t.Fatalf("the body is not gzip: %v", err)
-	}
-
-	if _, err := io.ReadAll(reader); err != nil {
-		t.Errorf("the body is not gzip: %v", err)
-	}
+	gunzip(t, res.Body)
 }
 
 func TestAMiddlewareCanFlushThroughTheAccessLog(t *testing.T) {

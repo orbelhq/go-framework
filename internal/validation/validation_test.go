@@ -37,13 +37,17 @@ var messages = []struct {
 }
 
 func TestEachRuleReportsItsMessage(t *testing.T) {
-	for _, test := range messages {
-		input := map[string]any{"field": test.value}
-		_, errs, _ := validation.Validator{}.Validate(t.Context(), input, ruleset(map[string]string{"field": test.rule}), 0)
+	got := make([]string, len(messages))
+	want := make([]string, len(messages))
 
-		if got := errs["field"]; len(got) != 1 || got[0] != test.want {
-			t.Errorf("%s with %v: %v, want %q", test.rule, test.value, got, test.want)
-		}
+	for i, test := range messages {
+		rules := ruleset(map[string]string{"field": test.rule})
+		got[i] = strings.Join(fieldErrors(t, validation.Validator{}, rules, "field", test.value), " | ")
+		want[i] = test.want
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("messages = %q, want %q", got, want)
 	}
 }
 
@@ -59,13 +63,11 @@ func TestValidValuesPass(t *testing.T) {
 		"role": "oneof=admin user", "missing": "string",
 	})
 
-	valid, errors, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
-	if err != nil || len(errors) > 0 {
-		t.Fatalf("errors = %v, %v", errors, err)
-	}
+	valid, errs, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
+	got, want := []any{err, errs, valid["age"], valid["extra"], len(valid)}, []any{nil, validation.Errors{}, 36, nil, 10}
 
-	if valid["age"] != 36 || valid["extra"] != nil || len(valid) != 10 {
-		t.Errorf("valid = %v", valid)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("error, errors, age, extra, valid fields = %v, want %v", got, want)
 	}
 }
 
@@ -109,31 +111,17 @@ func TestUniqueAsksTheStorage(t *testing.T) {
 }
 
 func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
-	asked := 0
-
-	validator := validation.Validator{Unique: func(context.Context, string, string, any, int) (bool, error) {
-		asked++
-
-		return true, nil
-	}}
+	asked := &storage{free: true}
+	validator := validation.Validator{Unique: asked.unique}
 	rules := ruleset(map[string]string{"email": "string,email,unique=users"})
 
-	for _, value := range []any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"} {
-		_, errs, err := validator.Validate(t.Context(), map[string]any{"email": value}, rules, 0)
-		if err != nil || len(errs["email"]) == 0 {
-			t.Errorf("Validate(%v) = %v, %v", value, errs, err)
-		}
-	}
+	accepted := slices.DeleteFunc([]any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"}, func(value any) bool {
+		return fieldErrors(t, validator, rules, "email", value) != nil
+	})
+	tags := fieldErrors(t, validator, ruleset(map[string]string{"tags": "array,unique=posts"}), "tags", []any{"a"})
 
-	tags := map[string]any{"tags": []any{"a"}}
-	tagRules := ruleset(map[string]string{"tags": "array,unique=posts"})
-
-	if _, errs, err := validator.Validate(t.Context(), tags, tagRules, 0); err != nil || len(errs) > 0 {
-		t.Errorf("Validate(array) = %v, %v", errs, err)
-	}
-
-	if asked != 0 {
-		t.Errorf("unique asked the storage %d times about values a column cannot hold", asked)
+	if got := []any{accepted, tags, asked.asked}; !reflect.DeepEqual(got, []any{[]any{}, []string(nil), []any(nil)}) {
+		t.Errorf("accepted, errors of an array, questions to the storage = %v, want none", got)
 	}
 }
 
@@ -160,37 +148,27 @@ func TestAnUnknownRulePanics(t *testing.T) {
 }
 
 func TestAWrongArgumentPanics(t *testing.T) {
-	for _, rules := range []string{
+	calm := slices.DeleteFunc([]string{
 		"max", "max=eighty", "max=Inf", "min=NaN", "min=1 2", "oneof", "unique",
 		"unique=Users", "exists=venue-list", "exists=../users",
-	} {
-		t.Run(rules, func(t *testing.T) {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("Tag(%q) did not panic", rules)
-				}
-			}()
+	}, parsePanics)
 
-			validation.Parse("name", rules)
-		})
+	if len(calm) > 0 {
+		t.Errorf("Parse did not panic on %q", calm)
 	}
 }
 
 func TestUniqueIsSkippedWithoutStorageAndStopsOnItsError(t *testing.T) {
 	input, rules := map[string]any{"email": "a@b.co"}, ruleset(map[string]string{"email": "unique=users"})
+	down := &storage{err: errors.New("database down")}
 
-	if valid, errors, err := (validation.Validator{}).Validate(t.Context(), input, rules, 0); err != nil ||
-		len(errors) != 0 || valid["email"] != "a@b.co" {
-		t.Errorf("Validate without storage = %v, %v, %v", valid, errors, err)
-	}
+	valid, errs, err := (validation.Validator{}).Validate(t.Context(), input, rules, 0)
+	_, _, stopped := validation.Validator{Unique: down.unique}.Validate(t.Context(), input, rules, 0)
+	got, want := []any{valid["email"], errs, err, errors.Is(stopped, down.err)},
+		[]any{"a@b.co", validation.Errors{}, nil, true}
 
-	failure := errors.New("database down")
-	validator := validation.Validator{Unique: func(context.Context, string, string, any, int) (bool, error) {
-		return false, failure
-	}}
-
-	if _, _, err := validator.Validate(t.Context(), input, rules, 0); !errors.Is(err, failure) {
-		t.Errorf("Validate = %v, want the error of the storage", err)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("without storage: email, errors, error; with a failing storage: its error = %v, want %v", got, want)
 	}
 }
 
@@ -220,23 +198,9 @@ func TestAnUploadThatCannotBeReadIsAnError(t *testing.T) {
 func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTemporary func()) {
 	t.Helper()
 
-	var body bytes.Buffer
+	body, boundary := photoForm(content)
 
-	writer := multipart.NewWriter(&body)
-	part, err := writer.CreateFormFile("photo", "photo.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := part.Write(content); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+	form, err := multipart.NewReader(body, boundary).ReadForm(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,6 +208,19 @@ func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 	t.Cleanup(func() { _ = form.RemoveAll() })
 
 	return form.File["photo"][0], func() { _ = form.RemoveAll() }
+}
+
+// photoForm is a multipart form with the file photo.png, and its boundary. A multipart writer on a bytes.Buffer
+// cannot fail: the buffer grows as needed.
+func photoForm(content []byte) (*bytes.Buffer, string) {
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+	part, _ := writer.CreateFormFile("photo", "photo.png")
+	_, _ = part.Write(content)
+	_ = writer.Close()
+
+	return &body, writer.Boundary()
 }
 
 // ruleset compiles the rules of each field from its validate tag, sorted by name as RulesOf sorts them.
@@ -259,11 +236,9 @@ func ruleset(tags map[string]string) validation.Rules {
 
 func TestOneOfComparesANumberAsItIsWritten(t *testing.T) {
 	rules := ruleset(map[string]string{"limit": "numeric,oneof=1000000 2.5"})
+	got := eachFieldErrors(t, validation.Validator{}, rules, "limit", []any{1e6, 2.5})
 
-	for _, value := range []any{1e6, 2.5} {
-		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"limit": value}, rules, 0)
-		if len(errs) > 0 {
-			t.Errorf("%v: errors = %v, want none", value, errs)
-		}
+	if want := (map[any][]string{1e6: nil, 2.5: nil}); !reflect.DeepEqual(got, want) {
+		t.Errorf("errors = %v, want none", got)
 	}
 }

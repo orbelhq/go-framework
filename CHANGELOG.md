@@ -19,9 +19,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   vulnerabilities, race-detected tests and coverage. `make hooks` installs a pre-commit and a pre-push hook.
 - The limits of AGENTS.md are blocking: cyclomatic complexity 3, 8 statements and 20 lines per function, tests
   included (golangci-lint), and blocks nested once, constructors of 2 parameters and no vague name
-  (`internal/strictlint`). The files written before them wait in `strict-pending.txt`, which only shrinks.
-- `scripts/guard.sh` refuses a linter directive, an exclusion or a loosened limit, a line added to
-  `strict-pending.txt` and a new skipped test.
+  (`internal/strictlint`). Every file of the core meets them.
+- `scripts/guard.sh` refuses a linter directive, an exclusion or a loosened limit, and a new skipped test.
 - `.github/copilot-instructions.md` and `.cursor/rules/project.mdc` point to AGENTS.md, the single source of rules.
 
 ### Fixed

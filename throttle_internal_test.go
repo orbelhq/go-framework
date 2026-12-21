@@ -1,22 +1,30 @@
 package orbel
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
 func TestAMemoryCounterCountsEachKeyInItsWindow(t *testing.T) {
 	counter := &memoryCounter{}
+	got := []int{hits(t, counter, "ada"), hits(t, counter, "ada"), hits(t, counter, "ada"), hits(t, counter, "grace")}
 
-	for want, key := range []string{"ada", "ada", "ada"} {
-		if count, err := counter.Hit(t.Context(), key, time.Hour); err != nil || count != want+1 {
-			t.Errorf("hit %d = %d, %v", want+1, count, err)
-		}
+	if !slices.Equal(got, []int{1, 2, 3, 1}) {
+		t.Errorf("counts = %v, want 1, 2, 3 for one key, then 1 for another", got)
+	}
+}
+
+// hits is the count of the key after one more hit in a window of an hour.
+func hits(t *testing.T, counter *memoryCounter, key string) int {
+	t.Helper()
+
+	count, err := counter.Hit(t.Context(), key, time.Hour)
+	if err != nil {
+		t.Error(err)
 	}
 
-	if count, _ := counter.Hit(t.Context(), "grace", time.Hour); count != 1 {
-		t.Errorf("another key = %d, want 1", count)
-	}
+	return count
 }
 
 func TestAMemoryCounterForgetsTheWindowsThatEnded(t *testing.T) {
