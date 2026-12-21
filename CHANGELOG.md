@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-21
+
 ### Changed
 
 - **Breaking:** `orbel make resource` and `orbel make api` write the two layers of a domain: the application layer
@@ -613,7 +615,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/orbelhq/go-framework/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/orbelhq/go-framework/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/orbelhq/go-framework/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/orbelhq/go-framework/compare/v0.9.1...v0.10.0
