@@ -16,18 +16,22 @@ var commandTable struct {
 
 // commands are the commands of the project, sorted by name, with their words split once.
 func commands() []command {
-	commandTable.once.Do(func() {
-		all := slices.Concat(projectCommands(), codeCommands(), storageCommands())
-
-		for i := range all {
-			all[i].words = strings.Fields(all[i].name)
-		}
-
-		slices.SortFunc(all, func(a, b command) int { return strings.Compare(a.name, b.name) })
-		commandTable.commands = all
-	})
+	commandTable.once.Do(func() { commandTable.commands = allCommands() })
 
 	return commandTable.commands
+}
+
+// allCommands are the commands of the project, sorted by name, with their words split.
+func allCommands() []command {
+	all := slices.Concat(projectCommands(), codeCommands(), storageCommands())
+
+	for i := range all {
+		all[i].words = strings.Fields(all[i].name)
+	}
+
+	slices.SortFunc(all, func(a, b command) int { return strings.Compare(a.name, b.name) })
+
+	return all
 }
 
 // projectCommands run, check and describe the project.

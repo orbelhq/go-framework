@@ -63,7 +63,7 @@ func Run(build func(orbel.Config) (*orbel.App, error), args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	console := newCLI(nil, args, os.Stdout, os.Stderr, execRunner)
+	console := newCLI(args, execRunner)
 	console.build = func() (*orbel.App, error) { return loadAPI(build) }
 	console.streams = streamRunner
 
@@ -80,9 +80,9 @@ func loadAPI(build func(orbel.Config) (*orbel.App, error)) (*orbel.App, error) {
 	return build(cfg)
 }
 
-// newCLI returns a console that writes its results to out and its errors to errs, and runs processes with runner.
-func newCLI(app *orbel.App, args []string, out, errs io.Writer, runner processRunner) *cli {
-	return &cli{app: app, args: args, in: os.Stdin, out: out, errs: errs, runner: runner, streams: runner}
+// newCLI returns a console on the terminal that runs its processes with runner.
+func newCLI(args []string, runner processRunner) *cli {
+	return &cli{args: args, in: os.Stdin, out: os.Stdout, errs: os.Stderr, runner: runner, streams: runner}
 }
 
 // streamed is the output of a process that used the terminal, or why it could not start.
@@ -115,22 +115,57 @@ func (c *cli) run(ctx context.Context) int {
 
 	c.project = project{root: root}
 
-	if len(c.args) == 0 {
-		c.args = []string{"list"}
+	return c.dispatch(ctx, orList(c.args))
+}
+
+// orList is the command line, or list when it is empty.
+func orList(args []string) []string {
+	if len(args) == 0 {
+		return []string{"list"}
 	}
 
-	command, rest, found := find(c.args)
+	return args
+}
 
+// dispatch runs the command that the arguments name.
+func (c *cli) dispatch(ctx context.Context, args []string) int {
+	command, rest, found := find(args)
 	if !found {
-		return c.render(nil, usage("unknown command %q: run orbel list", c.args[0]))
+		return c.render(nil, usage("unknown command %q: run orbel list", args[0]))
 	}
 
 	return c.runCommand(ctx, command, rest)
 }
 
-// runCommand reads the flags of the command, then runs it with the arguments that follow them. The flag package
-// writes the usage and the errors of the flags to the error output.
+// runCommand reads the flags of the command, then runs it with the arguments that follow them.
 func (c *cli) runCommand(ctx context.Context, command command, args []string) int {
+	if code, parsed := c.parseFlags(command, args); !parsed {
+		return code
+	}
+
+	if err := c.loadApp(command); err != nil {
+		return c.render(nil, err)
+	}
+
+	return c.render(command.run(ctx, c))
+}
+
+// parseFlags reads the flags and keeps the arguments that follow them. The flag package writes the usage and the
+// errors of the flags to the error output: -h exits with 0, a wrong flag with 2.
+func (c *cli) parseFlags(command command, args []string) (int, bool) {
+	flags := c.flagSet(command)
+	err := flags.Parse(args)
+	c.args = flags.Args()
+
+	if errors.Is(err, flag.ErrHelp) {
+		return 0, false
+	}
+
+	return 2, err == nil
+}
+
+// flagSet declares -json and the flags of the command.
+func (c *cli) flagSet(command command) *flag.FlagSet {
 	flags := flag.NewFlagSet("orbel "+command.name, flag.ContinueOnError)
 	flags.SetOutput(c.errs)
 	flags.BoolVar(&c.json, "json", false, "print one JSON object")
@@ -139,44 +174,44 @@ func (c *cli) runCommand(ctx context.Context, command command, args []string) in
 		command.flags(flags, c)
 	}
 
-	err := flags.Parse(args)
-	if errors.Is(err, flag.ErrHelp) {
-		return 0
+	return flags
+}
+
+// loadApp builds the API for a command that needs it.
+func (c *cli) loadApp(command command) error {
+	if !command.needsApp || c.app != nil {
+		return nil
 	}
 
-	if err != nil {
-		return 2
-	}
+	app, err := c.build()
+	c.app = app
 
-	c.args = flags.Args()
-
-	if command.needsApp && c.app == nil {
-		app, err := c.build()
-		if err != nil {
-			return c.render(nil, err)
-		}
-
-		c.app = app
-	}
-
-	return c.render(command.run(ctx, c))
+	return err
 }
 
 // find is the command whose words start the arguments, the longest one: migrate status before migrate.
 func find(args []string) (command, []string, bool) {
 	var best command
 
-	bestWords := 0
-
 	for _, candidate := range commands() {
-		words := candidate.words
-
-		if len(words) > bestWords && len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
-			best, bestWords = candidate, len(words)
-		}
+		best = longer(best, candidate, args)
 	}
 
-	return best, args[bestWords:], bestWords > 0
+	return best, args[len(best.words):], best.words != nil
+}
+
+// longer is the candidate when it starts the arguments with more words than best, best otherwise.
+func longer(best, candidate command, args []string) command {
+	if candidate.beats(best, args) {
+		return candidate
+	}
+
+	return best
+}
+
+// beats tells whether the command starts the arguments with more words than best.
+func (c command) beats(best command, args []string) bool {
+	return len(c.words) > len(best.words) && len(args) >= len(c.words) && slices.Equal(args[:len(c.words)], c.words)
 }
 
 // cleared is the result of orbel cache clear.

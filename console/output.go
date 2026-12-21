@@ -48,6 +48,11 @@ func codeOf(err error) int {
 		return 2
 	}
 
+	return failureCode(err)
+}
+
+// failureCode is 1 for an error, 0 without one.
+func failureCode(err error) int {
 	if err != nil {
 		return 1
 	}
@@ -81,32 +86,46 @@ func shown(err error) (string, bool) {
 }
 
 func (c *cli) writeText(output result, err error) error {
-	if output != nil {
-		if _, failed := io.WriteString(c.out, output.text()); failed != nil {
-			return failed
-		}
+	return errors.Join(c.writeResult(output), c.writeMessage(err))
+}
+
+// writeResult writes the text of the result, when there is one.
+func (c *cli) writeResult(output result) error {
+	if output == nil {
+		return nil
 	}
 
-	if message, ok := shown(err); ok {
-		_, failed := fmt.Fprintln(c.errs, message)
+	_, err := io.WriteString(c.out, output.text())
 
-		return failed
+	return err
+}
+
+// writeMessage writes the message of the error, when the console shows one.
+func (c *cli) writeMessage(err error) error {
+	message, ok := shown(err)
+	if !ok {
+		return nil
 	}
 
-	return nil
+	_, failed := fmt.Fprintln(c.errs, message)
+
+	return failed
 }
 
 func (c *cli) writeJSON(output result, err error) error {
-	message, failed := shown(err)
-
-	if !failed {
-		if output == nil {
-			return nil
-		}
-
-		return c.encode(output)
+	if message, failed := shown(err); failed {
+		return c.encode(withError(output, message))
 	}
 
+	if output == nil {
+		return nil
+	}
+
+	return c.encode(output)
+}
+
+// withError is the fields of the result, when there is one, and the message of the error under "error".
+func withError(output result, message string) map[string]any {
 	fields := map[string]any{}
 
 	if output != nil {
@@ -117,7 +136,7 @@ func (c *cli) writeJSON(output result, err error) error {
 
 	fields["error"] = message
 
-	return c.encode(fields)
+	return fields
 }
 
 // encode writes the value to the output as one line of JSON.
@@ -136,27 +155,46 @@ func lines(text ...string) string {
 // table is the rows in columns two spaces apart; the last column is not padded. Every row has a cell. The columns
 // are measured in runes.
 func table(rows [][]string) string {
-	var widths []int
-
-	for _, row := range rows {
-		for i, cell := range row[:len(row)-1] {
-			if i == len(widths) {
-				widths = append(widths, 0)
-			}
-
-			widths[i] = max(widths[i], utf8.RuneCountInString(cell))
-		}
-	}
+	widths := columnWidths(rows)
 
 	var text strings.Builder
 
 	for _, row := range rows {
-		for i, cell := range row[:len(row)-1] {
-			text.WriteString(cell + strings.Repeat(" ", widths[i]-utf8.RuneCountInString(cell)+2))
-		}
-
-		text.WriteString(row[len(row)-1] + "\n")
+		text.WriteString(tableRow(row, widths))
 	}
 
 	return text.String()
+}
+
+// columnWidths are the widths of the columns but the last one.
+func columnWidths(rows [][]string) []int {
+	var widths []int
+
+	for _, row := range rows {
+		widths = widen(widths, row[:len(row)-1])
+	}
+
+	return widths
+}
+
+// widen grows the widths to hold the cells.
+func widen(widths []int, cells []string) []int {
+	widths = append(widths, make([]int, max(0, len(cells)-len(widths)))...)
+
+	for i, cell := range cells {
+		widths[i] = max(widths[i], utf8.RuneCountInString(cell))
+	}
+
+	return widths
+}
+
+// tableRow is the line of the row, its cells padded to the widths.
+func tableRow(row []string, widths []int) string {
+	var text strings.Builder
+
+	for i, cell := range row[:len(row)-1] {
+		text.WriteString(cell + strings.Repeat(" ", widths[i]-utf8.RuneCountInString(cell)+2))
+	}
+
+	return text.String() + row[len(row)-1] + "\n"
 }

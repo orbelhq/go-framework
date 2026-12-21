@@ -3,6 +3,7 @@ package console
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"slices"
@@ -18,18 +19,22 @@ func runMCP(ctx context.Context, c *cli) (result, error) {
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(nil, 1<<20)
 
-	for scanner.Scan() {
-		response := server.Respond(ctx, scanner.Bytes())
-		if response == nil {
-			continue
-		}
+	var err error
 
-		if err := c.encode(response); err != nil {
-			return nil, err
-		}
+	for err == nil && scanner.Scan() {
+		err = c.answer(server.Respond(ctx, scanner.Bytes()))
 	}
 
-	return nil, scanner.Err()
+	return nil, cmp.Or(err, scanner.Err())
+}
+
+// answer writes the response of a message; a notification has none.
+func (c *cli) answer(response *mcp.Response) error {
+	if response == nil {
+		return nil
+	}
+
+	return c.encode(response)
 }
 
 // consoleTools runs commands of the console as tools, with -json.
@@ -38,18 +43,25 @@ type consoleTools struct {
 }
 
 func (t consoleTools) List() []mcp.Tool {
-	var tools []mcp.Tool
+	tools := []mcp.Tool{}
 
 	for _, command := range commands() {
-		if command.tool {
-			tools = append(tools, mcp.Tool{
-				Name: command.name, Description: command.description,
-				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			})
-		}
+		tools = append(tools, command.asTool()...)
 	}
 
 	return tools
+}
+
+// asTool is the tool of a command that the agents may run, none for the others.
+func (c command) asTool() []mcp.Tool {
+	if !c.tool {
+		return nil
+	}
+
+	return []mcp.Tool{{
+		Name: c.name, Description: c.description,
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}}
 }
 
 func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, error) {
@@ -59,9 +71,8 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 
 	var out bytes.Buffer
 
-	args := append(strings.Fields(name), "-json")
-	tool := newCLI(t.console.app, args, &out, io.Discard, t.console.runner)
-	tool.build = t.console.build
+	tool := newCLI(append(strings.Fields(name), "-json"), t.console.runner)
+	tool.app, tool.build, tool.out, tool.errs = t.console.app, t.console.build, &out, io.Discard
 	code := tool.run(ctx)
 
 	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil

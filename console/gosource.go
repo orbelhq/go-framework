@@ -1,6 +1,7 @@
 package console
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"go/ast"
@@ -56,17 +57,17 @@ func (s *goSource) replace(node ast.Node, text string) {
 
 // removeLine removes the statement with its indentation and the end of its line.
 func (s *goSource) removeLine(statement ast.Stmt) {
-	start, end := s.offset(statement.Pos()), s.offset(statement.End())
+	start := len(bytes.TrimRight(s.code[:s.offset(statement.Pos())], " \t"))
+	s.edits = append(s.edits, edit{start: start, end: s.lineEnd(s.offset(statement.End())), text: ""})
+}
 
-	for start > 0 && (s.code[start-1] == ' ' || s.code[start-1] == '\t') {
-		start--
-	}
-
+// lineEnd is the offset after the newline that follows end, if one does.
+func (s *goSource) lineEnd(end int) int {
 	if end < len(s.code) && s.code[end] == '\n' {
 		end++
 	}
 
-	s.edits = append(s.edits, edit{start: start, end: end, text: ""})
+	return end
 }
 
 // source is the code with its edits, formatted.
@@ -88,13 +89,26 @@ func (s *goSource) source() ([]byte, error) {
 
 // function is the declaration of the function of that name, or nil.
 func (s *goSource) function(name string) *ast.FuncDecl {
-	for _, decl := range s.file.Decls {
-		if function, ok := decl.(*ast.FuncDecl); ok && function.Recv == nil && function.Name.Name == name {
-			return function
-		}
+	return findDecl(s.file.Decls, func(function *ast.FuncDecl) bool {
+		return function.Recv == nil && function.Name.Name == name
+	})
+}
+
+// findDecl is the first declaration of type T that matches, or the zero T.
+func findDecl[T ast.Decl](decls []ast.Decl, matches func(T) bool) T {
+	var found T
+
+	index := slices.IndexFunc(decls, func(decl ast.Decl) bool {
+		typed, ok := decl.(T)
+
+		return ok && matches(typed)
+	})
+
+	if index >= 0 {
+		found, _ = decls[index].(T)
 	}
 
-	return nil
+	return found
 }
 
 // appendTo adds the statement at the end of the body of the function.
@@ -109,15 +123,25 @@ func (s *goSource) appendTo(function *ast.FuncDecl, statement string) {
 	s.insert(function.Body.Rbrace, line)
 }
 
+// appendToFunction adds the statement at the end of the body of the function of that name.
+func (s *goSource) appendToFunction(name, statement string) error {
+	function := s.function(name)
+	if function == nil {
+		return fmt.Errorf("%s has no func %s", s.name, name)
+	}
+
+	s.appendTo(function, statement)
+
+	return nil
+}
+
 // appCalls are the statements app.<method>(n, ...) of the file whose first argument is the integer n, in order.
 // Any n matches when n is 0.
 func (s *goSource) appCalls(method string, n int) []*ast.ExprStmt {
 	var found []*ast.ExprStmt
 
 	ast.Inspect(s.file, func(node ast.Node) bool {
-		if statement, ok := node.(*ast.ExprStmt); ok && isAppCall(statement.X, method, n) {
-			found = append(found, statement)
-		}
+		found = append(found, appCall(node, method, n)...)
 
 		return true
 	})
@@ -125,26 +149,46 @@ func (s *goSource) appCalls(method string, n int) []*ast.ExprStmt {
 	return found
 }
 
+// appCall is the node when it is a statement app.<method>(n, ...), none otherwise.
+func appCall(node ast.Node, method string, n int) []*ast.ExprStmt {
+	if statement, ok := node.(*ast.ExprStmt); ok && isAppCall(statement.X, method, n) {
+		return []*ast.ExprStmt{statement}
+	}
+
+	return nil
+}
+
 // isAppCall tells whether the expression is app.<method>(n, ...), any n when n is 0.
 func isAppCall(expression ast.Expr, method string, n int) bool {
 	call, ok := expression.(*ast.CallExpr)
-	if !ok || len(call.Args) == 0 {
-		return false
-	}
 
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || selector.Sel.Name != method {
-		return false
-	}
+	return ok && callsApp(call.Fun, method) && takesFirst(call.Args, n)
+}
 
-	receiver, ok := selector.X.(*ast.Ident)
-	if !ok || receiver.Name != "app" {
-		return false
-	}
+// callsApp tells whether the function of a call is app.<method>.
+func callsApp(function ast.Expr, method string) bool {
+	selector, ok := function.(*ast.SelectorExpr)
 
-	literal, ok := call.Args[0].(*ast.BasicLit)
+	return ok && selector.Sel.Name == method && isNamed(selector.X, "app")
+}
 
-	return n == 0 || ok && literal.Kind == token.INT && literal.Value == strconv.Itoa(n)
+// isNamed tells whether the expression is the identifier name.
+func isNamed(expression ast.Expr, name string) bool {
+	identifier, ok := expression.(*ast.Ident)
+
+	return ok && identifier.Name == name
+}
+
+// takesFirst tells whether the first argument is the integer n, any first argument when n is 0.
+func takesFirst(args []ast.Expr, n int) bool {
+	return len(args) > 0 && (n == 0 || isInteger(args[0], n))
+}
+
+// isInteger tells whether the expression is the integer literal n.
+func isInteger(expression ast.Expr, n int) bool {
+	literal, ok := expression.(*ast.BasicLit)
+
+	return ok && literal.Kind == token.INT && literal.Value == strconv.Itoa(n)
 }
 
 // addImport imports the package when the file does not: in its first import ( ... ), or in an import of its own
@@ -152,19 +196,22 @@ func isAppCall(expression ast.Expr, method string, n int) bool {
 func (s *goSource) addImport(path string) {
 	quoted := strconv.Quote(path)
 
-	for _, spec := range s.file.Imports {
-		if spec.Path.Value == quoted {
-			return
-		}
+	if slices.ContainsFunc(s.file.Imports, func(spec *ast.ImportSpec) bool { return spec.Path.Value == quoted }) {
+		return
 	}
 
-	for _, decl := range s.file.Decls {
-		if block, ok := decl.(*ast.GenDecl); ok && block.Tok == token.IMPORT && block.Lparen.IsValid() {
-			s.insert(block.Lparen+1, "\n\t"+quoted)
+	if block := s.importBlock(); block != nil {
+		s.insert(block.Lparen+1, "\n\t"+quoted)
 
-			return
-		}
+		return
 	}
 
 	s.insert(s.file.Name.End(), "\n\nimport "+quoted)
+}
+
+// importBlock is the first import ( ... ) of the file, or nil.
+func (s *goSource) importBlock() *ast.GenDecl {
+	return findDecl(s.file.Decls, func(block *ast.GenDecl) bool {
+		return block.Tok == token.IMPORT && block.Lparen.IsValid()
+	})
 }

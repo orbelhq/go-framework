@@ -35,7 +35,12 @@ func runMigrate(ctx context.Context, c *cli) (result, error) {
 		return nil, errNoDatabase
 	}
 
-	applied, err := database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations)
+	return migratedOf(database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations))
+}
+
+// migratedOf is the result of the migrations applied, and the error of the one that failed: the error alone when
+// none was applied.
+func migratedOf(applied []string, err error) (result, error) {
 	if err != nil && len(applied) == 0 {
 		return nil, err
 	}
