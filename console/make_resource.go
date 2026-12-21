@@ -57,10 +57,10 @@ func (f field) CreateType() string {
 }
 
 // UpdateType is the type of the field in UpdateParams, where every field is optional: a pointer, or a slice, or a
-// data.Nullable when null clears it.
+// nullable.Value when null clears it.
 func (f field) UpdateType() string {
 	if f.Nullable {
-		return "data.Nullable[" + f.Type + "]"
+		return "nullable.Value[" + f.Type + "]"
 	}
 
 	if strings.HasPrefix(f.Type, "[]") {
@@ -79,7 +79,7 @@ func (f field) Omit() string {
 	return "omitempty"
 }
 
-// Nullable tells whether a field of the domain takes null, which UpdateParams writes with data.Nullable.
+// Nullable tells whether a field of the domain takes null, which UpdateParams writes with nullable.Value.
 func (d domain) Nullable() bool {
 	return slices.ContainsFunc(d.Fields, func(f field) bool { return f.Nullable })
 }

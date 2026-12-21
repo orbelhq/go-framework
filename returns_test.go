@@ -8,7 +8,7 @@ import (
 	"time"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/nullable"
 )
 
 func TestReturnsDocumentsTheResponse(t *testing.T) {
@@ -45,15 +45,15 @@ func TestReturnsDocumentsTheResponse(t *testing.T) {
 type Event struct {
 	Base
 
-	Title    string                `json:"title"`
-	Price    float64               `json:"price"`
-	Seat     *int                  `json:"seat"`
-	Note     data.Nullable[string] `json:"note,omitzero"`
-	Tags     []string              `json:"tags"`
-	Counts   map[string]int        `json:"counts,omitempty"`
-	At       time.Time             `json:"at"`
-	Cover    []byte                `json:"cover,omitempty"`
-	Next     *Event                `json:"next,omitempty"`
+	Title    string                 `json:"title"`
+	Price    float64                `json:"price"`
+	Seat     *int                   `json:"seat"`
+	Note     nullable.Value[string] `json:"note,omitzero"`
+	Tags     []string               `json:"tags"`
+	Counts   map[string]int         `json:"counts,omitempty"`
+	At       time.Time              `json:"at"`
+	Cover    []byte                 `json:"cover,omitempty"`
+	Next     *Event                 `json:"next,omitempty"`
 	internal int
 }
 

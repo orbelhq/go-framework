@@ -75,9 +75,9 @@ func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
 		"Site   *string  `json:\"site,omitempty\" validate:\"nullable,url\"`",
 		"Tags   []string `json:\"tags,omitempty\" validate:\"max=3\"`",
 		"Active bool     `json:\"active,omitempty\"`",
-		"Name   *string               `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
-		"Site   data.Nullable[string] `json:\"site,omitzero\" validate:\"nullable,url\"`",
-		"import \"github.com/orbelhq/go-framework/data\"",
+		"Name   *string                `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
+		"Site   nullable.Value[string] `json:\"site,omitzero\" validate:\"nullable,url\"`",
+		"import \"github.com/orbelhq/go-framework/nullable\"",
 	}})
 }
 

@@ -6,16 +6,19 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/orbelhq/go-framework/nullable"
 )
 
 var (
-	fileType     = reflect.TypeFor[*multipart.FileHeader]()
-	nullableType = reflect.TypeFor[interface{ ValueType() reflect.Type }]()
+	fileType = reflect.TypeFor[*multipart.FileHeader]()
+	// nullablePath is the package of nullable.Value, whose instances are named Value[T].
+	nullablePath = reflect.TypeFor[nullable.Value[any]]().PkgPath()
 )
 
 // RulesOf compiles the rules of a struct from the types and the validate tags of its fields, named by their json
 // tags. The type of a field gives its kind: string, integer, numeric, boolean, array for a slice, object for a
-// map, or file for a *multipart.FileHeader, an image with the rule image. A data.Nullable field takes null. The
+// map, or file for a *multipart.FileHeader, an image with the rule image. A nullable.Value field takes null. The
 // validate tag adds the other rules, separated by commas:
 //
 //	type CreateParams struct {
@@ -55,8 +58,8 @@ func compile(input reflect.Type, field reflect.StructField, name string) Field {
 	compiled := Parse(name, field.Tag.Get("validate"))
 	t := field.Type
 
-	if t.Implements(nullableType) {
-		t = reflect.Zero(t).Interface().(interface{ ValueType() reflect.Type }).ValueType()
+	if valueType, isNullable := NullableOf(t); isNullable {
+		t = valueType
 		compiled.Nullable = true
 	}
 
@@ -106,6 +109,15 @@ func kindOf(t reflect.Type) Kind {
 	}
 
 	return Any
+}
+
+// NullableOf tells whether t is a nullable.Value[T], and gives T.
+func NullableOf(t reflect.Type) (reflect.Type, bool) {
+	if t.Kind() != reflect.Struct || t.PkgPath() != nullablePath || !strings.HasPrefix(t.Name(), "Value[") {
+		return nil, false
+	}
+
+	return t.Field(0).Type.Elem(), true
 }
 
 // JSONName is the name of the field in JSON, as encoding/json reads it; "" for a field it skips.

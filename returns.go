@@ -75,7 +75,6 @@ func decoded(example any) (any, bool) {
 var (
 	timeType      = reflect.TypeFor[time.Time]()
 	marshalerType = reflect.TypeFor[json.Marshaler]()
-	nullableType  = reflect.TypeFor[interface{ ValueType() reflect.Type }]()
 )
 
 // valueSchema is the JSON schema of a Go value, read from its type as encoding/json encodes it: the value only
@@ -87,13 +86,12 @@ func valueSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
 	}
 
 	t := value.Type()
+	valueType, isNullable := validation.NullableOf(t)
 
 	switch {
 	case t == timeType:
 		return JSON{"type": "string", "format": "date-time"}, true
-	case t.Implements(nullableType):
-		valueType := reflect.Zero(t).Interface().(interface{ ValueType() reflect.Type }).ValueType()
-
+	case isNullable:
 		return nullableSchema(reflect.Zero(valueType), seen)
 	case t.Kind() == reflect.Pointer:
 		return nullableSchema(reflect.Zero(t.Elem()), seen)
