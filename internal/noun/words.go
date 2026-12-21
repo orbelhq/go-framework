@@ -34,3 +34,19 @@ func Singular(plural string) string {
 
 	return strings.TrimSuffix(plural, "s")
 }
+
+// IsSnake tells whether the name is in snake_case, as a table, a column or a folder name: a lowercase letter, then
+// lowercase letters, digits and underscores.
+func IsSnake(name string) bool {
+	if name == "" || name[0] < 'a' || name[0] > 'z' {
+		return false
+	}
+
+	for _, c := range []byte(name) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+			return false
+		}
+	}
+
+	return true
+}

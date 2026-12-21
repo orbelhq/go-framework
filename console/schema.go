@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 // maxExample is the longest text example make api writes: a schema cannot make it allocate more.
@@ -34,7 +36,7 @@ func schemaFields(body schema) []field {
 	var fields []field
 
 	for _, name := range slices.Sorted(maps.Keys(body.Properties)) {
-		if !fieldName.MatchString(name) || name == "id" {
+		if !noun.IsSnake(name) || name == "id" {
 			continue
 		}
 

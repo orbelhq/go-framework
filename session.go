@@ -103,13 +103,19 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 }
 
 // Rotate gives the session a new token and ends the old one, for example after a login or a change of password:
-// a token that leaked before stops working. Give the new token, or the new cookie, to the client.
+// a token that leaked before stops working. Give the new token, or the new cookie, to the client. On an error, the
+// old session goes on and no new one is left behind.
 func (s *Sessions) Rotate(ctx context.Context, session *Session) (*Session, error) {
-	if err := s.End(ctx, session); err != nil {
+	rotated, err := s.Start(ctx, session.data)
+	if err != nil {
 		return nil, err
 	}
 
-	return s.Start(ctx, session.data)
+	if err := s.End(ctx, session); err != nil {
+		return nil, errors.Join(err, s.End(ctx, rotated))
+	}
+
+	return rotated, nil
 }
 
 // End ends a session, for example on logout: its token stops working.
@@ -143,6 +149,12 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 		return nil, nil
 	}
 
+	return a.session(r)
+}
+
+// session is the session of the request: 401 without a token or with one that is unknown or expired, 403 for the
+// cookie without its CSRF token on a request that changes something, the error of the cache when it fails.
+func (a *App) session(r *http.Request) (*Session, error) {
 	token, byCookie := a.sessionToken(r)
 	unauthorized := problem.New(http.StatusUnauthorized, "A bearer token is required.")
 	unauthorized.Headers = map[string]string{"WWW-Authenticate": "Bearer"}

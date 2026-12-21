@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 // sqlTable is a table of a SQL database, with an integer primary key "id".
@@ -215,7 +217,7 @@ func (t sqlTable) orderBy(sort any) (string, error) {
 		column = "id"
 	}
 
-	if !tableName.MatchString(column) {
+	if !noun.IsSnake(column) {
 		return "", fmt.Errorf("orbel: %q is not a valid column to sort by", column)
 	}
 
@@ -239,7 +241,7 @@ func (t sqlTable) columnsOf(values record) ([]string, []any, error) {
 	args := make([]any, len(columns))
 
 	for i, column := range columns {
-		if !tableName.MatchString(column) {
+		if !noun.IsSnake(column) {
 			return nil, nil, fmt.Errorf("orbel: %q is not a valid column name", column)
 		}
 

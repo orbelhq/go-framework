@@ -33,6 +33,9 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `r.Session().Data["user_id"]` becomes a struct read with `r.Session().Decode(&account)`; `Sessions.Start` takes
   that struct.
 - `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions().End(ctx, r.Session())`.
+- `app.Throttle` takes a name first: `app.Use(app.Throttle("api", 60, time.Minute))`,
+  `.Use(app.Throttle("login", 5, time.Minute))`. Give each throttle its own snake_case name; its window is a whole
+  number of seconds.
 - `Throttle` counts in memory: each instance of the API counts on its own. Behind a load balancer, set
   `Config.RateCounter` to a counter on a store the instances share. Its keys hold the IP address of each client, or
   its /64 network, in clear: keep that store as private as the logs of the API.

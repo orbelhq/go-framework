@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `Sessions.Rotate` starts the new session before it ends the old one: a cache that fails leaves the client signed
+  in with its old token, instead of signed out with none.
+- `POST /mcp` reads the session once per message instead of once per tool, and a cache that fails answers `500`
+  instead of hiding the tools that require a session.
+- A `unique=` or `exists=` rule whose table is not snake_case (`unique=Users`) stops the API when it starts, instead
+  of answering `500` on the first request.
+- On MySQL, a migration that fails halfway says that the `CREATE`, `ALTER` or `DROP` before the failing statement
+  are already committed, and a new migration file says to keep one of them per file.
 - A file of the cache or of a JSON table is flushed to the disk before its rename, and its folder after it: it
   survives a crash or a power cut whole.
 - A JSON table whose file holds a key that is not an id is an error instead of a table that skips that key.
@@ -72,6 +80,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `app.Throttle` takes a name, which keys its counts in the shared counter: `app.Throttle("api", 60, time.Minute)`.
+  Moving a line of code or running two versions side by side no longer mixes the counts of two throttles. A name
+  that is not snake_case or is taken twice, fewer than one request and a window that is not a whole number of
+  seconds panic when the throttle is declared.
 - The configuration is read once: `orbel.LoadConfig(".env")` returns an `orbel.Config`, and `orbel.New(cfg)` builds
   the API from it and checks it. No setting is read from the environment after `New`: `HOST`, `PORT`,
   `UPLOAD_PATH`, `APP_VERSION` and `DATABASE_URL` included. An unknown `STORAGE_DRIVER`, a `PORT` out of 0 to

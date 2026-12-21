@@ -21,7 +21,7 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(app.Throttle(2, time.Hour))
+		app.Use(app.Throttle("api", 2, time.Hour))
 
 		return app, nil
 	})
@@ -48,7 +48,7 @@ func TestThrottleCountsConcurrentRequests(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(app.Throttle(5, time.Hour))
+		app.Use(app.Throttle("api", 5, time.Hour))
 
 		return app, nil
 	})
@@ -96,7 +96,7 @@ func throttledBy(rates orbel.RateCounter) func(cfg orbel.Config) (*orbel.App, er
 			return nil, err
 		}
 
-		app.Use(app.Throttle(2, time.Hour))
+		app.Use(app.Throttle("api", 2, time.Hour))
 
 		return app, nil
 	}
@@ -108,7 +108,7 @@ func TestThrottleCountsWithTheRateCounterOfTheApp(t *testing.T) {
 
 	want(t, client.Get("/v1/users"), http.StatusTooManyRequests, header("RateLimit-Remaining", "0"))
 
-	if len(shared.keys) != 1 || !strings.HasPrefix(shared.keys[0], "throttle.1.") ||
+	if len(shared.keys) != 1 || !strings.HasPrefix(shared.keys[0], "throttle.api.") ||
 		!strings.HasSuffix(shared.keys[0], " 1h0m0s") {
 		t.Errorf("keys = %v, want one key of the first Throttle, in a window of an hour", shared.keys)
 	}
@@ -154,7 +154,37 @@ func throttled(cfg orbel.Config) (*orbel.App, error) {
 		return nil, err
 	}
 
-	app.Use(app.Throttle(1, time.Hour))
+	app.Use(app.Throttle("api", 1, time.Hour))
 
 	return app, nil
+}
+
+func TestAThrottleThatCannotCountPanicsWhenDeclared(t *testing.T) {
+	tests := []struct {
+		name     string
+		throttle string
+		requests int
+		window   time.Duration
+	}{
+		{"name not snake_case", "Login", 5, time.Minute},
+		{"empty name", "", 5, time.Minute},
+		{"name taken", "api", 5, time.Minute},
+		{"no request", "login", 0, time.Minute},
+		{"window under a second", "login", 5, time.Millisecond},
+		{"window not in seconds", "login", 5, 1500 * time.Millisecond},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			app := built(t, throttled)
+
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Throttle(%q, %d, %v) did not panic", test.throttle, test.requests, test.window)
+				}
+			}()
+
+			app.Throttle(test.throttle, test.requests, test.window)
+		})
+	}
 }

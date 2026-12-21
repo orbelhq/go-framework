@@ -1,6 +1,8 @@
 package orbel_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +175,27 @@ func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 
 	if session, err := sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
+	}
+}
+
+func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
+	folder := t.TempDir()
+	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.CachePath = folder })).Sessions()
+	token := sha256.Sum256([]byte("old"))
+	key := sha256.Sum256([]byte("session." + hex.EncodeToString(token[:])))
+	// The entry of the old session is a folder that is not empty: the cache cannot remove it.
+	entry := filepath.Join(folder, hex.EncodeToString(key[:])+".json")
+
+	if err := os.MkdirAll(filepath.Join(entry, "kept"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if session, err := sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
+		t.Fatalf("Rotate = %v, want the error of the cache", session)
+	}
+
+	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 1 {
+		t.Errorf("cache = %v (%v), want only the entry of the old session", entries, err)
 	}
 }
 

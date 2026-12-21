@@ -31,7 +31,7 @@ type App struct {
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder) error
 	chain       http.Handler
-	throttles   int
+	throttles   map[string]bool
 }
 
 // New returns the API of the configuration, each empty field given its default: it opens the database of
@@ -46,7 +46,10 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 
-	app := &App{config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath)}
+	app := &App{
+		config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
+		throttles: map[string]bool{},
+	}
 	app.sessions = &Sessions{cache: app.cache, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
 	app.chain = http.HandlerFunc(app.route)
 
