@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/orbelhq/go-framework/internal/noun"
@@ -72,18 +73,10 @@ func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error
 	return row != nil, err
 }
 
-// Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
+// Unique tells whether no other row than id holds the value in the column of the table: the unique rule. It reads
+// two rows at most and counts nothing.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
-	rows, err := s.open(table).Paginate(ctx, PageRequest{Number: 1, Size: 2}, query{where: record{column: value}})
-	if err != nil {
-		return false, err
-	}
+	rows, err := s.open(table).Select(ctx, query{where: record{column: value}}, window{limit: 2})
 
-	for _, row := range rows.Entries {
-		if row["id"] != id {
-			return false, nil
-		}
-	}
-
-	return true, nil
+	return !slices.ContainsFunc(rows, func(row record) bool { return row["id"] != id }), err
 }

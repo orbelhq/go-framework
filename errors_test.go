@@ -13,6 +13,7 @@ import (
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
 	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Measure is the input of /v1/measures: a number of the query and a list of the body.
@@ -48,6 +49,29 @@ func TestAnEmailIsUsedOnlyOnce(t *testing.T) {
 		body("errors.email", []string{"The email field is already taken."}),
 	)
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"email": "ada@example.com"}), http.StatusOK)
+}
+
+// TestUniqueLeavesOutOnlyTheResourceOfThePath checks that a route under /users/{id} that is not the user itself
+// does not leave the user out of a unique rule.
+func TestUniqueLeavesOutOnlyTheResourceOfThePath(t *testing.T) {
+	client := orbeltest.New(t, renamingAPI)
+	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}), http.StatusCreated)
+
+	want(t, client.Post("/v1/users/1/aliases", orbel.JSON{"email": "ada@example.com"}),
+		http.StatusUnprocessableEntity, body("errors.email", []string{"The email field is already taken."}))
+}
+
+// renamingAPI is the API of the users with a route under /users/{id} that checks a unique email.
+func renamingAPI(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
+	app.Version(1, func(r *orbel.Router, app *orbel.App) {
+		userRoutes(r, store.NewTable[User](app.Storage()))
+		orbel.Post(r, "/users/{id}/aliases", func(*orbel.Request, UpdateParams) (orbel.None, error) {
+			return orbel.None{}, nil
+		})
+	})
+
+	return app, err
 }
 
 func TestErrorsAreProblemDetails(t *testing.T) {

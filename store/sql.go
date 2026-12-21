@@ -1,12 +1,12 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -21,7 +21,8 @@ type sqlTable struct {
 }
 
 func (t sqlTable) Find(ctx context.Context, id int) (record, error) {
-	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE "+t.idIs(), id)
+	rows, err := t.query(ctx, "SELECT * FROM "+t.table()+" WHERE "+t.idIs(), id)
+
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -42,74 +43,92 @@ func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 		args[i] = id
 	}
 
-	return t.query(ctx, "SELECT * FROM "+t.name+" WHERE id IN ("+in+")", args...)
+	return t.query(ctx, "SELECT * FROM "+t.table()+" WHERE id IN ("+in+")", args...)
 }
 
-func (t sqlTable) Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error) {
-	where, args, err := t.conditions(q.where)
+// Count returns the number of rows equal to every field of where.
+func (t sqlTable) Count(ctx context.Context, where record) (int, error) {
+	condition, args, err := t.conditions(where)
+
 	if err != nil {
-		return Page[record]{}, err
+		return 0, err
 	}
 
 	var total int
 
-	count := t.placeholders("SELECT COUNT(*) FROM " + t.name + where)
+	return total, t.db.QueryRowContext(ctx, t.placeholders("SELECT COUNT(*) FROM "+t.table()+condition), args...).
+		Scan(&total)
+}
 
-	if err := t.db.QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
-		return Page[record]{}, err
+// Select returns the rows of the query that the window holds, with no count.
+func (t sqlTable) Select(ctx context.Context, q query, part window) ([]record, error) {
+	condition, args, err := t.conditions(q.where)
+
+	if err != nil {
+		return nil, err
 	}
 
 	order, err := t.orderBy(q.sort)
+
 	if err != nil {
-		return Page[record]{}, err
+		return nil, err
 	}
 
-	statement := "SELECT * FROM " + t.name + where + order + " LIMIT ? OFFSET ?"
-	rows, err := t.query(ctx, statement, append(args, page.Size, page.Offset())...)
-	if err != nil {
-		return Page[record]{}, err
-	}
+	statement := "SELECT * FROM " + t.table() + condition + order + " LIMIT ? OFFSET ?"
 
-	return Page[record]{Entries: rows, Total: total, Request: page}, nil
+	return t.query(ctx, statement, append(args, part.limit, part.offset)...)
 }
 
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	columns, args, err := t.columnsOf(withoutID(values))
+
 	if err != nil {
 		return nil, err
 	}
 
-	marks := parameterList("?", len(columns))
-	statement := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.name, strings.Join(columns, ", "), marks)
-	id, err := t.insert(ctx, statement, args)
+	id, err := t.insert(ctx, t.insertStatement(columns), args)
+
 	if err != nil {
 		return nil, t.writeError(err)
 	}
 
 	return t.Find(ctx, id)
+}
+
+func (t sqlTable) insertStatement(columns []string) string {
+	return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.table(), strings.Join(columns, ", "),
+		parameterList("?", len(columns)))
 }
 
 func (t sqlTable) Update(ctx context.Context, id int, values record) (record, error) {
 	columns, args, err := t.columnsOf(withoutID(values))
+
 	if err != nil {
 		return nil, err
 	}
 
-	if len(columns) == 0 {
-		return t.Find(ctx, id)
-	}
-
-	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
-
-	if _, err := t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...); err != nil {
+	if err := t.set(ctx, id, columns, args); err != nil {
 		return nil, t.writeError(err)
 	}
 
 	return t.Find(ctx, id)
 }
 
+// set writes the values of the columns in the row of the id; nothing for no column.
+func (t sqlTable) set(ctx context.Context, id int, columns []string, args []any) error {
+	if len(columns) == 0 {
+		return nil
+	}
+
+	statement := "UPDATE " + t.table() + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
+	_, err := t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
+
+	return err
+}
+
 func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
-	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.name+" WHERE "+t.idIs()), id)
+	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.table()+" WHERE "+t.idIs()), id)
+
 	if err != nil {
 		return false, err
 	}
@@ -122,14 +141,7 @@ func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 // insert runs the INSERT and returns the new id: RETURNING id, or the last insert id on MySQL.
 func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int, error) {
 	if !t.dialect.ReturnsID() {
-		result, err := t.db.ExecContext(ctx, t.placeholders(statement), args...)
-		if err != nil {
-			return 0, err
-		}
-
-		id, err := result.LastInsertId()
-
-		return int(id), err
+		return t.insertLastID(ctx, statement, args)
 	}
 
 	var id int
@@ -137,8 +149,21 @@ func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int
 	return id, t.db.QueryRowContext(ctx, t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
 }
 
+func (t sqlTable) insertLastID(ctx context.Context, statement string, args []any) (int, error) {
+	result, err := t.db.ExecContext(ctx, t.placeholders(statement), args...)
+
+	if err != nil {
+		return 0, err
+	}
+
+	id, err := result.LastInsertId()
+
+	return int(id), err
+}
+
 func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]record, error) {
 	rows, err := t.db.QueryContext(ctx, t.placeholders(statement), args...)
+
 	if err != nil {
 		return nil, err
 	}
@@ -146,57 +171,6 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]r
 	defer func() { _ = rows.Close() }()
 
 	return scanRows(rows)
-}
-
-func scanRows(rows *sql.Rows) ([]record, error) {
-	columns, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-
-	result := []record{}
-
-	for rows.Next() {
-		values := make([]any, len(columns))
-		pointers := make([]any, len(columns))
-
-		for i := range values {
-			pointers[i] = &values[i]
-		}
-
-		if err := rows.Scan(pointers...); err != nil {
-			return nil, err
-		}
-
-		result = append(result, toRow(columns, values))
-	}
-
-	return result, rows.Err()
-}
-
-// toRow keeps the values as JSON reads them: text for bytes, int for integers.
-func toRow(columns []string, values []any) record {
-	row := record{}
-
-	for i, column := range columns {
-		row[column] = scanned(values[i])
-	}
-
-	return row
-}
-
-// scanned is a value read from the database as a JSON table holds it: text as a string, and every integer, an
-// int64 of SQLite or MySQL as an int32 of a PostgreSQL INTEGER, as an int.
-func scanned(value any) any {
-	if text, ok := value.([]byte); ok {
-		return string(text)
-	}
-
-	if number := reflect.ValueOf(value); number.CanInt() {
-		return int(number.Int())
-	}
-
-	return value
 }
 
 // conditions is the WHERE of the query: every field must equal its value.
@@ -211,43 +185,52 @@ func (t sqlTable) conditions(where record) (string, []any, error) {
 
 func (t sqlTable) orderBy(sort string) (string, error) {
 	column, descending := strings.CutPrefix(sort, "-")
-
-	if column == "" {
-		column = "id"
-	}
+	column = cmp.Or(column, "id")
 
 	if !noun.IsSnake(column) {
 		return "", fmt.Errorf("orbel: %q is not a valid column to sort by", column)
 	}
 
-	// The id breaks the ties, so that the pages of a sorted list never repeat nor skip a row.
-	tieBreak := ", id"
+	return " ORDER BY " + t.quote(column) + order(descending) + tieBreak(column), nil
+}
 
-	if column == "id" {
-		tieBreak = ""
-	}
-
+// order is the SQL of the direction of a sort.
+func order(descending bool) string {
 	if descending {
-		return " ORDER BY " + t.quote(column) + " DESC" + tieBreak, nil
+		return " DESC"
 	}
 
-	return " ORDER BY " + t.quote(column) + tieBreak, nil
+	return ""
+}
+
+// tieBreak orders by id after the column, so that the pages of a sorted list never repeat nor skip a row.
+func tieBreak(column string) string {
+	if column == "id" {
+		return ""
+	}
+
+	return ", id"
 }
 
 // columnsOf returns the quoted columns in name order with their values; a column name must be snake_case.
 func (t sqlTable) columnsOf(values record) ([]string, []any, error) {
 	columns := slices.Sorted(maps.Keys(values))
+
+	if i := slices.IndexFunc(columns, isNotSnake); i >= 0 {
+		return nil, nil, fmt.Errorf("orbel: %q is not a valid column name", columns[i])
+	}
+
 	args := make([]any, len(columns))
 
 	for i, column := range columns {
-		if !noun.IsSnake(column) {
-			return nil, nil, fmt.Errorf("orbel: %q is not a valid column name", column)
-		}
-
 		columns[i], args[i] = t.quote(column), sqlValue(values[column])
 	}
 
 	return columns, args, nil
+}
+
+func isNotSnake(name string) bool {
+	return !noun.IsSnake(name)
 }
 
 // sqlValue is the value a SQL column holds: a list or an object becomes its JSON text, the rest stays as it is.

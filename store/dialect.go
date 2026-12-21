@@ -35,15 +35,21 @@ func (t sqlTable) idParameter() string {
 	return t.dialect.IDParameter("?")
 }
 
+// table is the quoted name of the table, so that a table may bear a reserved word, such as keys or values.
+func (t sqlTable) table() string {
+	return t.dialect.Quote(t.name)
+}
+
 // placeholders turns each ? into the placeholder of the dialect: $1, $2... on PostgreSQL.
 func (t sqlTable) placeholders(statement string) string {
+	parts := strings.Split(statement, "?")
+
 	var out strings.Builder
 
-	for i, part := range strings.Split(statement, "?") {
-		if i > 0 {
-			out.WriteString(t.dialect.Placeholder(i))
-		}
+	out.WriteString(parts[0])
 
+	for i, part := range parts[1:] {
+		out.WriteString(t.dialect.Placeholder(i + 1))
 		out.WriteString(part)
 	}
 

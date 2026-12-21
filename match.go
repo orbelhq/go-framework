@@ -207,3 +207,16 @@ func (route *Route) path(value func(name string) string) string {
 
 	return strings.Join(parts, "/")
 }
+
+// ownID is the {id} that ends the path: the resource that a unique rule leaves out. It is 0 on any other route, so
+// that POST /users/{id}/posts does not leave out the post that has the id of the user.
+func (route *Route) ownID(r *http.Request) int {
+	last := len(route.segments) - 1
+	if !slices.Contains(route.parameters, parameter{name: "id", index: last, integer: true}) {
+		return 0
+	}
+
+	id, _ := strconv.Atoi(r.PathValue("id"))
+
+	return id
+}

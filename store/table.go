@@ -11,9 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/orbelhq/go-framework/internal/atomicfile"
@@ -28,14 +26,22 @@ type rowTable interface {
 	Find(ctx context.Context, id int) (record, error)
 	// FindMany returns the rows of the ids that exist, in no particular order.
 	FindMany(ctx context.Context, ids []int) ([]record, error)
-	// Paginate returns one page of the rows of the query.
-	Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error)
+	// Count returns the number of rows equal to every field of where.
+	Count(ctx context.Context, where record) (int, error)
+	// Select returns the rows of the query that the window holds, in the order of its sort.
+	Select(ctx context.Context, q query, rows window) ([]record, error)
 	// Insert stores a new row and returns it with its id.
 	Insert(ctx context.Context, values record) (record, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
 	Update(ctx context.Context, id int, values record) (record, error)
 	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row.
 	Delete(ctx context.Context, id int) (bool, error)
+}
+
+// window is the part of the matching rows that Select returns: at most limit rows, after offset ones.
+type window struct {
+	limit  int
+	offset int
 }
 
 // jsonTable is a table stored in a JSON file: enough to prototype without a database.
@@ -47,54 +53,62 @@ type jsonTable struct {
 
 // Find returns the row, or nil when it does not exist.
 func (t jsonTable) Find(ctx context.Context, id int) (record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	rows, err := t.read(ctx)
+	rows, err := t.locked(ctx)
 
 	return withID(id, rows[id]), err
 }
 
 // FindMany returns the rows of the ids that exist.
 func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
+	rows, err := t.locked(ctx)
+	found := make([]record, 0, len(ids))
+
+	for _, id := range ids {
+		found = append(found, withID(id, rows[id]))
+	}
+
+	return slices.DeleteFunc(found, isDeleted), err
+}
+
+// Count returns the number of rows equal to every field of where.
+func (t jsonTable) Count(ctx context.Context, where record) (int, error) {
+	rows, err := t.matching(ctx, where)
+
+	return len(rows), err
+}
+
+// Select returns the rows of the query that the window holds. The file is read whole: O(rows) per call.
+func (t jsonTable) Select(ctx context.Context, q query, part window) ([]record, error) {
+	rows, err := t.matching(ctx, q.where)
+
+	if err != nil {
+		return nil, err
+	}
+
+	sortRows(rows, cmp.Or(q.sort, "id"))
+	start := min(part.offset, len(rows))
+
+	return rows[start:min(start+part.limit, len(rows))], nil
+}
+
+// matching returns the rows equal to every field of where, in no particular order.
+func (t jsonTable) matching(ctx context.Context, where record) ([]record, error) {
+	rows, err := t.locked(ctx)
+	found := make([]record, 0, len(rows))
+
+	for id, row := range rows {
+		found = append(found, withID(id, row))
+	}
+
+	return slices.DeleteFunc(found, func(row record) bool { return isDeleted(row) || !matches(row, where) }), err
+}
+
+// locked reads the rows under the lock of the storage.
+func (t jsonTable) locked(ctx context.Context) (map[int]record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
-	rows, err := t.read(ctx)
-	found := []record{}
-
-	for _, id := range ids {
-		if row := withID(id, rows[id]); row != nil {
-			found = append(found, row)
-		}
-	}
-
-	return found, err
-}
-
-// Paginate returns one page of the rows of the query.
-func (t jsonTable) Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error) {
-	t.lock.Lock()
-	rows, err := t.read(ctx)
-	t.lock.Unlock()
-
-	if err != nil {
-		return Page[record]{}, err
-	}
-
-	matching := []record{}
-
-	for id, row := range rows {
-		if row = withID(id, row); row != nil && matches(row, q.where) {
-			matching = append(matching, row)
-		}
-	}
-
-	sortRows(matching, cmp.Or(q.sort, "id"))
-	start := min(page.Offset(), len(matching))
-	end := min(start+page.Size, len(matching))
-
-	return Page[record]{Entries: matching[start:end], Total: len(matching), Request: page}, nil
+	return t.read(ctx)
 }
 
 // Insert stores a new row and returns it with its id.
@@ -103,19 +117,20 @@ func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
+
 	if err != nil {
 		return nil, err
 	}
 
-	id := 1
-
-	for existing := range rows {
-		id = max(id, existing+1)
-	}
-
+	id := nextID(rows)
 	rows[id] = withoutID(values)
 
 	return withID(id, rows[id]), t.write(rows)
+}
+
+// nextID is the id after the largest one, deleted rows included.
+func nextID(rows map[int]record) int {
+	return slices.Max(append(slices.Collect(maps.Keys(rows)), 0)) + 1
 }
 
 // Update changes the given fields of a row and returns the row, or nil when it does not exist.
@@ -124,6 +139,7 @@ func (t jsonTable) Update(ctx context.Context, id int, values record) (record, e
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
+
 	if err != nil || rows[id] == nil {
 		return nil, err
 	}
@@ -140,6 +156,7 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
+
 	if err != nil || rows[id] == nil {
 		return false, err
 	}
@@ -156,9 +173,21 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 		return nil, err
 	}
 
+	content, err := t.content()
+
+	if err != nil {
+		return nil, err
+	}
+
+	return t.decode(content)
+}
+
+// content is the text of the file, an empty table when the file does not exist yet.
+func (t jsonTable) content() ([]byte, error) {
 	file, err := os.OpenInRoot(t.dir, t.name)
+
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[int]record{}, nil
+		return []byte("{}"), nil
 	}
 
 	if err != nil {
@@ -167,11 +196,10 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 
 	defer func() { _ = file.Close() }()
 
-	content, err := io.ReadAll(file)
-	if err != nil {
-		return nil, err
-	}
+	return io.ReadAll(file)
+}
 
+func (t jsonTable) decode(content []byte) (map[int]record, error) {
 	rows := map[int]record{}
 
 	if err := json.Unmarshal(content, &rows); err != nil {
@@ -184,94 +212,10 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 // write replaces the file so that a reader never sees half of it, even after a crash.
 func (t jsonTable) write(rows map[int]record) error {
 	content, err := json.MarshalIndent(rows, "", "    ")
+
 	if err != nil {
 		return err
 	}
 
 	return atomicfile.Write(t.dir, t.name, content)
-}
-
-func withID(id int, row record) record {
-	if row == nil {
-		return nil
-	}
-
-	copied := record{"id": id}
-
-	maps.Copy(copied, row)
-
-	return copied
-}
-
-func withoutID(values record) record {
-	copied := record{}
-
-	for name, value := range values {
-		if name != "id" {
-			copied[name] = value
-		}
-	}
-
-	return copied
-}
-
-func matches(row, where record) bool {
-	for field, value := range where {
-		if !reflect.DeepEqual(jsonValue(row[field]), jsonValue(value)) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// jsonValue is the value as it reads back from JSON, so that 3 equals 3.0.
-func jsonValue(value any) any {
-	if number, ok := value.(int); ok {
-		return float64(number)
-	}
-
-	return value
-}
-
-func sortRows(rows []record, sort string) {
-	field := strings.TrimPrefix(sort, "-")
-
-	slices.SortStableFunc(rows, func(a, b record) int {
-		order := compare(jsonValue(a[field]), jsonValue(b[field]))
-
-		if order == 0 {
-			order = compare(jsonValue(a["id"]), jsonValue(b["id"]))
-		}
-
-		if strings.HasPrefix(sort, "-") {
-			return -order
-		}
-
-		return order
-	})
-}
-
-// compare orders numbers, then text, then the rest by their printed form; nil comes first.
-func compare(a, b any) int {
-	if a == nil || b == nil {
-		return cmp.Compare(rank(a), rank(b))
-	}
-
-	x, xNumber := a.(float64)
-	y, yNumber := b.(float64)
-
-	if xNumber && yNumber {
-		return cmp.Compare(x, y)
-	}
-
-	return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b))
-}
-
-func rank(value any) int {
-	if value == nil {
-		return 0
-	}
-
-	return 1
 }

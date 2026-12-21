@@ -28,27 +28,30 @@ func NewSeeder(storage *Storage) *Seeder {
 func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) error {
 	table := s.storage.open(name)
 
-	for n := 1; n <= count; n++ {
-		if err := insert(ctx, table, row(s.fake, n)); err != nil {
-			return err
-		}
+	var err error
 
-		s.counts[name]++
+	for n := 1; n <= count && err == nil; n++ {
+		err = s.insert(ctx, table, name, row(s.fake, n))
 	}
 
-	return nil
+	return err
 }
 
-// insert stores the values of a struct as a new row of the table.
-func insert(ctx context.Context, table rowTable, values any) error {
+// insert stores the values of a struct as a new row of the table, and counts it.
+func (s *Seeder) insert(ctx context.Context, table rowTable, name string, values any) error {
 	row, err := rowOf(values)
+
 	if err != nil {
 		return err
 	}
 
-	_, err = table.Insert(ctx, row)
+	if _, err := table.Insert(ctx, row); err != nil {
+		return err
+	}
 
-	return err
+	s.counts[name]++
+
+	return nil
 }
 
 // Counts gives the number of rows inserted in each table, as a copy.
