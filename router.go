@@ -153,14 +153,8 @@ func (route *Route) Describe() Description {
 
 	rules := map[string]string{}
 
-	for field, fieldRules := range route.rules {
-		texts := make([]string, len(fieldRules))
-
-		for i, rule := range fieldRules {
-			texts[i] = rule.String()
-		}
-
-		rules[field] = strings.Join(texts, ",")
+	for _, field := range route.rules {
+		rules[field.Name] = field.Tag()
 	}
 
 	return Description{Summary: route.summary, Handler: name, Rules: rules}

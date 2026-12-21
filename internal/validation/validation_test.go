@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"mime/multipart"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/orbelhq/go-framework/internal/validation"
@@ -152,7 +154,7 @@ func TestAnUnknownRulePanics(t *testing.T) {
 		}
 	}()
 
-	validation.Tag("required,strin")
+	validation.Parse("name", "required,strin")
 }
 
 func TestAWrongArgumentPanics(t *testing.T) {
@@ -167,7 +169,7 @@ func TestAWrongArgumentPanics(t *testing.T) {
 				}
 			}()
 
-			validation.Tag(rules)
+			validation.Parse("name", rules)
 		})
 	}
 }
@@ -236,12 +238,12 @@ func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 	return form.File["photo"][0], func() { _ = form.RemoveAll() }
 }
 
-// ruleset reads the rules of each field from its validate tag.
+// ruleset compiles the rules of each field from its validate tag, sorted by name as RulesOf sorts them.
 func ruleset(tags map[string]string) validation.Rules {
-	rules := validation.Rules{}
+	var rules validation.Rules
 
-	for field, tag := range tags {
-		rules[field] = validation.Tag(tag)
+	for _, name := range slices.Sorted(maps.Keys(tags)) {
+		rules = append(rules, validation.Parse(name, tags[name]))
 	}
 
 	return rules

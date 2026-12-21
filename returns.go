@@ -2,9 +2,13 @@ package orbel
 
 import (
 	"encoding/json"
-	"math"
+	"fmt"
+	"reflect"
+	"strings"
+	"time"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 // Returns documents the response of the route in the OpenAPI document with an example: its schema is read from
@@ -26,70 +30,214 @@ func pageParameters() map[string]JSON {
 	}
 }
 
-// responseSchema is the schema of the data envelope of the example, nil without example.
+// responseSchema is the schema of the data envelope of the example, nil without example or for a type that JSON
+// cannot hold. The schema comes from the Go type of the example, never from its values: a nil pointer is the
+// nullable schema of what it points to, an empty slice still has its items. The example itself is given as is.
 func (route *Route) responseSchema() JSON {
 	if route.example == nil {
 		return nil
 	}
 
-	encoded, err := json.Marshal(route.example)
+	value := reflect.ValueOf(route.example)
 
-	var sample any
-
-	if err != nil || json.Unmarshal(encoded, &sample) != nil {
+	schema, ok := valueSchema(value, map[reflect.Type]bool{})
+	if !ok {
 		return nil
 	}
 
-	properties := JSON{"data": withExample(schemaOf(sample), sample)}
-
-	if items, ok := sample.([]any); ok {
-		if len(items) > 0 {
-			properties["data"] = JSON{"type": "array", "items": withExample(schemaOf(items[0]), items[0])}
-		}
+	if sample, ok := decoded(route.example); ok && value.Kind() != reflect.Slice {
+		schema["examples"] = []any{sample}
+	} else if items, isList := sample.([]any); ok && isList && len(items) > 0 {
+		schema["items"].(JSON)["examples"] = []any{items[0]}
 	}
 
+	properties := JSON{"data": schema}
+
 	if route.paginated {
-		meta := map[string]any{"page": 1, "per_page": data.DefaultSize, "total": 1, "last_page": 1}
-		properties["meta"] = schemaOf(meta)
+		properties["meta"], _ = valueSchema(reflect.ValueOf(data.Meta{}), map[reflect.Type]bool{})
 	}
 
 	return JSON{"type": "object", "properties": properties}
 }
 
-func withExample(schema JSON, example any) JSON {
-	if _, isList := example.([]any); !isList {
-		schema["examples"] = []any{example}
+// decoded is the example as JSON reads it back, for the examples of the schema.
+func decoded(example any) (any, bool) {
+	encoded, err := json.Marshal(example)
+	if err != nil {
+		return nil, false
 	}
 
-	return schema
+	var sample any
+
+	return sample, json.Unmarshal(encoded, &sample) == nil
 }
 
-// schemaOf is the JSON schema of a decoded JSON value: 1 is an integer, 1.5 a number.
-func schemaOf(value any) JSON {
-	switch typed := value.(type) {
-	case map[string]any:
-		properties := JSON{}
+var (
+	timeType      = reflect.TypeFor[time.Time]()
+	marshalerType = reflect.TypeFor[json.Marshaler]()
+	nullableType  = reflect.TypeFor[interface{ ValueType() reflect.Type }]()
+)
 
-		for name, field := range typed {
-			properties[name] = schemaOf(field)
-		}
-
-		return JSON{"type": "object", "properties": properties}
-	case []any:
-		return JSON{"type": "array"}
-	case float64:
-		if typed == math.Trunc(typed) {
-			return JSON{"type": "integer"}
-		}
-
-		return JSON{"type": "number"}
-	case int:
-		return JSON{"type": "integer"}
-	case string:
-		return JSON{"type": "string"}
-	case bool:
-		return JSON{"type": "boolean"}
+// valueSchema is the JSON schema of a Go value, read from its type as encoding/json encodes it: the value only
+// tells the type behind an interface, such as the values of an orbel.JSON. It is false for a type that JSON cannot
+// encode, such as a func or a channel. seen stops a type that holds itself.
+func valueSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	if !value.IsValid() {
+		return JSON{"type": "null"}, true
 	}
 
-	return JSON{"type": "null"}
+	t := value.Type()
+
+	switch {
+	case t == timeType:
+		return JSON{"type": "string", "format": "date-time"}, true
+	case t.Implements(nullableType):
+		valueType := reflect.Zero(t).Interface().(interface{ ValueType() reflect.Type }).ValueType()
+
+		return nullableSchema(reflect.Zero(valueType), seen)
+	case t.Kind() == reflect.Pointer:
+		return nullableSchema(reflect.Zero(t.Elem()), seen)
+	case t.Kind() == reflect.Interface:
+		return valueSchema(value.Elem(), seen)
+	case t.Implements(marshalerType) || seen[t]:
+		// A type that encodes itself, or that holds itself: any value.
+		return JSON{}, true
+	}
+
+	return kindSchema(value, seen)
+}
+
+// nullableSchema is the schema of the value, or null.
+func nullableSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	schema, ok := valueSchema(value, seen)
+
+	if kind, isText := schema["type"].(string); ok && isText {
+		schema["type"] = []string{kind, "null"}
+	}
+
+	return schema, ok
+}
+
+func kindSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	switch value.Kind() {
+	case reflect.String:
+		return JSON{"type": "string"}, true
+	case reflect.Bool:
+		return JSON{"type": "boolean"}, true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8,
+		reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return JSON{"type": "integer"}, true
+	case reflect.Float32, reflect.Float64:
+		return JSON{"type": "number"}, true
+	case reflect.Slice, reflect.Array:
+		return listSchema(value, seen)
+	case reflect.Map:
+		return mapSchema(value, seen)
+	case reflect.Struct:
+		return structSchema(value, seen)
+	}
+
+	return nil, false
+}
+
+// listSchema is an array of the schema of its items; []byte is base64 text, as encoding/json writes it.
+func listSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	if value.Type().Elem().Kind() == reflect.Uint8 {
+		return JSON{"type": "string", "contentEncoding": "base64"}, true
+	}
+
+	item := reflect.Zero(value.Type().Elem())
+
+	if value.Len() > 0 {
+		item = value.Index(0)
+	}
+
+	items, ok := valueSchema(item, seen)
+
+	return JSON{"type": "array", "items": items}, ok
+}
+
+// mapSchema is an object: the schema of each key of the value for a map of any value, such as orbel.JSON, else the
+// schema of its values.
+func mapSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	if value.Type().Elem().Kind() != reflect.Interface {
+		values, ok := valueSchema(reflect.Zero(value.Type().Elem()), seen)
+
+		return JSON{"type": "object", "additionalProperties": values}, ok
+	}
+
+	properties := JSON{}
+
+	for key, item := range value.Seq2() {
+		schema, ok := valueSchema(item, seen)
+		if !ok {
+			return nil, false
+		}
+
+		properties[fmt.Sprint(key.Interface())] = schema
+	}
+
+	return JSON{"type": "object", "properties": properties}, true
+}
+
+// structSchema is an object with a property for each field encoding/json writes, required unless it is omitted
+// when empty; the fields of an embedded struct without a json name are its own, as encoding/json flattens them.
+func structSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
+	seen[value.Type()] = true
+	defer delete(seen, value.Type())
+
+	object := objectSchema{properties: JSON{}}
+
+	if !object.addFields(value, seen) {
+		return nil, false
+	}
+
+	schema := JSON{"type": "object", "properties": object.properties}
+
+	if len(object.required) > 0 {
+		schema["required"] = object.required
+	}
+
+	return schema, true
+}
+
+// objectSchema gathers the properties of a struct and those that are always present.
+type objectSchema struct {
+	properties JSON
+	required   []string
+}
+
+func (o *objectSchema) addFields(value reflect.Value, seen map[reflect.Type]bool) bool {
+	for i := range value.NumField() {
+		if !o.addField(value.Type().Field(i), value.Field(i), seen) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (o *objectSchema) addField(field reflect.StructField, value reflect.Value, seen map[reflect.Type]bool) bool {
+	if field.Anonymous && field.Tag.Get("json") == "" && value.Kind() == reflect.Struct {
+		return o.addFields(value, seen)
+	}
+
+	name := validation.JSONName(field)
+
+	if name == "" {
+		return true
+	}
+
+	schema, ok := valueSchema(value, seen)
+	if !ok {
+		return false
+	}
+
+	o.properties[name] = schema
+
+	if _, options, _ := strings.Cut(field.Tag.Get("json"), ","); !strings.Contains(options, "omit") {
+		o.required = append(o.required, name)
+	}
+
+	return true
 }

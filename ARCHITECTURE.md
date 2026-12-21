@@ -39,7 +39,7 @@ Any error                           → application/problem+json (response.go), 
 | `orbel` | `orbel.go`, `config.go`, `serve.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `semantics.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
-| `internal/validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
+| `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |
 | `data` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
 | `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
@@ -55,8 +55,9 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 
 ## Extension points
 
-- **A validation rule**: add its name to `names` in `internal/validation/rule.go`, its check to `passes` (or
-  `Check`) and its message to `messages`, then a case in `internal/validation/validation_test.go`.
+- **A validation rule**: a kind or a format goes in its table of `internal/validation/field.go` (`kindRules`,
+  `formatRules`), with its check and message in `check.go` and its JSON Schema in `schema.go`; another rule is a
+  field of `Field`, read in `set` and checked in `messages`. Then a case in `internal/validation/*_test.go`.
 - **An error**: return `problem.New(status, detail)` from a handler or a package; never write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.

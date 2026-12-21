@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/noun"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 // maxExample is the longest text example make api writes: a schema cannot make it allocate more.
@@ -17,17 +18,16 @@ const maxExample = 1000
 var (
 	// enumText is a text value of an enum that make api copies into the code: a word, never Go syntax.
 	enumText = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
-	// formatRules and typeRules turn an OpenAPI field into the rule of its type.
-	formatRules = map[string]string{
-		"email": "email", "uri": "url", "date": "date", "date-time": "datetime", "uuid": "uuid",
+	// goTypes is the Go type of the fields of each rule, string by default.
+	goTypes = map[string]string{
+		"integer": "int", "numeric": "float64", "boolean": "bool", "array": "[]string", "object": "map[string]any",
 	}
-	typeRules = map[string]string{"integer": "integer", "number": "numeric", "boolean": "boolean", "array": "array"}
-	goTypes   = map[string]string{"integer": "int", "numeric": "float64", "boolean": "bool", "array": "[]string"}
 	// examples are valid values of each rule, for the test of the domain.
 	examples = map[string]string{
 		"email": `"ada@example.com"`, "url": `"https://example.com"`, "date": `"2026-01-01"`,
 		"datetime": `"2026-01-01T20:00:00Z"`,
 		"uuid":     `"123e4567-e89b-12d3-a456-426614174000"`, "boolean": "true", "array": `[]string{"Ada"}`,
+		"object": `map[string]any{"name": "Ada"}`,
 	}
 )
 
@@ -41,18 +41,13 @@ func schemaFields(body schema) []field {
 		}
 
 		property := body.Properties[name]
-		kind, nullable := property.kind()
-		rule := typeRules[kind]
-
-		if format, ok := formatRules[property.Format]; ok {
-			rule = format
-		} else if rule == "" {
-			rule = "string"
-		}
+		schemaType, nullable := property.kind()
+		kind, format := validation.FromSchema(schemaType, property.Format)
+		rule := cmp.Or(format.Rule(), kind.Rule())
 
 		f := field{Go: goName(name), JSON: name, Required: slices.Contains(body.Required, name), Nullable: nullable}
 		f.Type, f.Example = cmp.Or(goTypes[rule], "string"), property.example(rule)
-		f.Tag = strings.Join(slices.Concat(nullableRule(nullable), formatTag(rule), property.bounds()), ",")
+		f.Tag = strings.Join(slices.Concat(nullableRule(nullable), formatTag(format), property.bounds()), ",")
 		fields = append(fields, f)
 	}
 
@@ -81,12 +76,12 @@ func (s schema) kind() (string, bool) {
 }
 
 // formatTag is the validate tag of a format such as email; the other rules come from the Go type.
-func formatTag(rule string) []string {
-	if slices.Contains(slices.Collect(maps.Values(formatRules)), rule) {
-		return []string{rule}
+func formatTag(format validation.Format) []string {
+	if format == validation.NoFormat {
+		return nil
 	}
 
-	return nil
+	return []string{format.Rule()}
 }
 
 // bounds are the min, max and oneof rules of the schema, as validate tags.
