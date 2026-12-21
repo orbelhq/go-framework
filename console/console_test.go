@@ -2,8 +2,8 @@ package console_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -20,7 +20,6 @@ type query struct {
 
 func app() (*orbel.App, error) {
 	app, err := orbel.New()
-
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +54,8 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 
 	route := result.Routes[0]
 
-	if route["path"] != "/v1/users/{id}" || route["handler"] != "console_test.show" || route["summary"] != "Show a user" {
+	if route["path"] != "/v1/users/{id}" || route["handler"] != "console_test.show" ||
+		route["summary"] != "Show a user" {
 		t.Errorf("route = %v", route)
 	}
 
@@ -67,10 +67,10 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 func TestCheckRunsEveryStep(t *testing.T) {
 	var ran []string
 
-	runner := func(_ context.Context, name string, args ...string) (string, int) {
-		ran = append(ran, name+" "+strings.Join(args, " "))
+	runner := func(process *exec.Cmd) (string, int) {
+		ran = append(ran, strings.Join(process.Args, " "))
 
-		if name == "gofmt" {
+		if process.Args[0] == "gofmt" {
 			return "main.go\n", 0
 		}
 
@@ -83,7 +83,7 @@ func TestCheckRunsEveryStep(t *testing.T) {
 		t.Errorf("code = %d, ran = %v, output = %s", code, ran, out)
 	}
 
-	out, code = run(t, []string{"check"}, func(context.Context, string, ...string) (string, int) { return "", 0 })
+	out, code = run(t, []string{"check"}, func(*exec.Cmd) (string, int) { return "", 0 })
 
 	if code != 0 || !strings.Contains(out, "✓ tests") {
 		t.Errorf("code = %d, output = %s", code, out)
@@ -98,7 +98,7 @@ func TestListAndUnknownCommands(t *testing.T) {
 	out, code := run(t, []string{"list", "-json"}, nil)
 
 	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
-		t.Errorf("list --json = %s", out)
+		t.Errorf("list -json = %s", out)
 	}
 
 	if _, code := run(t, []string{"nope"}, nil); code != 2 {
@@ -115,22 +115,30 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 		t.Fatalf("output = %s", out)
 	}
 
-	file := t.TempDir() + "/openapi.json"
+	t.Chdir(t.TempDir())
 
-	if out, code := run(t, []string{"openapi", "-output=" + file, "-json"}, nil); code != 0 ||
-		strings.TrimSpace(out) != `{"written":"`+file+`"}` {
+	if out, code := run(t, []string{"openapi", "-output=openapi.json", "-json"}, nil); code != 0 ||
+		strings.TrimSpace(out) != `{"written":"openapi.json"}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
-	if out, code := run(t, []string{"openapi", "-output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
-		t.Errorf("output = %s, code = %d, want 1", out, code)
+	if out, code := run(t, []string{"openapi", "-output=openapi.json"}, nil); code != 0 ||
+		out != "Written: openapi.json\n" {
+		t.Errorf("output = %s, code = %d", out, code)
+	}
+
+	for _, outside := range []string{"missing/openapi.json", "../openapi.json"} {
+		if out, code := run(t, []string{"openapi", "-output=" + outside}, nil); code != 1 {
+			t.Errorf("-output=%s = %s, code = %d, want 1", outside, out, code)
+		}
 	}
 }
 
 func TestCacheClearEmptiesTheCache(t *testing.T) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	if out, code := run(t, []string{"cache", "clear", "-json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
+	if out, code := run(t, []string{"cache", "clear", "-json"}, nil); code != 0 ||
+		strings.TrimSpace(out) != `{"cleared":true}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
@@ -144,7 +152,6 @@ func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
 	tb.Helper()
 
 	app, err := build()
-
 	if err != nil {
 		tb.Fatal(err)
 	}

@@ -57,7 +57,6 @@ func TestIfMatchAnswers412WhenTheResourceChanged(t *testing.T) {
 // vault has a GET that requires a session beside a DELETE that does not, and a GET that reads its query.
 func vault() (*orbel.App, error) {
 	app, err := orbel.New()
-
 	if err != nil {
 		return nil, err
 	}

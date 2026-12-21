@@ -2,18 +2,18 @@ package console
 
 import (
 	"bytes"
-	"context"
+	"os/exec"
 	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
 )
 
-func TestMCPServesTheDevelopmentTools(t *testing.T) {
-	var out bytes.Buffer
+// serveMCP runs orbel mcp on the requests, one per line, for an API with GET /v1/users, and returns its answers.
+func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
+	t.Helper()
 
 	app, err := orbel.New()
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,47 +21,50 @@ func TestMCPServesTheDevelopmentTools(t *testing.T) {
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/users", func(*orbel.Request) (any, error) { return nil, nil })
 	})
-	console := New(app, []string{"mcp"}, &out, nil)
-	console.in = strings.NewReader(strings.Join([]string{
+
+	var out bytes.Buffer
+
+	console := New(app, []string{"mcp"}, &out, runner)
+	console.in = strings.NewReader(strings.Join(requests, "\n"))
+
+	if code := console.Run(t.Context()); code != 0 {
+		t.Fatalf("mcp = %d %s", code, out.String())
+	}
+
+	return strings.Split(strings.TrimSpace(out.String()), "\n")
+}
+
+func TestMCPServesTheDevelopmentTools(t *testing.T) {
+	answers := serveMCP(t, nil,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"routes"}}`,
 		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"serve"}}`,
-	}, "\n"))
-
-	if code := console.Run(t.Context()); code != 0 {
-		t.Fatalf("mcp = %d", code)
-	}
-
-	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-
-	for i, want := range []string{
+	)
+	wants := []string{
 		`"protocolVersion":"2025-06-18"`,
 		`{"name":"routes","description":"List the routes by version, with their rules and handler","inputSchema"`,
 		`\"path\":\"/v1/users\"`,
 		`"error":{"code":-32602,"message":"Unknown tool"}`,
-	} {
-		if len(lines) != 4 || !strings.Contains(lines[i], want) {
-			t.Errorf("line %d has no %s:\n%s", i, want, out.String())
+	}
+
+	if len(answers) != len(wants) {
+		t.Fatalf("mcp answered %d lines, want %d:\n%s", len(answers), len(wants), strings.Join(answers, "\n"))
+	}
+
+	for i, want := range wants {
+		if !strings.Contains(answers[i], want) {
+			t.Errorf("answer %d has no %s:\n%s", i, want, answers[i])
 		}
 	}
 }
 
 func TestAFailedCheckIsAnErrorOfTheTool(t *testing.T) {
-	var out bytes.Buffer
+	failing := func(*exec.Cmd) (string, int) { return "broken", 1 }
+	answers := serveMCP(t, failing, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}`)
 
-	app, err := orbel.New()
-
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	failing := func(context.Context, string, ...string) (string, int) { return "broken", 1 }
-	console := New(app, []string{"mcp"}, &out, failing)
-	console.in = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}`)
-
-	if code := console.Run(t.Context()); code != 0 || !strings.Contains(out.String(), `"isError":true`) {
-		t.Errorf("mcp = %d %s, want the check reported as an error", code, out.String())
+	if !strings.Contains(answers[0], `"isError":true`) {
+		t.Errorf("mcp = %s, want the check reported as an error", answers[0])
 	}
 }

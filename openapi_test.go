@@ -14,7 +14,6 @@ func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {
 	t.Setenv("APP_NAME", "Library")
 
 	encoded, err := json.Marshal(built(t, api).OpenAPI())
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,13 +47,19 @@ func TestDocsAreServedInDebugOnly(t *testing.T) {
 	client := orbeltest.New(t, api)
 	want(t, client.Get("/openapi.json"), http.StatusOK, body("openapi", "3.1.0"), header("Cache-Control", "no-store"))
 
-	page := client.Get("/docs")
-	want(t, page, http.StatusOK, header("Content-Type", "text/html; charset=utf-8"))
-	policy := page.Header.Get("Content-Security-Policy")
+	policy := "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'"
 
-	if !strings.Contains(string(page.Body), "<script nonce=") || !strings.Contains(policy, "'nonce-") ||
-		!strings.Contains(policy, "frame-ancestors 'none'") {
-		t.Errorf("Content-Security-Policy = %q", policy)
+	for _, file := range []struct{ path, contentType, holds string }{
+		{path: "/docs", contentType: "text/html; charset=utf-8", holds: `<script src="/docs/docs.js">`},
+		{path: "/docs/docs.css", contentType: "text/css; charset=utf-8", holds: ":root"},
+		{path: "/docs/docs.js", contentType: "text/javascript; charset=utf-8", holds: "/openapi.json"},
+	} {
+		res := client.Get(file.path)
+		want(t, res, http.StatusOK, header("Content-Type", file.contentType), header("Content-Security-Policy", policy))
+
+		if !strings.Contains(string(res.Body), file.holds) {
+			t.Errorf("GET %s does not hold %s", file.path, file.holds)
+		}
 	}
 }
 
@@ -69,7 +74,6 @@ func TestANullableFieldAcceptsNullInTheDocument(t *testing.T) {
 		r.Patch("/notes/{id}", func(*orbel.Request) (any, error) { return nil, nil }).Input(Note{})
 	})
 	encoded, err := json.Marshal(app.OpenAPI())
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +85,6 @@ func TestANullableFieldAcceptsNullInTheDocument(t *testing.T) {
 
 func TestTheDocumentDescribesProblemsAndPages(t *testing.T) {
 	encoded, err := json.Marshal(built(t, tools).OpenAPI())
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +95,8 @@ func TestTheDocumentDescribesProblemsAndPages(t *testing.T) {
 		`"required":["type","title","status"],"type":"object"}}`,
 		`"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}`,
 		`{"in":"query","name":"page","required":false,"schema":{"default":1,"minimum":1,"type":"integer"}},` +
-			`{"in":"query","name":"per_page","required":false,"schema":{"default":20,"maximum":100,"minimum":1,"type":"integer"}}`,
+			`{"in":"query","name":"per_page","required":false,` +
+			`"schema":{"default":20,"maximum":100,"minimum":1,"type":"integer"}}`,
 		`"400":{"$ref":"#/components/responses/Problem"}`,
 	} {
 		if !strings.Contains(string(encoded), want) {

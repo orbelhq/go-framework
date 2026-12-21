@@ -4,6 +4,7 @@ package problem
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 )
 
@@ -37,9 +38,7 @@ func (e *Error) Body() map[string]any {
 		body["detail"] = e.Detail
 	}
 
-	for name, value := range e.Extensions {
-		body[name] = value
-	}
+	maps.Copy(body, e.Extensions)
 
 	return body
 }

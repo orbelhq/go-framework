@@ -34,7 +34,6 @@ func OpenForMigrations(databaseURL string) (*sql.DB, string, error) {
 
 func open(databaseURL string, statements bool) (*sql.DB, string, error) {
 	address, err := url.Parse(databaseURL)
-
 	if err != nil {
 		return nil, "", fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
 	}
@@ -54,7 +53,6 @@ func open(databaseURL string, statements bool) (*sql.DB, string, error) {
 	}
 
 	db, err := sql.Open(driver, source(address, dialect, statements))
-
 	if err != nil {
 		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, driver)
 	}

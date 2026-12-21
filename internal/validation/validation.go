@@ -90,7 +90,6 @@ func (v Validator) validateField(ctx context.Context, field string, value any, r
 		}
 
 		message, err := v.check(ctx, rule, field, value, id)
-
 		if err != nil {
 			return nil, err
 		}

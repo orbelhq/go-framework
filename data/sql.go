@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -21,7 +20,6 @@ type sqlTable struct {
 
 func (t sqlTable) Find(ctx context.Context, id int) (record, error) {
 	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE "+t.idIs(), id)
-
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -47,7 +45,6 @@ func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 
 func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
 	where, args, err := t.conditions(query)
-
 	if err != nil {
 		return Paginated[record]{}, err
 	}
@@ -61,20 +58,21 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 	}
 
 	order, err := t.orderBy(query["sort"])
-
 	if err != nil {
 		return Paginated[record]{}, err
 	}
 
 	statement := "SELECT * FROM " + t.name + where + order + " LIMIT ? OFFSET ?"
 	rows, err := t.query(ctx, statement, append(args, page.Size, page.Offset())...)
+	if err != nil {
+		return Paginated[record]{}, err
+	}
 
-	return Paginated[record]{Items: rows, Total: total, Page: page}, err
+	return Paginated[record]{Items: rows, Total: total, Page: page}, nil
 }
 
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	columns, args, err := t.columnsOf(without(values, "id"))
-
 	if err != nil {
 		return nil, err
 	}
@@ -82,9 +80,8 @@ func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	marks := strings.TrimSuffix(strings.Repeat("?, ", len(columns)), ", ")
 	statement := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.name, strings.Join(columns, ", "), marks)
 	id, err := t.insert(ctx, statement, args)
-
 	if err != nil {
-		return nil, conflictOr(err)
+		return nil, writeError(err)
 	}
 
 	return t.Find(ctx, id)
@@ -92,20 +89,25 @@ func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 
 func (t sqlTable) Update(ctx context.Context, id int, values record) (record, error) {
 	columns, args, err := t.columnsOf(without(values, "id"))
+	if err != nil {
+		return nil, err
+	}
 
-	if err != nil || len(columns) == 0 {
-		return t.findAfter(ctx, id, err)
+	if len(columns) == 0 {
+		return t.Find(ctx, id)
 	}
 
 	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
-	_, err = t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
 
-	return t.findAfter(ctx, id, conflictOr(err))
+	if _, err := t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...); err != nil {
+		return nil, writeError(err)
+	}
+
+	return t.Find(ctx, id)
 }
 
 func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.name+" WHERE "+t.idIs()), id)
-
 	if err != nil {
 		return false, err
 	}
@@ -115,19 +117,10 @@ func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 	return count > 0, err
 }
 
-func (t sqlTable) findAfter(ctx context.Context, id int, err error) (record, error) {
-	if err != nil {
-		return nil, err
-	}
-
-	return t.Find(ctx, id)
-}
-
 // insert runs the INSERT and returns the new id: RETURNING id, or the last insert id on MySQL.
 func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int, error) {
 	if t.dialect == "mysql" {
 		result, err := t.db.ExecContext(ctx, statement, args...)
-
 		if err != nil {
 			return 0, err
 		}
@@ -144,7 +137,6 @@ func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int
 
 func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]record, error) {
 	rows, err := t.db.QueryContext(ctx, t.placeholders(statement), args...)
-
 	if err != nil {
 		return nil, err
 	}
@@ -156,9 +148,13 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]r
 
 func scanRows(rows *sql.Rows) ([]record, error) {
 	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+
 	result := []record{}
 
-	for err == nil && rows.Next() {
+	for rows.Next() {
 		values := make([]any, len(columns))
 		pointers := make([]any, len(columns))
 
@@ -166,12 +162,14 @@ func scanRows(rows *sql.Rows) ([]record, error) {
 			pointers[i] = &values[i]
 		}
 
-		if err = rows.Scan(pointers...); err == nil {
-			result = append(result, toRow(columns, values))
+		if err := rows.Scan(pointers...); err != nil {
+			return nil, err
 		}
+
+		result = append(result, toRow(columns, values))
 	}
 
-	return result, errors.Join(err, rows.Err())
+	return result, rows.Err()
 }
 
 // toRow keeps the values as JSON reads them: text for bytes, int for integers.
@@ -202,7 +200,6 @@ func scanned(value any) any {
 // conditions is the WHERE of the query: every field but sort must equal its value.
 func (t sqlTable) conditions(query map[string]any) (string, []any, error) {
 	columns, args, err := t.columnsOf(without(query, "sort"))
-
 	if err != nil || len(columns) == 0 {
 		return "", nil, err
 	}

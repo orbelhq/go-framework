@@ -25,25 +25,24 @@ import (
 
 // Client sends requests to the API of one test.
 type Client struct {
-	t   testing.TB
+	tb  testing.TB
 	app *orbel.App
 }
 
 // New builds the API for the test, with its storage, uploads and cache in temporary folders that are removed after
 // the test.
-func New(t testing.TB, build func() (*orbel.App, error)) *Client {
-	t.Helper()
-	t.Setenv("STORAGE_PATH", t.TempDir())
-	t.Setenv("UPLOAD_PATH", t.TempDir())
-	t.Setenv("CACHE_PATH", t.TempDir())
+func New(tb testing.TB, build func() (*orbel.App, error)) *Client {
+	tb.Helper()
+	tb.Setenv("STORAGE_PATH", tb.TempDir())
+	tb.Setenv("UPLOAD_PATH", tb.TempDir())
+	tb.Setenv("CACHE_PATH", tb.TempDir())
 
 	app, err := build()
-
 	if err != nil {
-		t.Fatalf("cannot build the API: %v", err)
+		tb.Fatalf("cannot build the API: %v", err)
 	}
 
-	return &Client{t: t, app: app}
+	return &Client{tb: tb, app: app}
 }
 
 // Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
@@ -70,7 +69,7 @@ func (c *Client) Patch(path string, body any, headers ...string) *Response {
 //
 //	api.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", png)})
 func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
-	c.t.Helper()
+	c.tb.Helper()
 
 	var body bytes.Buffer
 
@@ -82,7 +81,7 @@ func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 
 	_ = writer.Close()
 
-	request := httptest.NewRequestWithContext(c.t.Context(), http.MethodPost, path, &body)
+	request := httptest.NewRequestWithContext(c.tb.Context(), http.MethodPost, path, &body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 
 	return c.send(request, headers)
@@ -124,21 +123,20 @@ func (c *Client) Delete(path string, headers ...string) *Response {
 
 // Request sends any request; a nil body sends none.
 func (c *Client) Request(method, path string, body any, headers ...string) *Response {
-	c.t.Helper()
+	c.tb.Helper()
 
 	var content io.Reader = http.NoBody
 
 	if body != nil {
 		encoded, err := json.Marshal(body)
-
 		if err != nil {
-			c.t.Fatalf("cannot encode the body: %v", err)
+			c.tb.Fatalf("cannot encode the body: %v", err)
 		}
 
 		content = bytes.NewReader(encoded)
 	}
 
-	request := httptest.NewRequestWithContext(c.t.Context(), method, path, content)
+	request := httptest.NewRequestWithContext(c.tb.Context(), method, path, content)
 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
@@ -155,7 +153,7 @@ func (c *Client) send(request *http.Request, headers []string) *Response {
 	recorder := httptest.NewRecorder()
 	c.app.ServeHTTP(recorder, request)
 
-	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), t: c.t}
+	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), tb: c.tb}
 }
 
 // Response is the answer of the API: compare its fields with what the test wants, and read its JSON with Decode.
@@ -163,7 +161,7 @@ type Response struct {
 	Status int
 	Header http.Header
 	Body   []byte
-	t      testing.TB
+	tb     testing.TB
 }
 
 // Decode reads the JSON body into v, as json.Unmarshal does, and fails the test when it cannot:
@@ -171,9 +169,9 @@ type Response struct {
 //	var created struct{ Data users.Response }
 //	res.Decode(&created)
 func (r *Response) Decode(v any) {
-	r.t.Helper()
+	r.tb.Helper()
 
 	if err := json.Unmarshal(r.Body, v); err != nil {
-		r.t.Fatalf("cannot decode the body into %T: %v; body: %s", v, err, r.Body)
+		r.tb.Fatalf("cannot decode the body into %T: %v; body: %s", v, err, r.Body)
 	}
 }

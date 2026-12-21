@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -60,7 +59,6 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 	}
 
 	content, err := readMessage(r)
-
 	if err != nil {
 		a.writeError(w, r, err)
 
@@ -75,7 +73,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, "application/json", response)
+	writeJSON(w, r, http.StatusOK, response)
 }
 
 // readMessage reads the JSON-RPC message of POST /mcp. It must be sent as application/json, which a page of another
@@ -142,13 +140,13 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 	for _, route := range t.routes {
 		if route.toolName() == name {
 			// The tool goes through the middlewares, as the HTTP request of its route would.
-			recorder := httptest.NewRecorder()
-			t.app.chain.ServeHTTP(recorder, t.toRequest(ctx, route, arguments))
-			result := mcp.Text(recorder.Body.String(), recorder.Code >= http.StatusBadRequest)
+			response := newResponseBuffer()
+			t.app.chain.ServeHTTP(response, t.toRequest(ctx, route, arguments))
+			result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
 
 			var data map[string]any
 
-			if json.Unmarshal(recorder.Body.Bytes(), &data) == nil {
+			if json.Unmarshal(response.body.Bytes(), &data) == nil {
 				result["structuredContent"] = data
 			}
 
@@ -239,3 +237,20 @@ func toText(value any) string {
 
 	return string(encoded)
 }
+
+// responseBuffer keeps the response of a tool call in memory, to hand it to the MCP client.
+type responseBuffer struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func newResponseBuffer() *responseBuffer {
+	return &responseBuffer{header: http.Header{}, status: http.StatusOK}
+}
+
+func (b *responseBuffer) Header() http.Header { return b.header }
+
+func (b *responseBuffer) WriteHeader(status int) { b.status = status }
+
+func (b *responseBuffer) Write(content []byte) (int, error) { return b.body.Write(content) }

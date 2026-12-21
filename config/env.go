@@ -18,11 +18,10 @@ type Env struct {
 	file map[string]string
 }
 
-// Load reads the .env file of the folder; a missing file is not an error.
+// Load reads the .env file at path; a missing file is not an error.
 func Load(path string) (Env, error) {
 	env := Env{file: map[string]string{}}
 	file, err := os.OpenInRoot(filepath.Dir(path), filepath.Base(path))
-
 	if errors.Is(err, fs.ErrNotExist) {
 		return env, nil
 	}
@@ -56,29 +55,34 @@ func (e Env) Get(name, fallback string) string {
 	return cmp.Or(e.file[name], fallback)
 }
 
-// Bool is true for "true", "1", "yes" or "on".
-func (e Env) Bool(name string) bool {
-	switch strings.ToLower(e.Get(name, "")) {
+// Bool returns the variable as a boolean, or the fallback when it is missing, and an error for a value that is not
+// one of true, false, 1, 0, yes, no, on, off (in any case).
+func (e Env) Bool(name string, fallback bool) (bool, error) {
+	value := e.Get(name, "")
+
+	switch strings.ToLower(value) {
+	case "":
+		return fallback, nil
 	case "true", "1", "yes", "on":
-		return true
+		return true, nil
+	case "false", "0", "no", "off":
+		return false, nil
 	}
 
-	return false
+	return fallback, fmt.Errorf("config: %s must be true or false, not %q", name, value)
 }
 
 // Int returns the variable as an integer, or the fallback when it is missing, and an error for a value that is
 // not an integer.
 func (e Env) Int(name string, fallback int) (int, error) {
 	value := e.Get(name, "")
-
 	if value == "" {
 		return fallback, nil
 	}
 
 	number, err := strconv.Atoi(value)
-
 	if err != nil {
-		return fallback, fmt.Errorf("orbel: %s must be an integer, not %q", name, value)
+		return fallback, fmt.Errorf("config: %s must be an integer, not %q", name, value)
 	}
 
 	return number, nil

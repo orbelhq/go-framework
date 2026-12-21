@@ -77,7 +77,6 @@ func (s *Sessions) Cookie(session *Session) *http.Cookie {
 // once. The data is kept as JSON, read back with Session.Decode.
 func (s *Sessions) Start(ctx context.Context, data any) (*Session, error) {
 	content, err := json.Marshal(data)
-
 	if err != nil {
 		return nil, fmt.Errorf("orbel: the data of a session must be JSON: %w", err)
 	}
@@ -92,13 +91,12 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 	var data json.RawMessage
 
 	found, err := s.cache.Get(ctx, sessionKey(token), &data)
-
-	if err == nil && !found {
-		err = ErrNoSession
-	}
-
 	if err != nil {
 		return nil, err
+	}
+
+	if !found {
+		return nil, ErrNoSession
 	}
 
 	return &Session{Token: token, data: data}, nil
@@ -154,16 +152,19 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 	}
 
 	session, err := a.Sessions.Find(r.Context(), token)
-
 	if errors.Is(err, ErrNoSession) {
 		return nil, invalidToken()
 	}
 
-	if err == nil && byCookie && !safe(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
+	if err != nil {
+		return nil, err
+	}
+
+	if byCookie && !safe(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
 		return nil, problem.New(http.StatusForbidden, "The "+csrf+" header is missing or does not match the session.")
 	}
 
-	return session, err
+	return session, nil
 }
 
 // sessionToken is the bearer token of the request, or else its session cookie, when cookies are on.
@@ -173,7 +174,6 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 	}
 
 	cookie, err := r.Cookie(SessionCookie)
-
 	if err != nil || !a.Sessions.cookies || cookie.Value == "" {
 		return "", false
 	}

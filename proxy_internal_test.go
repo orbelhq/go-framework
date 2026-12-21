@@ -1,13 +1,13 @@
 package orbel
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestTheClientIPIsReadFromTrustedProxiesOnly(t *testing.T) {
 	proxies, err := trustedProxies("10.0.0.0/8, 192.0.2.1")
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,16 +23,16 @@ func TestTheClientIPIsReadFromTrustedProxiesOnly(t *testing.T) {
 		{"192.0.2.1:4000", "198.51.100.7, not-an-ip", "192.0.2.1"},
 		{"[::ffff:192.0.2.1]:4000", "2001:db8::1", "2001:db8::1"},
 		{"192.0.2.1", "198.51.100.7", "198.51.100.7"},
-		{"@", "198.51.100.7", "@"},
+		{"@", "198.51.100.7", "invalid IP"},
 	} {
-		r := httptest.NewRequest("GET", "/", nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 		r.RemoteAddr = test.remote
 
 		if test.forwarded != "" {
 			r.Header.Set("X-Forwarded-For", test.forwarded)
 		}
 
-		if got := app.clientIP(r); got != test.want {
+		if got := app.clientIP(r).String(); got != test.want {
 			t.Errorf("clientIP(%s, X-Forwarded-For %q) = %s, want %s", test.remote, test.forwarded, got, test.want)
 		}
 	}

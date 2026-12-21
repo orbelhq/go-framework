@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"sync"
 )
@@ -46,7 +45,7 @@ func (s *Storage) open(name string) rowTable {
 		return sqlTable{db: s.db, dialect: s.dialect, name: name}
 	}
 
-	return jsonTable{file: filepath.Join(s.path, name+".json"), lock: s.lock}
+	return jsonTable{dir: s.path, name: name + ".json", lock: s.lock}
 }
 
 // Exists tells whether the table holds a row of that id, for the rule exists=venues.
@@ -59,7 +58,6 @@ func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
 	rows, err := s.open(table).Paginate(ctx, Page{Number: 1, Size: 2}, map[string]any{column: value})
-
 	if err != nil {
 		return false, err
 	}

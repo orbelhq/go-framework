@@ -45,9 +45,19 @@ func TestTheSQLStorageServesTheSameAPI(t *testing.T) {
 	client := orbeltest.New(t, api)
 	ada := map[string]any{"id": 1, "email": "ada@example.com", "name": "Ada"}
 
-	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}), http.StatusCreated, header("Location", "/v1/users/1"), body("data", ada))
+	want(
+		t,
+		client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}),
+		http.StatusCreated,
+		header("Location", "/v1/users/1"),
+		body("data", ada),
+	)
 	want(t, client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"}), http.StatusCreated)
-	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}), http.StatusUnprocessableEntity)
+	want(
+		t,
+		client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}),
+		http.StatusUnprocessableEntity,
+	)
 	want(t, client.Get("/v1/users?sort=-id"), 0, body("data.0.name", "Alan"), body("meta.total", 2))
 	want(t, client.Get("/v1/users?name=Ada"), 0, body("data", []any{ada}))
 	want(t, client.Get("/v1/users?page=2&per_page=1"), 0, body("data.0.name", "Alan"))
@@ -71,11 +81,20 @@ func TestAWrongSettingIsAnError(t *testing.T) {
 	assertNewFails(t, `orbel: unknown LOG_LEVEL "loud": use debug, info, warn or error`)
 	t.Setenv("LOG_LEVEL", "info")
 	t.Setenv("SESSION_LIFETIME", "two hours")
-	assertNewFails(t, `orbel: SESSION_LIFETIME must be an integer, not "two hours"`)
+	assertNewFails(t, `config: SESSION_LIFETIME must be an integer, not "two hours"`)
 
 	for _, lifetime := range []string{"0", "-60"} {
 		t.Setenv("SESSION_LIFETIME", lifetime)
 		assertNewFails(t, "orbel: SESSION_LIFETIME must be 1 second or more, not "+lifetime)
+	}
+}
+
+func TestABooleanSettingIsTrueOrFalse(t *testing.T) {
+	for _, name := range []string{"APP_DEBUG", "SESSION_COOKIE"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "ture")
+			assertNewFails(t, "config: "+name+` must be true or false, not "ture"`)
+		})
 	}
 }
 

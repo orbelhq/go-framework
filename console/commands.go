@@ -3,15 +3,11 @@ package console
 import (
 	"flag"
 	"slices"
-	"strings"
 )
 
-// commands are the commands of the project, sorted by name.
+// commands are the commands of the project.
 func commands() []command {
-	all := slices.Concat(projectCommands(), codeCommands(), dataCommands())
-	slices.SortFunc(all, func(a, b command) int { return strings.Compare(a.name, b.name) })
-
-	return all
+	return slices.Concat(projectCommands(), codeCommands(), dataCommands())
 }
 
 // projectCommands run, check and describe the project.
@@ -21,16 +17,16 @@ func projectCommands() []command {
 		{name: "check", description: "Run code style, vet, lint and tests; the work is done when this passes",
 			run: runCheck},
 		{name: "down", description: "Stop and remove the Docker services of the project (docker compose down)",
-			run: compose("down"), raw: true},
+			run: runDown},
 		{name: "list", description: "List the commands", run: runList},
-		{name: "logs", description: "Show the logs of the Docker services, such as orbel logs -f api",
-			run: compose("logs"), raw: true},
+		{name: "logs", description: "Follow the logs of the Docker services (docker compose logs --follow)",
+			run: runLogs},
 		{name: "mcp", description: "Start the development MCP server on stdio, for the AI agents of the project",
 			run: runMCP},
 		{name: "routes", description: "List the routes by version, with their rules and handler", run: runRoutes},
 		{name: "serve", description: "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", run: runServe},
-		{name: "up", description: "Start the API and its services with Docker (docker compose up)",
-			run: compose("up"), raw: true},
+		{name: "up", description: "Build and start the API and its services with Docker, in the background " +
+			"(docker compose up --build --detach --wait)", run: runUp},
 	}
 }
 
@@ -69,5 +65,5 @@ func outputFlag(flags *flag.FlagSet, c *cli) {
 }
 
 func sunsetFlag(flags *flag.FlagSet, c *cli) {
-	flags.StringVar(&c.until, "sunset", "", "the date the version stops answering, YYYY-MM-DD")
+	flags.StringVar(&c.sunset, "sunset", "", "the date the version stops answering, YYYY-MM-DD")
 }

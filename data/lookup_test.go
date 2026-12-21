@@ -26,7 +26,6 @@ func TestFindManyReadsTheModelsOfTheIdsThatExist(t *testing.T) {
 		}
 
 		found, err := books.FindMany(t.Context(), []int{3, 1, 3, 9})
-
 		if err != nil || len(found) != 2 || found[1].Title != "Dune" || found[3].Title != "Ulysses" {
 			t.Errorf("%s: FindMany = %v, %v", name, found, err)
 		}
@@ -70,7 +69,6 @@ func TestFirstFindsTheFirstMatchingModel(t *testing.T) {
 		}
 
 		book, found, err := books.First(t.Context(), bookFilter{Title: "Emma", Sort: "-id"})
-
 		if err != nil || !found || book.ID != 3 {
 			t.Errorf("%s: First = %v, %v, %v", name, book, found, err)
 		}

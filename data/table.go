@@ -6,15 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
-	"github.com/orbelhq/go-framework/internal/file"
+	"github.com/orbelhq/go-framework/internal/atomicfile"
 )
 
 // record is one stored item, with its "id".
@@ -39,7 +41,8 @@ type rowTable interface {
 
 // jsonTable is a table stored in a JSON file: enough to prototype without a database.
 type jsonTable struct {
-	file string
+	dir  string
+	name string
 	lock *sync.Mutex
 }
 
@@ -103,7 +106,6 @@ func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
-
 	if err != nil {
 		return nil, err
 	}
@@ -125,14 +127,11 @@ func (t jsonTable) Update(ctx context.Context, id int, values record) (record, e
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
-
 	if err != nil || rows[id] == nil {
 		return nil, err
 	}
 
-	for field, value := range without(values, "id") {
-		rows[id][field] = value
-	}
+	maps.Copy(rows[id], without(values, "id"))
 
 	return withID(id, rows[id]), t.write(rows)
 }
@@ -144,7 +143,6 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
-
 	if err != nil || rows[id] == nil {
 		return false, err
 	}
@@ -161,8 +159,7 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 		return nil, err
 	}
 
-	content, err := os.ReadFile(t.file)
-
+	file, err := os.OpenInRoot(t.dir, t.name)
 	if errors.Is(err, fs.ErrNotExist) {
 		return map[int]record{}, nil
 	}
@@ -171,18 +168,17 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 		return nil, err
 	}
 
-	stored := map[string]record{}
+	defer func() { _ = file.Close() }()
 
-	if err := json.Unmarshal(content, &stored); err != nil {
-		return nil, fmt.Errorf("%s is not valid JSON: %w", t.file, err)
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return nil, err
 	}
 
 	rows := map[int]record{}
 
-	for key, row := range stored {
-		if id, err := strconv.Atoi(key); err == nil {
-			rows[id] = row
-		}
+	if err := json.Unmarshal(content, &rows); err != nil {
+		return nil, fmt.Errorf("%s is not a JSON table: %w", filepath.Join(t.dir, t.name), err)
 	}
 
 	return rows, nil
@@ -191,12 +187,11 @@ func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 // write replaces the file so that a reader never sees half of it, even after a crash.
 func (t jsonTable) write(rows map[int]record) error {
 	content, err := json.MarshalIndent(rows, "", "    ")
-
 	if err != nil {
 		return err
 	}
 
-	return file.Write(t.file, content)
+	return atomicfile.Write(t.dir, t.name, content)
 }
 
 func withID(id int, row record) record {
@@ -206,9 +201,7 @@ func withID(id int, row record) record {
 
 	copied := record{"id": id}
 
-	for field, value := range row {
-		copied[field] = value
-	}
+	maps.Copy(copied, row)
 
 	return copied
 }

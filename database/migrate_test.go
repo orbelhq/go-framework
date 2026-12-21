@@ -44,7 +44,8 @@ func TestStatusReportsAFolderNameThatIsNotAPattern(t *testing.T) {
 func TestStatusReportsAMigrationsTableItCannotRead(t *testing.T) {
 	for name, table := range map[string]string{
 		"without applied_at": "CREATE TABLE migrations (name TEXT)",
-		"with a null date":   "CREATE TABLE migrations (name TEXT, applied_at TEXT); INSERT INTO migrations VALUES ('a', NULL)",
+		"with a null date": "CREATE TABLE migrations (name TEXT, applied_at TEXT); " +
+			"INSERT INTO migrations VALUES ('a', NULL)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := open(t)
@@ -100,3 +101,16 @@ func (d noTransactions) Driver() driver.Driver { return d.base }
 type noBegin struct{ driver.Conn }
 
 func (noBegin) Begin() (driver.Tx, error) { return nil, errNoTransactions }
+
+func TestAMigrationThatDropsTheMigrationsTableIsRolledBack(t *testing.T) {
+	db, dir := open(t), t.TempDir()
+	write(t, dir, "0001_drop_migrations.sql", "CREATE TABLE users (id INTEGER); DROP TABLE migrations;")
+
+	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil {
+		t.Fatal("Migrate recorded a migration without its table")
+	}
+
+	if _, err := db.ExecContext(t.Context(), "SELECT id FROM users"); err == nil {
+		t.Error("the migration was kept")
+	}
+}

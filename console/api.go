@@ -9,7 +9,6 @@ import (
 	"go/format"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -53,16 +52,14 @@ type document struct {
 // internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
 func runMakeAPI(_ context.Context, c *cli) int {
 	file := c.argument(0, "openapi.json")
-	domains, err := readDomains(file)
-
+	domains, err := c.project.readDomains(file)
 	if err != nil {
 		c.line("%v. Usage: orbel make api openapi.json", err)
 
 		return 2
 	}
 
-	created, skipped, err := writeDomains(domains)
-
+	created, skipped, err := c.project.writeDomains(domains)
 	if err != nil {
 		c.line("%v", err)
 
@@ -83,9 +80,8 @@ func runMakeAPI(_ context.Context, c *cli) int {
 }
 
 // readDomains reads the domains of the OpenAPI document, in the order of their paths.
-func readDomains(file string) ([]domain, error) {
-	doc, err := readDocument(file)
-
+func (p project) readDomains(file string) ([]domain, error) {
+	doc, err := p.readDocument(file)
 	if err != nil {
 		return nil, err
 	}
@@ -111,13 +107,12 @@ func readDomains(file string) ([]domain, error) {
 	return domains, nil
 }
 
-func readDocument(file string) (document, error) {
+func (p project) readDocument(file string) (document, error) {
 	var doc document
 
-	content, err := os.ReadFile(filepath.Clean(file))
-
+	content, err := p.root.ReadFile(file)
 	if err != nil {
-		return doc, fmt.Errorf("no OpenAPI document at %s (JSON)", file)
+		return doc, fmt.Errorf("cannot read the OpenAPI document (JSON): %w", err)
 	}
 
 	if err := json.Unmarshal(content, &doc); err != nil {
@@ -128,17 +123,17 @@ func readDocument(file string) (document, error) {
 }
 
 // writeDomains writes each domain that is not in internal/ yet.
-func writeDomains(domains []domain) (created, skipped []string, err error) {
+func (p project) writeDomains(domains []domain) (created, skipped []string, err error) {
 	created, skipped = []string{}, []string{}
 
 	for _, d := range domains {
-		if _, err := os.Stat(filepath.Join("internal", d.Package)); err == nil {
+		if _, err := p.root.Stat(filepath.Join("internal", d.Package)); err == nil {
 			skipped = append(skipped, d.Package)
 
 			continue
 		}
 
-		if _, err := d.create(); err != nil {
+		if _, err := p.create(d); err != nil {
 			return created, skipped, err
 		}
 
@@ -158,14 +153,10 @@ func listOr(names []string, empty string) string {
 
 // addRoutes adds the call to the function of the version in routes/v<N>.go, which it creates, with its line in
 // routes/api.go, for a new version.
-func addRoutes(version int, call string) error {
-	path := fmt.Sprintf("routes/v%d.go", version)
-	code, err := os.ReadFile(filepath.Clean(path))
+func (p project) addRoutes(version int, call string) error {
+	file := fmt.Sprintf("routes/v%d.go", version)
 
-	if errors.Is(err, fs.ErrNotExist) {
-		code, err = newVersion(version)
-	}
-
+	code, err := p.versionCode(file, version)
 	if err != nil {
 		return err
 	}
@@ -174,19 +165,29 @@ func addRoutes(version int, call string) error {
 	start := bytes.Index(code, []byte(head))
 
 	if start < 0 {
-		return fmt.Errorf("%s has no func V%d", path, version)
+		return fmt.Errorf("%s has no func V%d", file, version)
 	}
 
 	body := start + len(head) - 1
 	end := body + bytes.Index(code[body:], []byte("\n}\n")) + 1
 	code = slices.Concat(code[:end], []byte("\t"+call+"\n"), code[end:])
 
-	return writeGo(path, code)
+	return p.writeGo(file, code)
+}
+
+// versionCode is the code of the routes of the version, new when the file does not exist yet.
+func (p project) versionCode(file string, version int) ([]byte, error) {
+	code, err := p.root.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return p.newVersion(version)
+	}
+
+	return code, err
 }
 
 // newVersion is the code of a new version, which it registers in routes/api.go after the last version.
-func newVersion(version int) ([]byte, error) {
-	if err := registerVersion(version); err != nil {
+func (p project) newVersion(version int) ([]byte, error) {
+	if err := p.registerVersion(version); err != nil {
 		return nil, err
 	}
 
@@ -195,20 +196,12 @@ func newVersion(version int) ([]byte, error) {
 		"func V%[1]d(r *orbel.Router, app *orbel.App) {\n}\n", version), nil
 }
 
-func writeGo(path string, code []byte) error {
+// writeGo writes the code, formatted, at the path of the project.
+func (p project) writeGo(file string, code []byte) error {
 	formatted, err := format.Source(code)
-
 	if err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+		return fmt.Errorf("%s: %w", file, err)
 	}
 
-	root, err := os.OpenRoot(".")
-
-	if err != nil {
-		return err
-	}
-
-	defer func() { _ = root.Close() }()
-
-	return root.WriteFile(path, formatted, 0o600)
+	return p.root.WriteFile(file, formatted, 0o600)
 }

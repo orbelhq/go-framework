@@ -1,13 +1,11 @@
-//go:build unix
-
 package console_test
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -34,28 +32,32 @@ func (l *logs) contains(text string) bool {
 	return strings.Contains(l.text.String(), text)
 }
 
-func TestServeStopsWithZeroOnSIGTERM(t *testing.T) {
-	t.Setenv("PORT", "0")
+// waitServing waits until the server logs that it serves, or fails the test when the command ends first.
+func waitServing(t *testing.T, log *logs, done <-chan int) {
+	t.Helper()
 
-	application := built(t, app)
-	log := &logs{}
-	application.Log = slog.New(slog.NewTextHandler(log, nil))
-	done := make(chan int, 1)
-
-	go func() { done <- console.New(application, []string{"serve"}, &bytes.Buffer{}, nil).Run(t.Context()) }()
-
-	// The server listens for SIGTERM before it logs that it serves.
-	for !log.contains("Serving") {
+	for !log.contains("serving") {
 		select {
 		case code := <-done:
 			t.Fatalf("serve stopped with %d before serving", code)
 		case <-time.After(time.Millisecond):
 		}
 	}
+}
 
-	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
+func TestServeStopsWithZeroWhenTheContextEnds(t *testing.T) {
+	t.Setenv("PORT", "0")
+
+	application := built(t, app)
+	log := &logs{}
+	application.Log = slog.New(slog.NewTextHandler(log, nil))
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+
+	go func() { done <- console.New(application, []string{"serve"}, &bytes.Buffer{}, nil).Run(ctx) }()
+
+	waitServing(t, log, done)
+	stop()
 
 	if code := <-done; code != 0 {
 		t.Errorf("serve = %d, want 0", code)

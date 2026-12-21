@@ -3,7 +3,7 @@
 ## Request flow
 
 ```text
-App.Run on 127.0.0.1, in debug     → 421 for a Host that is not localhost (orbel.go): no DNS rebinding
+App.Run on 127.0.0.1, in debug     → 421 for a Host that is not localhost (serve.go): no DNS rebinding
 net/http → App.ServeHTTP (handler.go): X-Request-Id, one log line in debug (requestid.go), default headers
                                        (semantics.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}
@@ -32,7 +32,7 @@ Any error                           → application/problem+json (response.go), 
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `semantics.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
+| `orbel` | `orbel.go`, `serve.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `semantics.go`, `proxy.go` + `docs/` | The app, serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
@@ -40,10 +40,11 @@ Any error                           → application/problem+json (response.go), 
 | `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
-| `internal/file` | `file.go` | Writes a file through a temporary file and a rename, for the cache and the JSON tables |
+| `internal/atomicfile` | `atomicfile.go` | Writes a file whole through a flushed temporary file and a rename, for the cache and the JSON tables |
 | `internal/noun` | `noun.go` | The plural and the singular of an English noun, for table names and `make` |
+| `internal/jsonconv` | `jsonconv.go` | Turns a value into another through their JSON: a row into its model, the valid input into the input struct of a route |
 | `orbeltest` | `orbeltest.go` | Requests without a server; the response gives its status, headers and body |
-| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go`, `commands.go` + `stubs/` | The project command: `about`, `ai install`, `list`, `routes`, `openapi`, `cache clear`, `db seed`, `up`, `down`, `logs`, `migrate`, `migrate status`, `make migration`, `make resource`, `make api`, `mcp`, `check`, `serve`, `version new`, `version deprecate`, with `-json` |
+| `console` | `console.go`, `output.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go`, `commands.go` + `stubs/` | The project command: `about`, `ai install`, `list`, `routes`, `openapi`, `cache clear`, `db seed`, `up`, `down`, `logs`, `migrate`, `migrate status`, `make migration`, `make resource`, `make api`, `mcp`, `check`, `serve`, `version new`, `version deprecate`, with `-json`; `output.go` shows text and tables and prints JSON |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.

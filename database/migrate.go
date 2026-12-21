@@ -29,25 +29,30 @@ type Migration struct {
 // names of the files it applied.
 func Migrate(ctx context.Context, db *sql.DB, dialect, dir string) ([]string, error) {
 	status, err := Status(ctx, db, dir)
+	if err != nil {
+		return nil, err
+	}
+
 	applied := []string{}
 
 	for _, migration := range status {
-		if err != nil || migration.AppliedAt != "" {
+		if migration.AppliedAt != "" {
 			continue
 		}
 
-		if err = apply(ctx, db, dialect, dir, migration.Name); err == nil {
-			applied = append(applied, migration.Name)
+		if err := apply(ctx, db, dialect, dir, migration.Name); err != nil {
+			return applied, err
 		}
+
+		applied = append(applied, migration.Name)
 	}
 
-	return applied, err
+	return applied, nil
 }
 
 // Status lists the files of dir in name order, with when each was applied.
 func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
-
 	if err != nil {
 		return nil, err
 	}
@@ -88,23 +93,24 @@ func NewMigration(dir, name string) (string, error) {
 
 func apply(ctx context.Context, db *sql.DB, dialect, dir, name string) error {
 	content, err := read(dir, name)
-
 	if err != nil {
 		return err
 	}
 
 	tx, err := db.BeginTx(ctx, nil)
-
 	if err != nil {
 		return err
 	}
 
-	if _, err = tx.ExecContext(ctx, string(content)); err == nil {
-		_, err = tx.ExecContext(ctx, insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime))
+	// Once committed, the rollback does nothing.
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
 	}
 
-	if err != nil {
-		return errors.Join(fmt.Errorf("%s: %w", name, err), tx.Rollback())
+	if _, err := tx.ExecContext(ctx, insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime)); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
 	}
 
 	return tx.Commit()
@@ -116,7 +122,6 @@ func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	}
 
 	rows, err := db.QueryContext(ctx, "SELECT name, applied_at FROM migrations")
-
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +146,6 @@ func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 // read reads a migration file without leaving dir.
 func read(dir, name string) ([]byte, error) {
 	file, err := os.OpenInRoot(dir, name)
-
 	if err != nil {
 		return nil, err
 	}

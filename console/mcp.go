@@ -20,8 +20,13 @@ func runMCP(ctx context.Context, c *cli) int {
 	scanner.Buffer(nil, 1<<20)
 
 	for scanner.Scan() {
-		if response := server.Respond(ctx, scanner.Bytes()); response != nil {
-			c.print(response)
+		response := server.Respond(ctx, scanner.Bytes())
+		if response == nil {
+			continue
+		}
+
+		if code := c.print(response); code != 0 {
+			return code
 		}
 	}
 
@@ -49,15 +54,14 @@ func (t consoleTools) List() []mcp.Tool {
 }
 
 func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, bool) {
-	for _, command := range commands() {
-		if command.name == name && slices.Contains(devTools, name) {
-			var out bytes.Buffer
-
-			code := newCLI(t.console.app, []string{name, "-json"}, &out, t.console.runner).Run(ctx)
-
-			return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
-		}
+	if !slices.Contains(devTools, name) {
+		return nil, false
 	}
 
-	return nil, false
+	var out bytes.Buffer
+
+	args := append(strings.Fields(name), "-json")
+	code := newCLI(t.console.app, args, &out, t.console.runner).Run(ctx)
+
+	return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
 }

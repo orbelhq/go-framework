@@ -2,6 +2,8 @@ package orbel
 
 import (
 	"cmp"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -41,7 +43,8 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if value == http.ErrAbortHandler {
+	// An abort, even wrapped, goes on to net/http, which stops the connection.
+	if err, ok := value.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 		panic(value)
 	}
 
@@ -51,7 +54,7 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/health" && reads(r.Method) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, r, http.StatusOK, "application/json", map[string]any{"data": map[string]string{"status": "ok"}})
+		writeJSON(w, r, http.StatusOK, map[string]any{"data": map[string]string{"status": "ok"}})
 
 		return
 	}
@@ -166,30 +169,28 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 	defer removeFiles(r)
 
 	request, err := a.prepare(w, r, route)
-
 	if err != nil {
 		return err
 	}
 
 	result, err := route.handler(request)
-
-	if err == nil {
-		write(w, r, route.path(params), result)
+	if err != nil {
+		return err
 	}
 
-	return err
+	write(w, r, route.path(params), result)
+
+	return nil
 }
 
 // prepare checks the session, the input and the If-Match of the request, then gives it to the handler.
 func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
 	session, err := a.authenticate(r, route)
-
 	if err != nil {
 		return nil, err
 	}
 
 	request, err := a.request(r, route)
-
 	if err != nil {
 		return nil, err
 	}
@@ -208,10 +209,9 @@ func write(w http.ResponseWriter, r *http.Request, path string, result any) {
 		return
 	}
 
-	content, err := encodeJSON(body(result))
-
+	content, err := json.Marshal(body(result))
 	if err != nil {
-		http.Error(w, `{"title":"Internal Server Error","status":500}`, http.StatusInternalServerError)
+		http.Error(w, unencodable, http.StatusInternalServerError)
 
 		return
 	}
@@ -250,22 +250,30 @@ func status(method string, header http.Header, path string, result any) int {
 func (a *App) request(r *http.Request, route *Route) (*Request, error) {
 	request := &Request{Request: r, page: data.Page{Number: 1, Size: data.DefaultSize}}
 	raw, err := readInput(r, route.rules)
-
-	if err == nil && reads(r.Method) {
-		request.page, err = readPage(r)
-	}
-
 	if err != nil {
 		return nil, err
 	}
 
-	valid, err := a.validate(r, route, raw)
-
-	if err == nil && route.input != nil {
-		request.input, err = bind(route.input, valid)
+	if reads(r.Method) {
+		if request.page, err = readPage(r); err != nil {
+			return nil, err
+		}
 	}
 
-	return request, err
+	valid, err := a.validate(r, route, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	if route.input == nil {
+		return request, nil
+	}
+
+	if request.input, err = bind(route.input, valid); err != nil {
+		return nil, err
+	}
+
+	return request, nil
 }
 
 // validate checks the input against the rules of the route, and answers 422 with the errors of each field.
@@ -273,7 +281,6 @@ func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[s
 	id, _ := strconv.Atoi(r.PathValue("id"))
 	validator := validation.Validator{Unique: a.Storage.Unique, Exists: a.Storage.Exists}
 	valid, errs, err := validator.Validate(r.Context(), raw, route.rules, id)
-
 	if err != nil || len(errs) == 0 {
 		return valid, err
 	}

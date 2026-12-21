@@ -12,7 +12,6 @@ import (
 func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}
@@ -25,7 +24,13 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 		return app, nil
 	})
 
-	want(t, client.Get("/v1/users"), http.StatusOK, header("Deprecation", "@1797724800"), header("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT"))
+	want(
+		t,
+		client.Get("/v1/users"),
+		http.StatusOK,
+		header("Deprecation", "@1797724800"),
+		header("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT"),
+	)
 	want(t, client.Get("/v1/users/99"), http.StatusNotFound, header("Deprecation", "@1797724800"))
 	want(t, client.Get("/v2/ping"), http.StatusOK, header("Deprecation", ""), header("Sunset", ""))
 }
@@ -33,7 +38,6 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 func TestDeprecateWithoutSunset(t *testing.T) {
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}

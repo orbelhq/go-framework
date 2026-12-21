@@ -3,6 +3,7 @@ package orbel
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -75,7 +76,6 @@ func (a *App) precondition(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	tag, err := a.currentTag(w, r)
-
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,6 @@ func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
 // currentTag is the ETag that GET answers on the path of the request, or "" when nothing is there.
 func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error) {
 	route, params, err := a.match(w, http.MethodGet, resolveVersion(r))
-
 	if route == nil || err != nil {
 		return "", nil
 	}
@@ -115,8 +114,7 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error)
 	}
 
 	result, err := a.read(get, route)
-
-	if notFound := (*data.NotFoundError)(nil); errors.As(err, &notFound) {
+	if _, notFound := errors.AsType[*data.NotFoundError](err); notFound {
 		return "", nil
 	}
 
@@ -124,7 +122,7 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error)
 		return "", err
 	}
 
-	content, err := encodeJSON(body(result))
+	content, err := json.Marshal(body(result))
 
 	return entityTag(content), err
 }
@@ -133,13 +131,11 @@ func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error)
 // what the GET route keeps from the client.
 func (a *App) read(get *http.Request, route *Route) (any, error) {
 	session, err := a.authenticate(get, route)
-
 	if err != nil {
 		return nil, err
 	}
 
 	request, err := a.request(get, route)
-
 	if err != nil {
 		return nil, err
 	}

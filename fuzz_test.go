@@ -21,7 +21,7 @@ func FuzzABodyNeverAnswers500(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, body string) {
 		recorder := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodPost, "/v1/users", strings.NewReader(body))
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/users", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		app.ServeHTTP(recorder, request)
 
@@ -43,7 +43,7 @@ func FuzzConditionalHeadersNeverAnswer500(f *testing.F) {
 	f.Fuzz(func(t *testing.T, ifMatch, ifNoneMatch string) {
 		for _, method := range []string{http.MethodGet, http.MethodPatch} {
 			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(method, "/v1/users/1", strings.NewReader(`{"name":"Ada"}`))
+			request := httptest.NewRequestWithContext(t.Context(), method, "/v1/users/1", strings.NewReader(`{"name":"Ada"}`))
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("If-Match", ifMatch)
 			request.Header.Set("If-None-Match", ifNoneMatch)

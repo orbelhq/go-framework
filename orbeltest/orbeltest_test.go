@@ -49,20 +49,24 @@ func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
 	}
 }
 
-func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := orbel.New()
+// echo is an API whose POST /v1/echo answers the headers A and B.
+func echo() (*orbel.App, error) {
+	app, err := orbel.New()
+	if err != nil {
+		return nil, err
+	}
 
-		if err == nil {
-			app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-				r.Post("/echo", func(r *orbel.Request) (any, error) {
-					return orbel.JSON{"a": r.Header.Get("A"), "b": r.Header.Get("B")}, nil
-				})
-			})
-		}
-
-		return app, err
+	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+		r.Post("/echo", func(r *orbel.Request) (any, error) {
+			return orbel.JSON{"a": r.Header.Get("A"), "b": r.Header.Get("B")}, nil
+		})
 	})
+
+	return app, nil
+}
+
+func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
+	client := orbeltest.New(t, echo)
 
 	var echoed struct {
 		Data map[string]string `json:"data"`

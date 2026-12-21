@@ -2,8 +2,6 @@ package orbel
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -16,7 +14,8 @@ import (
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the
 // memory of the process, which is exact for one instance of the API; for several instances behind a load balancer,
-// set App.RateCounter to a counter on a store they share, such as Redis.
+// set App.RateCounter to a counter on a store they share, such as Redis. A key holds the IP address of a client,
+// or its /64 network, in clear: keep that store as private as the logs of the API.
 type RateCounter interface {
 	// Hit adds a request of key to the current window of that length, counted from the Unix epoch, and returns
 	// the requests of key in that window.
@@ -52,7 +51,6 @@ type limiter struct {
 func (l *limiter) wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		count, err := l.counter().Hit(r.Context(), l.name+client(l.app.clientIP(r)), l.window)
-
 		if err != nil {
 			l.app.writeError(w, r, fmt.Errorf("throttle: %w", err))
 
@@ -112,20 +110,17 @@ func setRateLimit(header http.Header, requests, count int, reset string) {
 
 func tooMany(w http.ResponseWriter, r *http.Request, reset string) {
 	w.Header().Set("Retry-After", reset)
-	writeJSON(w, r, http.StatusTooManyRequests, "application/problem+json",
-		problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").Body())
+	writeProblem(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds."))
 }
 
-// client is a hash of the IP address of the client, so that no address is written in the cache. An IPv6 client
-// is counted by its /64 network, the smallest block a provider hands out, so that it cannot get a new counter by
-// changing its address.
-func client(address string) string {
-	if ip, err := netip.ParseAddr(address); err == nil && ip.Unmap().Is6() {
-		network, _ := ip.Prefix(64)
-		address = network.String()
+// client is the key of the client in the counter: its IP address. An IPv6 client is counted by its /64 network,
+// the smallest block a provider hands out, so that it cannot get a new counter by changing its address.
+func client(address netip.Addr) string {
+	if address.Is6() {
+		network, _ := address.Prefix(64)
+
+		return network.String()
 	}
 
-	sum := sha256.Sum256([]byte(address))
-
-	return hex.EncodeToString(sum[:])
+	return address.String()
 }

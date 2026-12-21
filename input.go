@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/internal/validation"
 	"github.com/orbelhq/go-framework/problem"
 )
@@ -38,7 +39,6 @@ func readInput(r *http.Request, rules validation.Rules) (map[string]any, error) 
 	}
 
 	content, err := readBody(r)
-
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +77,7 @@ func readForm(r *http.Request, rules validation.Rules) (map[string]any, error) {
 	r.Body = http.MaxBytesReader(nil, r.Body, maxForm)
 
 	if err := r.ParseMultipartForm(maxBody); err != nil {
-		var tooLarge *http.MaxBytesError
-
-		if errors.As(err, &tooLarge) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
 		}
 
@@ -171,9 +169,7 @@ func positive(value string, fallback int) (int, bool) {
 // readBody reads a body of at most 1 MB, and answers 413 beyond.
 func readBody(r *http.Request) ([]byte, error) {
 	content, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxBody))
-	var tooLarge *http.MaxBytesError
-
-	if errors.As(err, &tooLarge) {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
 	}
 
@@ -185,13 +181,8 @@ func readBody(r *http.Request) ([]byte, error) {
 func bind(input reflect.Type, valid map[string]any) (any, error) {
 	files, values := splitFiles(valid)
 	target := reflect.New(input)
-	content, err := json.Marshal(values)
-
-	if err == nil {
-		err = json.Unmarshal(content, target.Interface())
-	}
-
-	if mismatch := (*json.UnmarshalTypeError)(nil); errors.As(err, &mismatch) {
+	err := jsonconv.Convert(values, target.Interface())
+	if mismatch, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
 		return nil, invalidField(strings.SplitN(mismatch.Field, ".", 2)[0])
 	}
 

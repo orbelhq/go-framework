@@ -34,7 +34,6 @@ type (
 
 func avatars() (*orbel.App, error) {
 	app, err := orbel.New()
-
 	if err != nil {
 		return nil, err
 	}
@@ -69,36 +68,57 @@ func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 	}
 
 	root, err := os.OpenRoot(os.Getenv("UPLOAD_PATH"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	content, err := root.ReadFile(strings.TrimPrefix(path, "uploads/"))
-
 	if err != nil || string(content) != string(png) {
 		t.Errorf("stored = %q, %v", content, err)
 	}
 }
 
-func TestAnUploadIsValidated(t *testing.T) {
+// avatar posts an avatar to /v1/avatars.
+func avatar(client *orbeltest.Client, value any) *orbeltest.Response {
+	return client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": value})
+}
+
+func TestAnUploadedImageIsValidated(t *testing.T) {
+	client := orbeltest.New(t, avatars)
+	notAnImage := []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}
+
+	want(t, avatar(client, orbeltest.File("ada.png", []byte("<?php"))), http.StatusUnprocessableEntity,
+		body("errors.avatar", notAnImage))
+	want(t, avatar(client, orbeltest.File("ada.png", slices.Concat(png, make([]byte, 2048)))), 0,
+		body("errors.avatar", []string{"The avatar field must be at most 1 KB."}))
+	want(t, avatar(client, "x"), 0, body("errors.avatar", notAnImage))
+}
+
+func TestAnUploadedFileIsValidated(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", []byte("<?php"))}), http.StatusUnprocessableEntity, body("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}))
-	large := slices.Concat(png, make([]byte, 2048))
-	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", large)}), 0, body("errors.avatar", []string{"The avatar field must be at most 1 KB."}))
-	want(t, client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": "x"}), 0, body("errors.avatar", []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}))
-	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": "text"}), 0, body("errors.file", []string{"The file field must be an uploaded file."}))
+	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": "text"}), http.StatusUnprocessableEntity,
+		body("errors.file", []string{"The file field must be an uploaded file."}))
 	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": orbeltest.File("a.txt", []byte("a"))}), 500)
-	want(t, client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain"), 415, body("detail", "Send the body as application/json, or multipart/form-data with files."))
-	want(t, client.Request("POST", "/v1/avatars", nil, "Content-Type", "multipart/form-data"), 400, body("detail", "The request body is not a valid multipart form."))
+}
+
+func TestAnUploadIsAMultipartForm(t *testing.T) {
+	client := orbeltest.New(t, avatars)
+
+	want(t, client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain"), http.StatusUnsupportedMediaType,
+		body("detail", "Send the body as application/json, or multipart/form-data with files."))
+	want(t, client.Request(http.MethodPost, "/v1/avatars", nil, "Content-Type", "multipart/form-data"),
+		http.StatusBadRequest, body("detail", "The request body is not a valid multipart form."))
 }
 
 func TestARunnableExtensionIsNeverKept(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
 	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.jsp"} {
-		response := client.PostForm("/v1/documents", orbeltest.Form{"file": orbeltest.File(name, []byte("<?php echo 1;"))})
+		response := client.PostForm(
+			"/v1/documents",
+			orbeltest.Form{"file": orbeltest.File(name, []byte("<?php echo 1;"))},
+		)
 		want(t, response, http.StatusCreated)
 
 		if path, _ := jsonPath(t, response, "data").(string); strings.Contains(path[len("uploads/documents/"):], ".") {
@@ -115,7 +135,8 @@ func TestTheExtensionComesFromTheContentWhenItTellsTheType(t *testing.T) {
 	} {
 		content := map[string][]byte{".gif": []byte("GIF89a<?php system($_GET[1]); ?>"), ".png": png,
 			".pdf": []byte("%PDF-1.4 test")}[want]
-		path, _ := jsonPath(t, client.PostForm("/v1/documents", orbeltest.Form{"file": orbeltest.File(name, append(content, 'x'))}), "data").(string)
+		form := orbeltest.Form{"file": orbeltest.File(name, append(content, 'x'))}
+		path, _ := jsonPath(t, client.PostForm("/v1/documents", form), "data").(string)
 
 		if !strings.HasSuffix(path, want) {
 			t.Errorf("%s stored as %s, want %s", name, path, want)
@@ -126,7 +147,9 @@ func TestTheExtensionComesFromTheContentWhenItTellsTheType(t *testing.T) {
 func TestEveryImageNameKeepsTheExtensionOfItsContent(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	for _, name := range []string{"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.shtml", "ada.jsp", "ada.aspx"} {
+	for _, name := range []string{
+		"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.shtml", "ada.jsp", "ada.aspx",
+	} {
 		response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
 		want(t, response, http.StatusCreated)
 		path, _ := jsonPath(t, response, "data.path").(string)
@@ -156,21 +179,19 @@ func stored(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("file", "notes.txt")
-
-	if err == nil {
-		_, err = part.Write(content)
-	}
-
-	if err == nil {
-		err = writer.Close()
-	}
-
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+	if _, err := part.Write(content); err != nil {
+		t.Fatal(err)
+	}
 
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,15 +231,19 @@ func TestAnUploadReportsAFolderItCannotWriteIn(t *testing.T) {
 
 	app := built(t, orbel.New)
 	file, _ := stored(t, []byte("notes"))
-	uploads := t.TempDir()
-	t.Setenv("UPLOAD_PATH", uploads)
 
-	if err := os.Mkdir(filepath.Join(uploads, "notes"), 0o500); err != nil {
-		t.Fatal(err)
-	}
+	// Write-only, the folder cannot be opened; read-only, no file can be created in it.
+	for _, mode := range []os.FileMode{0o300, 0o500} {
+		uploads := t.TempDir()
+		t.Setenv("UPLOAD_PATH", uploads)
 
-	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
-		t.Errorf("Upload() = %v, want a permission error", err)
+		if err := os.Mkdir(filepath.Join(uploads, "notes"), mode); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("Upload() in a folder of mode %o = %v, want a permission error", mode, err)
+		}
 	}
 }
 

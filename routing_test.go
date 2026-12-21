@@ -25,7 +25,6 @@ func ok(*orbel.Request) (any, error) {
 
 func grouped() (*orbel.App, error) {
 	app, err := orbel.New()
-
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +92,6 @@ func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
 	}
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := orbel.New()
-
 		if err != nil {
 			return nil, err
 		}
@@ -115,7 +113,6 @@ func TestEachThrottleCountsOnItsOwn(t *testing.T) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := orbel.New()
-
 		if err != nil {
 			return nil, err
 		}

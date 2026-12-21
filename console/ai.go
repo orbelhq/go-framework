@@ -2,9 +2,8 @@ package console
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"strings"
 )
@@ -13,8 +12,7 @@ import (
 var skillTargets = []string{".claude/skills", ".agents/skills"}
 
 func runAIInstall(_ context.Context, c *cli) int {
-	files, err := installSkills(".ai/skills")
-
+	files, err := c.project.installSkills(".ai/skills")
 	if err != nil {
 		c.line("%v", err)
 
@@ -31,12 +29,15 @@ func runAIInstall(_ context.Context, c *cli) int {
 }
 
 // installSkills copies every file of source to each target, replacing the older copies.
-func installSkills(source string) ([]string, error) {
-	if info, err := os.Stat(source); err != nil || !info.IsDir() {
-		return nil, errors.New("no .ai/skills folder in the project")
+func (p project) installSkills(source string) ([]string, error) {
+	folder, err := p.root.OpenRoot(source)
+	if err != nil {
+		return nil, fmt.Errorf("no %s folder in the project: %w", source, err)
 	}
 
-	skills := os.DirFS(source)
+	defer func() { _ = folder.Close() }()
+
+	skills := folder.FS()
 	files := []string{}
 
 	for _, target := range skillTargets {
@@ -48,7 +49,7 @@ func installSkills(source string) ([]string, error) {
 			file := path.Join(target, name)
 			files = append(files, file)
 
-			return copySkill(skills, name, file)
+			return p.copySkill(skills, name, file)
 		})
 
 		if err != nil {
@@ -59,16 +60,15 @@ func installSkills(source string) ([]string, error) {
 	return files, nil
 }
 
-func copySkill(skills fs.FS, name, file string) error {
+func (p project) copySkill(skills fs.FS, name, file string) error {
 	content, err := fs.ReadFile(skills, name)
-
-	if err == nil {
-		err = os.MkdirAll(path.Dir(file), 0o750)
+	if err != nil {
+		return err
 	}
 
-	if err == nil {
-		err = os.WriteFile(file, content, 0o600)
+	if err := p.root.MkdirAll(path.Dir(file), 0o750); err != nil {
+		return err
 	}
 
-	return err
+	return p.root.WriteFile(file, content, 0o600)
 }
