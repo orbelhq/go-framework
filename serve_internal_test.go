@@ -3,7 +3,6 @@ package orbel
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"log/slog"
 	"net"
@@ -14,9 +13,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/orbelhq/go-framework/cache"
-	"github.com/orbelhq/go-framework/config"
 
 	_ "modernc.org/sqlite"
 )
@@ -36,18 +32,13 @@ func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
 
 	defer func() { _ = listener.Close() }()
 
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	app := &App{Log: slog.New(slog.DiscardHandler), Cache: cache.New(t.TempDir()), Env: config.Env{}, DB: db}
+	app := newApp(t, func(cfg *Config) { cfg.DatabaseURL = "sqlite:" + filepath.Join(t.TempDir(), "app.db") })
 
 	if err := app.serveOn(t.Context(), brokenListener{listener}); !errors.Is(err, errAccept) {
 		t.Errorf("serveOn() = %v, want the error of Accept", err)
 	}
 
-	if err := db.PingContext(t.Context()); err == nil || !strings.Contains(err.Error(), "closed") {
+	if err := app.db.PingContext(t.Context()); err == nil || !strings.Contains(err.Error(), "closed") {
 		t.Errorf("Ping() = %v, want the database closed", err)
 	}
 }
@@ -81,7 +72,7 @@ func TestTheCacheIsPrunedAtEachIntervalAndFailuresAreLogged(t *testing.T) {
 
 	var logs syncBuffer
 
-	app := &App{Log: slog.New(slog.NewTextHandler(&logs, nil)), Cache: cache.New(notADir)}
+	app := newApp(t, func(cfg *Config) { cfg.Logger, cfg.CachePath = slog.New(slog.NewTextHandler(&logs, nil)), notADir })
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 
@@ -103,7 +94,7 @@ func TestTheCacheIsPrunedAtEachIntervalAndFailuresAreLogged(t *testing.T) {
 }
 
 func TestTheServerTimesOutASlowClient(t *testing.T) {
-	server := (&App{}).server("127.0.0.1:8000")
+	server := newApp(t, func(*Config) {}).server("127.0.0.1:8000")
 	got := []time.Duration{server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout}
 	want := []time.Duration{10 * time.Second, time.Minute, time.Minute, 2 * time.Minute}
 

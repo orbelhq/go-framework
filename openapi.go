@@ -60,7 +60,7 @@ func (a *App) OpenAPI() JSON {
 
 	return JSON{
 		"openapi": "3.1.0",
-		"info":    JSON{"title": a.Name, "version": a.Env.Get("APP_VERSION", "1.0.0")},
+		"info":    JSON{"title": a.config.Name, "version": a.config.Version},
 		"paths":   paths,
 		"components": JSON{
 			"schemas": JSON{"Problem": problemSchema},

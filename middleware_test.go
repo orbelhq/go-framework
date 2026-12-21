@@ -8,9 +8,9 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func withMiddlewares(middlewares ...orbel.Middleware) func() (*orbel.App, error) {
-	return func() (*orbel.App, error) {
-		app, err := api()
+func withMiddlewares(middlewares ...orbel.Middleware) func(cfg orbel.Config) (*orbel.App, error) {
+	return func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}

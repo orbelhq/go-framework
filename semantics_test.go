@@ -24,7 +24,7 @@ func TestEveryResponseStartsWithTheDefaultHeaders(t *testing.T) {
 }
 
 func TestA401IsNeverStored(t *testing.T) {
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 	challenge := `Bearer error="invalid_token", error_description="The token is invalid or expired."`
 
 	want(t, client.Get("/v1/me"), 401, header("Cache-Control", "no-store"), header("WWW-Authenticate", "Bearer"))

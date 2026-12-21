@@ -20,7 +20,7 @@ var docsAssets = map[string]string{
 // serveDocs answers GET /openapi.json with the OpenAPI document and GET /docs with a page to read and try the
 // routes, in debug only. It returns false for any other request.
 func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) bool {
-	if !a.Debug || !reads(r.Method) {
+	if !a.config.Debug || !reads(r.Method) {
 		return false
 	}
 

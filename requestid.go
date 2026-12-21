@@ -59,7 +59,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter {
 // logRequest writes one line per request in debug, with its method, path, status, duration and id. The query
 // string is left out, as it can hold secrets.
 func (a *App) logRequest(w http.ResponseWriter, r *http.Request, serve http.HandlerFunc) {
-	if !a.Debug {
+	if !a.config.Debug {
 		serve(w, r)
 
 		return
@@ -68,7 +68,7 @@ func (a *App) logRequest(w http.ResponseWriter, r *http.Request, serve http.Hand
 	start := time.Now()
 	recorder := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	serve(recorder, r)
-	a.Log.Info("request", slog.String("method", r.Method), slog.String("path", r.URL.Path),
+	a.config.Logger.Info("request", slog.String("method", r.Method), slog.String("path", r.URL.Path),
 		slog.Int("status", recorder.status), slog.Duration("duration", time.Since(start).Round(time.Microsecond)),
 		slog.String("request_id", requestID(r)))
 }

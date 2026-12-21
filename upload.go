@@ -39,7 +39,7 @@ func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) 
 	}
 
 	name := hex.EncodeToString(randomBytes(8)) + extension(file)
-	dir := filepath.Join(a.Env.Get("UPLOAD_PATH", "storage/uploads"), folder)
+	dir := filepath.Join(a.config.UploadPath, folder)
 
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err

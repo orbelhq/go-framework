@@ -14,7 +14,7 @@ import (
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the
 // memory of the process, which is exact for one instance of the API; for several instances behind a load balancer,
-// set App.RateCounter to a counter on a store they share, such as Redis. A key holds the IP address of a client,
+// set Config.RateCounter to a counter on a store they share, such as Redis. A key holds the IP address of a client,
 // or its /64 network, in clear: keep that store as private as the logs of the API.
 type RateCounter interface {
 	// Hit adds a request of key to the current window of that length, counted from the Unix epoch, and returns
@@ -27,7 +27,7 @@ type RateCounter interface {
 // counts on its own. Behind a load balancer, TRUSTED_PROXIES names it, so that each client is counted by its own
 // address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit, the API answers 429
 // with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers.
-// The requests are counted by App.RateCounter, or in memory when it is nil; when the counter fails, the request
+// The requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request
 // answers 500 and the error is logged.
 func (a *App) Throttle(requests int, window time.Duration) Middleware {
 	a.throttles++
@@ -72,8 +72,8 @@ func (l *limiter) wrap(next http.Handler) http.Handler {
 }
 
 func (l *limiter) counter() RateCounter {
-	if l.app.RateCounter != nil {
-		return l.app.RateCounter
+	if l.app.config.RateCounter != nil {
+		return l.app.config.RateCounter
 	}
 
 	return l.memory

@@ -72,7 +72,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `New` reports the first wrong setting of `.env` only, instead of every one.
+- The configuration is read once: `orbel.LoadConfig(".env")` returns an `orbel.Config`, and `orbel.New(cfg)` builds
+  the API from it and checks it. No setting is read from the environment after `New`: `HOST`, `PORT`,
+  `UPLOAD_PATH`, `APP_VERSION` and `DATABASE_URL` included. An unknown `STORAGE_DRIVER`, a `PORT` out of 0 to
+  65535 and a `SESSION_LIFETIME` out of 1 to 9223372036 seconds are errors.
+- The fields of `App` are read through methods: `Config()`, `DB()`, `Dialect()`, `Storage()`, `Cache()` and
+  `Sessions()`. `App.Name`, `App.Debug`, `App.Log` and `App.RateCounter` are fields of `Config` (`Log` is
+  `Logger`); `App.Env` is gone. `App.Seeds` is `App.AddSeeds`, and `App.Routes` gives an iterator.
+- `orbeltest.New` and `console.Run` take a builder `func(orbel.Config) (*orbel.App, error)`; `orbeltest.Config`
+  gives the configuration of a test, with its storage, uploads and cache in temporary folders.
+- `orbel migrate` goes through the new `database.MigrateURL`.
+- `LoadConfig` reports the first wrong setting of `.env` only, instead of every one.
 - The keys of `RateCounter` hold the client address, or its /64 network, in clear instead of a hash of it.
 - `Run` logs `serving` with the attributes `name` and `address` instead of the text `Serving <name> on <address>`.
 - Windows is not supported: the cache and the JSON tables flush their folder to the disk, which Windows refuses.
@@ -97,7 +107,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with `r.Session().Decode(&account)` instead of the map `Session.Data`.
 - `Sessions.End` takes the session, as `Cookie` and `Rotate` do, instead of its token.
 - Each `Throttle` counts on its own, so that one on a route adds to the one of `app.Use`, and counts in the memory
-  of the process instead of `storage/cache`: exact under any load, with no file per client. `App.RateCounter`
+  of the process instead of `storage/cache`: exact under any load, with no file per client. `Config.RateCounter`
   takes a counter on a shared store for several instances.
 - `RELEASES.md`, `SECURITY.md` and `UPGRADE.md` give the release and support policy, the security model and
   the changes to make for each version.

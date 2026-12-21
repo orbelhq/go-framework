@@ -10,8 +10,8 @@ import (
 )
 
 func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -36,8 +36,8 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 }
 
 func TestDeprecateWithoutSunset(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}

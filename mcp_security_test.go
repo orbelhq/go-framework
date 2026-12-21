@@ -24,8 +24,8 @@ func TestTheMCPEndpointOnlyTakesJSONFromItsOwnOrigin(t *testing.T) {
 }
 
 // guarded has a tool behind a middleware that refuses its path, one that requires a session and a large one.
-func guarded() (*orbel.App, error) {
-	app, err := orbel.New()
+func guarded(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}

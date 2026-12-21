@@ -8,7 +8,7 @@ import (
 
 // {{.Routes}} declares the routes of {{.Plural}} in a version: {{.Routes}}(r, app) in V{{.Version}}.
 func {{.Routes}}(r *orbel.Router, app *orbel.App) {
-	{{.Variable}} := {{.Package}}.NewHandler(app.Storage)
+	{{.Variable}} := {{.Package}}.NewHandler(app.Storage())
 
 	r.Get("/{{.Path}}", {{.Variable}}.List).
 		Summary("List the {{.Plural}}").

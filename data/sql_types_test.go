@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"math"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -133,7 +134,7 @@ func TestOnPostgreSQLAnIDTooLargeForItsColumnFindsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Get(t.Context(), 1<<62); err == nil || errors.Is(err, data.ErrConflict) {
+	if _, err := store.Get(t.Context(), math.MaxInt); err == nil || errors.Is(err, data.ErrConflict) {
 		t.Errorf("Get of a huge id = %v, want a NotFoundError", err)
 	}
 

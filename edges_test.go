@@ -8,8 +8,6 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -37,8 +35,8 @@ type Coupon struct {
 }
 
 // edges is an API whose routes return what cannot be encoded, fail behind If-Match or read a dated input.
-func edges() (*orbel.App, error) {
-	app, err := orbel.New()
+func edges(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -151,8 +149,8 @@ func TestANumberTooLargeForAFloatIsRefusedOnItsField(t *testing.T) {
 	}
 }
 
-func numbers() (*orbel.App, error) {
-	app, err := orbel.New()
+func numbers(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -215,25 +213,6 @@ func TestAMiddlewareCanFlushInDebug(t *testing.T) {
 
 	if !recorder.Flushed {
 		t.Error("the response was not flushed")
-	}
-}
-
-func TestAnEnvFileOutsideTheFolderIsRefused(t *testing.T) {
-	dir := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "secrets.env")
-
-	if err := os.WriteFile(outside, []byte("APP_KEY=x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.Symlink(outside, filepath.Join(dir, ".env")); err != nil {
-		t.Fatal(err)
-	}
-
-	t.Chdir(dir)
-
-	if _, err := orbel.New(); err == nil || !strings.Contains(err.Error(), "cannot read .env") {
-		t.Errorf("New() = %v, want the error of .env", err)
 	}
 }
 

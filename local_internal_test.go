@@ -7,21 +7,32 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
-// localDebugApp is an API in debug on a developer machine.
-func localDebugApp(t *testing.T) *App {
+// newApp is the API of the configuration, which change modifies first.
+func newApp(t *testing.T, change func(cfg *Config)) *App {
 	t.Helper()
-	t.Chdir(t.TempDir())
-	t.Setenv("APP_ENV", "local")
-	t.Setenv("APP_DEBUG", "true")
 
-	app, err := New()
+	cfg := Config{
+		StoragePath: t.TempDir(), CachePath: t.TempDir(), UploadPath: t.TempDir(),
+		SessionLifetime: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	}
+	change(&cfg)
+
+	app, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	return app
+}
+
+// localDebugApp is an API in debug on a developer machine.
+func localDebugApp(t *testing.T) *App {
+	t.Helper()
+
+	return newApp(t, func(cfg *Config) { cfg.Debug = true })
 }
 
 func TestALocalAPIOnlyAnswersRequestsToLocalhost(t *testing.T) {
@@ -49,9 +60,7 @@ func TestOnlyALocalAPIInDebugChecksTheHost(t *testing.T) {
 		t.Error("an API on every network answers any Host")
 	}
 
-	app.Debug = false
-
-	if app.server("127.0.0.1:8000").Handler != app {
+	if app := newApp(t, func(*Config) {}); app.server("127.0.0.1:8000").Handler != app {
 		t.Error("out of debug, a local proxy cannot forward its Host")
 	}
 }
@@ -59,10 +68,11 @@ func TestOnlyALocalAPIInDebugChecksTheHost(t *testing.T) {
 func TestDebugOnEveryNetworkIsWarned(t *testing.T) {
 	var logs bytes.Buffer
 
-	app := &App{Debug: true, Log: slog.New(slog.NewTextHandler(&logs, nil))}
-	app.server("0.0.0.0:8000")
+	newApp(t, func(cfg *Config) {
+		cfg.Debug, cfg.Logger = true, slog.New(slog.NewTextHandler(&logs, nil))
+	}).server("0.0.0.0:8000")
 
-	if !strings.Contains(logs.String(), "APP_DEBUG shows /docs") {
+	if !strings.Contains(logs.String(), "(APP_DEBUG) shows /docs") {
 		t.Errorf("no warning: %s", logs.String())
 	}
 }

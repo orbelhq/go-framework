@@ -15,8 +15,9 @@ import (
 
 func runAbout(_ context.Context, c *cli) int {
 	about := map[string]any{
-		"orbel": orbel.Version, "go": runtime.Version(), "environment": c.app.Env.Get("APP_ENV", "production"),
-		"debug": c.app.Debug, "database": cmp.Or(c.app.Dialect, "none"), "routes": len(c.app.Routes()),
+		"orbel": orbel.Version, "go": runtime.Version(), "environment": c.app.Config().Environment,
+		"debug": c.app.Config().Debug, "database": cmp.Or(c.app.Dialect(), "none"),
+		"routes": len(slices.Collect(c.app.Routes())),
 	}
 
 	if c.json {
@@ -59,7 +60,7 @@ func runSeed(ctx context.Context, c *cli) int {
 	}
 
 	if len(lines) == 0 {
-		c.line("Nothing to seed: add a seed with app.Seeds(...) in routes/api.go.")
+		c.line("Nothing to seed: add a seed with app.AddSeeds(...) in routes/api.go.")
 
 		return 0
 	}

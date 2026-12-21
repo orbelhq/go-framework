@@ -3,32 +3,18 @@
 package console_test
 
 import (
-	"log/slog"
 	"os"
 	"syscall"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/console"
 )
 
 func TestRunStopsTheCommandOnSIGTERM(t *testing.T) {
-	t.Setenv("PORT", "0")
-
 	log := &logs{}
-	build := func() (*orbel.App, error) {
-		application, err := app()
-		if err != nil {
-			return nil, err
-		}
-
-		application.Log = slog.New(slog.NewTextHandler(log, nil))
-
-		return application, nil
-	}
 	done := make(chan int, 1)
 
-	go func() { done <- console.Run(build, []string{"serve"}) }()
+	go func() { done <- console.Run(logged(log), []string{"serve"}) }()
 
 	waitServing(t, log, done)
 

@@ -27,12 +27,11 @@ func TestAboutShowsTheVersions(t *testing.T) {
 
 func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Seeder) error) (string, int) {
 	t.Helper()
-	t.Setenv("STORAGE_PATH", t.TempDir())
 
 	var out bytes.Buffer
 
 	app := built(t, orbel.New)
-	app.Seeds(seeds...)
+	app.AddSeeds(seeds...)
 
 	code := console.New(app, args, &out, nil).Run(t.Context())
 
@@ -53,9 +52,8 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 	}
 	var out bytes.Buffer
 
-	t.Setenv("STORAGE_PATH", t.TempDir())
 	app := built(t, orbel.New)
-	app.Seeds(users)
+	app.AddSeeds(users)
 
 	if code := console.New(app, []string{"db", "seed"}, &out, nil).Run(t.Context()); code != 0 ||
 		out.String() != "Seeded users: 3 rows\n" {
@@ -69,7 +67,7 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 		t.Errorf("db seed -json = %s", out.String())
 	}
 
-	page, _ := data.NewStore[user](app.Storage).Paginate(t.Context(), data.Page{Number: 1, Size: 10}, nil)
+	page, _ := data.NewStore[user](app.Storage()).Paginate(t.Context(), data.Page{Number: 1, Size: 10}, nil)
 	if page.Total != 6 {
 		t.Errorf("total = %d", page.Total)
 	}

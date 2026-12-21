@@ -52,7 +52,7 @@ func codeCommands() []command {
 func dataCommands() []command {
 	return []command{
 		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear},
-		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.Seeds(...)", run: runSeed},
+		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.AddSeeds(...)", run: runSeed},
 		{name: "make migration", description: "Create the next migration of database/migrations: make migration create_posts",
 			run: runMakeMigration},
 		{name: "migrate", description: "Apply the migrations of database/migrations not applied yet", run: runMigrate},

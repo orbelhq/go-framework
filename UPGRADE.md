@@ -7,6 +7,23 @@ Patch releases never need one.
 
 Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framework@v0.12.0`), then:
 
+- `routes.API` takes the configuration: `func API(cfg orbel.Config) (*orbel.App, error)` calls `orbel.New(cfg)`.
+  `cmd/api` reads it with `cfg, err := orbel.LoadConfig(".env")`, then `app, err := routes.API(cfg)`;
+  `console.Run(routes.API, os.Args[1:])` and `orbeltest.New(t, routes.API)` stay as they are.
+- `app.Storage`, `app.Cache`, `app.Sessions`, `app.DB` and `app.Dialect` are methods:
+  `users.NewHandler(app.Storage())`, `app.Sessions().Start(...)`. `app.Log`, `app.Debug` and `app.Name` are
+  `app.Config().Logger`, `app.Config().Debug` and `app.Config().Name`; `app.Env` is gone: read a setting of the
+  project with `config.Load(".env")`. `app.Seeds(...)` is `app.AddSeeds(...)`.
+- `orbel.New()` takes the configuration: `orbel.New(cfg)`; `orbel.New(orbel.Config{})` gives every setting its
+  default. `app.Routes()` gives an iterator: `for route := range app.Routes()`, and
+  `slices.Collect(app.Routes())` for a slice.
+- No setting is read after `New`: a test that called `t.Setenv("UPLOAD_PATH", ...)`, `HOST`, `PORT` or
+  `APP_VERSION` once the API was built sets `cfg.UploadPath`, `cfg.Address` or `cfg.Version` in its builder.
+- `SESSION_LIFETIME` of 0 or less or of more than 9223372036 seconds, a `PORT` that is not a number from 0 to
+  65535, and `STORAGE_DRIVER=database` without `DATABASE_URL` are errors of `orbel.LoadConfig`.
+- A test that changed `app.Log`, `app.Debug` or `app.RateCounter` after `New` sets `cfg.Logger`, `cfg.Debug` or
+  `cfg.RateCounter` before it, in the builder given to `orbeltest.New`.
+- `STORAGE_DRIVER` is `json` or `database`; any other value is an error.
 - The session cookie is now `__Host-orbel_session`, and `orbel_session` is no longer read: browsers sign in again
   once. A client that reads or sets the cookie by name takes the new one.
 - `validation` and `mcp` moved under `internal/`: a project that imported them uses the `validate` tags of its
@@ -15,9 +32,9 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `data.NewStore[T]`.
 - `r.Session().Data["user_id"]` becomes a struct read with `r.Session().Decode(&account)`; `Sessions.Start` takes
   that struct.
-- `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions.End(ctx, r.Session())`.
+- `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions().End(ctx, r.Session())`.
 - `Throttle` counts in memory: each instance of the API counts on its own. Behind a load balancer, set
-  `app.RateCounter` to a counter on a store the instances share. Its keys hold the IP address of each client, or
+  `Config.RateCounter` to a counter on a store the instances share. Its keys hold the IP address of each client, or
   its /64 network, in clear: keep that store as private as the logs of the API.
 - The commands are words: `make:resource` is `make resource`, `migrate:status` is `migrate status`, `db:seed`
   is `db seed`, and the others alike. Flags go before the arguments: `orbel make resource -json Product name:string`.
@@ -37,7 +54,7 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
   `..` is refused. Copy a document from elsewhere into the project first.
 - A JSON table whose file holds a key that is not an id (`{"note": null}`) is an error, `is not a JSON table`,
   instead of a table that skips that key. Remove such keys from `storage/data/*.json`.
-- `New` reports the first wrong setting of `.env` only: fix it, then start again to see the next one. The errors
+- `LoadConfig` reports the first wrong setting of `.env` only: fix it, then start again to see the next one. The errors
   of `config.Env` start with `config:` instead of `orbel:`.
 - The ETag of every response changes once (its JSON escapes `<`, `>` and `&` and ends without a newline): a client
   that kept an ETag gets one `412` on `If-Match`, then reads the resource again.

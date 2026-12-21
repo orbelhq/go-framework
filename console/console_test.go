@@ -9,6 +9,7 @@ import (
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/console"
+	"github.com/orbelhq/go-framework/orbeltest"
 )
 
 func show(*orbel.Request) (any, error) { return nil, nil }
@@ -18,8 +19,8 @@ type query struct {
 	Name string `json:"name"`
 }
 
-func app() (*orbel.App, error) {
-	app, err := orbel.New()
+func app(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -34,9 +35,16 @@ func app() (*orbel.App, error) {
 func run(t *testing.T, args []string, runner console.Runner) (string, int) {
 	t.Helper()
 
+	return runOn(t, built(t, app), args, runner)
+}
+
+// runOn runs the command on the API.
+func runOn(t *testing.T, api *orbel.App, args []string, runner console.Runner) (string, int) {
+	t.Helper()
+
 	var out bytes.Buffer
 
-	code := console.New(built(t, app), args, &out, runner).Run(t.Context())
+	code := console.New(api, args, &out, runner).Run(t.Context())
 
 	return out.String(), code
 }
@@ -135,8 +143,6 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 }
 
 func TestCacheClearEmptiesTheCache(t *testing.T) {
-	t.Setenv("CACHE_PATH", t.TempDir())
-
 	if out, code := run(t, []string{"cache", "clear", "-json"}, nil); code != 0 ||
 		strings.TrimSpace(out) != `{"cleared":true}` {
 		t.Errorf("output = %s, code = %d", out, code)
@@ -148,10 +154,10 @@ func TestCacheClearEmptiesTheCache(t *testing.T) {
 }
 
 // built is the API of a builder, for a test, which stops on an error.
-func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
+func built(tb testing.TB, build func(cfg orbel.Config) (*orbel.App, error)) *orbel.App {
 	tb.Helper()
 
-	app, err := build()
+	app, err := build(orbeltest.Config(tb))
 	if err != nil {
 		tb.Fatal(err)
 	}

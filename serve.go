@@ -24,17 +24,16 @@ const (
 	pruneInterval     = time.Hour
 )
 
-// Run serves the API on HOST and PORT, 127.0.0.1:8000 by default, until ctx ends: then it lets the requests in
-// flight finish, for up to 10 seconds, and closes the database. Only this computer reaches the API unless HOST
-// says otherwise, such as HOST=0.0.0.0 in a container. The main function stops it on an interrupt or SIGTERM:
+// Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets
+// the requests in flight finish, for up to 10 seconds, and closes the database. Only this computer reaches the API
+// unless the Address says otherwise, such as 0.0.0.0:8000 in a container. The main function stops it on an
+// interrupt or SIGTERM:
 //
 //	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 //	defer stop()
 //	err := app.Run(ctx)
 func (a *App) Run(ctx context.Context) error {
-	address := net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000"))
-
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", address)
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", a.config.Address)
 	if err != nil {
 		return err
 	}
@@ -52,7 +51,7 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 
 	tasks.Go(func() { failed <- server.Serve(listener) })
 	tasks.Go(func() { a.pruneCache(ctx, pruneInterval) })
-	a.Log.InfoContext(ctx, "serving", "name", a.Name, "address", "http://"+listener.Addr().String())
+	a.config.Logger.InfoContext(ctx, "serving", "name", a.config.Name, "address", "http://"+listener.Addr().String())
 
 	served := waitServed(ctx, server, failed)
 
@@ -82,11 +81,11 @@ func (a *App) server(address string) *http.Server {
 	host, _, _ := net.SplitHostPort(address)
 
 	switch {
-	case loopback(host) && a.Debug:
+	case loopback(host) && a.config.Debug:
 		handler = a.localOnly()
-	case !loopback(host) && a.Debug:
-		a.Log.Warn("APP_DEBUG shows /docs, /openapi.json and the internal errors to every network: " +
-			"set APP_ENV=production, or HOST=127.0.0.1")
+	case !loopback(host) && a.config.Debug:
+		a.config.Logger.Warn("Debug (APP_DEBUG) shows /docs, /openapi.json and the internal errors to every network: " +
+			"turn it off (APP_ENV=production), or listen on 127.0.0.1 (HOST)")
 	}
 
 	return &http.Server{
@@ -133,8 +132,8 @@ func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
 	defer ticker.Stop()
 
 	for {
-		if err := a.Cache.Prune(ctx); err != nil && ctx.Err() == nil {
-			a.Log.WarnContext(ctx, "The expired entries of the cache could not be removed.", "error", err)
+		if err := a.cache.Prune(ctx); err != nil && ctx.Err() == nil {
+			a.config.Logger.WarnContext(ctx, "The expired entries of the cache could not be removed.", "error", err)
 		}
 
 		select {
@@ -146,9 +145,9 @@ func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
 }
 
 func (a *App) closeDB() error {
-	if a.DB == nil {
+	if a.db == nil {
 		return nil
 	}
 
-	return a.DB.Close()
+	return a.db.Close()
 }

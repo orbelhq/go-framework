@@ -25,6 +25,19 @@ type Migration struct {
 	AppliedAt string `json:"applied_at"`
 }
 
+// MigrateURL opens the database of the URL as OpenForMigrations does, applies the migrations of dir with Migrate
+// and closes it: orbel migrate, or a program that migrates its database as it starts.
+func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) {
+	db, dialect, err := OpenForMigrations(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+
+	applied, err := Migrate(ctx, db, dialect, dir)
+
+	return applied, errors.Join(err, db.Close())
+}
+
 // Migrate applies, in name order, each file of dir not applied yet, every one in a transaction. It returns the
 // names of the files it applied.
 func Migrate(ctx context.Context, db *sql.DB, dialect, dir string) ([]string, error) {

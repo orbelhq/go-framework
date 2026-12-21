@@ -32,8 +32,8 @@ type (
 	}
 )
 
-func avatars() (*orbel.App, error) {
-	app, err := orbel.New()
+func avatars(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,8 @@ func avatars() (*orbel.App, error) {
 }
 
 func TestAnImageIsUploadedWithItsFields(t *testing.T) {
-	client := orbeltest.New(t, avatars)
+	uploads := t.TempDir()
+	client := orbeltest.New(t, configured(avatars, uploadsIn(uploads)))
 	form := orbeltest.Form{"name": "Ada", "rank": 2, "avatar": orbeltest.File("ada.PNG", png)}
 	response := client.PostForm("/v1/avatars", form)
 	want(t, response, http.StatusCreated, body("data.name", "Ada"), body("data.rank", 2))
@@ -67,7 +68,7 @@ func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 		t.Fatalf("path = %q", path)
 	}
 
-	root, err := os.OpenRoot(os.Getenv("UPLOAD_PATH"))
+	root, err := os.OpenRoot(uploads)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,6 @@ func stored(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 }
 
 func TestAnUploadReportsWhatTheDiskRefuses(t *testing.T) {
-	app := built(t, orbel.New)
 	file, removeTemporary := stored(t, []byte("notes"))
 	notADir := filepath.Join(t.TempDir(), "uploads")
 
@@ -210,16 +210,13 @@ func TestAnUploadReportsWhatTheDiskRefuses(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("UPLOAD_PATH", notADir)
-
-	if _, err := app.Upload(file, "notes"); err == nil {
+	if _, err := built(t, configured(orbel.New, uploadsIn(notADir))).Upload(file, "notes"); err == nil {
 		t.Error("Upload() stored a file under a file")
 	}
 
-	t.Setenv("UPLOAD_PATH", t.TempDir())
 	removeTemporary()
 
-	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := built(t, orbel.New).Upload(file, "notes"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Upload() = %v, want the error of the missing temporary file", err)
 	}
 }
@@ -229,22 +226,27 @@ func TestAnUploadReportsAFolderItCannotWriteIn(t *testing.T) {
 		t.Skip("root writes in any folder")
 	}
 
-	app := built(t, orbel.New)
 	file, _ := stored(t, []byte("notes"))
 
 	// Write-only, the folder cannot be opened; read-only, no file can be created in it.
 	for _, mode := range []os.FileMode{0o300, 0o500} {
 		uploads := t.TempDir()
-		t.Setenv("UPLOAD_PATH", uploads)
 
 		if err := os.Mkdir(filepath.Join(uploads, "notes"), mode); err != nil {
 			t.Fatal(err)
 		}
 
+		app := built(t, configured(orbel.New, uploadsIn(uploads)))
+
 		if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
 			t.Errorf("Upload() in a folder of mode %o = %v, want a permission error", mode, err)
 		}
 	}
+}
+
+// uploadsIn keeps the uploads in the folder.
+func uploadsIn(dir string) func(cfg *orbel.Config) {
+	return func(cfg *orbel.Config) { cfg.UploadPath = dir }
 }
 
 func TestARouteWithoutFilesRefusesAMultipartForm(t *testing.T) {

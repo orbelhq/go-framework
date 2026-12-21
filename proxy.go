@@ -76,5 +76,5 @@ func remoteIP(remote string) netip.Addr {
 
 // isTrustedProxy tells whether the address is one of TRUSTED_PROXIES.
 func (a *App) isTrustedProxy(address netip.Addr) bool {
-	return slices.ContainsFunc(a.proxies, func(proxy netip.Prefix) bool { return proxy.Contains(address) })
+	return slices.ContainsFunc(a.config.TrustedProxies, func(proxy netip.Prefix) bool { return proxy.Contains(address) })
 }

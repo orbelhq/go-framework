@@ -29,20 +29,31 @@ type Client struct {
 	app *orbel.App
 }
 
-// New builds the API for the test, with its storage, uploads and cache in temporary folders that are removed after
-// the test.
-func New(tb testing.TB, build func() (*orbel.App, error)) *Client {
+// New builds the API for the test with the configuration of Config.
+func New(tb testing.TB, build func(orbel.Config) (*orbel.App, error)) *Client {
 	tb.Helper()
-	tb.Setenv("STORAGE_PATH", tb.TempDir())
-	tb.Setenv("UPLOAD_PATH", tb.TempDir())
-	tb.Setenv("CACHE_PATH", tb.TempDir())
 
-	app, err := build()
+	app, err := build(Config(tb))
 	if err != nil {
 		tb.Fatalf("cannot build the API: %v", err)
 	}
 
 	return &Client{tb: tb, app: app}
+}
+
+// Config is the configuration of .env and the environment, with the storage, the uploads and the cache in
+// temporary folders that are removed after the test.
+func Config(tb testing.TB) orbel.Config {
+	tb.Helper()
+
+	cfg, err := orbel.LoadConfig(".env")
+	if err != nil {
+		tb.Fatalf("cannot read the configuration: %v", err)
+	}
+
+	cfg.StoragePath, cfg.UploadPath, cfg.CachePath = tb.TempDir(), tb.TempDir(), tb.TempDir()
+
+	return cfg
 }
 
 // Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
