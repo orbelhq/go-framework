@@ -20,7 +20,9 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 		}
 
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/whoami", func(r *orbel.Request) (any, error) { return orbel.JSON{"id": r.RequestID()}, nil })
+			orbel.Get(r, "/whoami", func(r *orbel.Request, _ orbel.None) (any, error) {
+				return orbel.JSON{"id": r.RequestID()}, nil
+			})
 		})
 
 		return app, nil

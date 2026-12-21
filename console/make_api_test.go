@@ -84,7 +84,9 @@ func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
 func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
 	apiProject(t)
 	hasText(t, map[string][]string{
-		"routes/products.go": {"Input(products.CreateParams{})", "Input(products.UpdateParams{})"},
+		"routes/products.go": {
+			`orbel.Post(r, "/products", product.Create)`, `orbel.Patch(r, "/products/{id}", product.Update)`,
+		},
 		"internal/products/response.go": {
 			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,",
 			`Tags:   []string{"Ada"},`, "Active: true,",
@@ -214,7 +216,7 @@ func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
 
 	routes := read(t, "routes/order_items.go")
 
-	if !strings.Contains(routes, `r.Get("/order_items/{id}", orderItem.Get).`) {
+	if !strings.Contains(routes, `orbel.Get(r, "/order_items/{id}", orderItem.Get).`) {
 		t.Errorf("routes/order_items.go:\n%s", routes)
 	}
 

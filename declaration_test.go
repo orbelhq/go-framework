@@ -15,13 +15,13 @@ import (
 
 func TestARouteThatCannotBeCalledPanicsWhenDeclared(t *testing.T) {
 	cases := map[string]func(r *orbel.Router){
-		"unclosed":      func(r *orbel.Router) { r.Get("/users/{id", ok) },
-		"unopened":      func(r *orbel.Router) { r.Get("/users/id}", ok) },
-		"empty":         func(r *orbel.Router) { r.Get("/users/{}", ok) },
-		"nested":        func(r *orbel.Router) { r.Get("/users/{{id}}", ok) },
-		"repeated":      func(r *orbel.Router) { r.Get("/users/{id}/friends/{id}", ok) },
-		"twice":         func(r *orbel.Router) { r.Get("/users", ok); r.Get("/users/", ok) },
-		"same integers": func(r *orbel.Router) { r.Get("/users/{id}", ok); r.Get("/users/{user_id}", ok) },
+		"unclosed":      func(r *orbel.Router) { orbel.Get(r, "/users/{id", ok) },
+		"unopened":      func(r *orbel.Router) { orbel.Get(r, "/users/id}", ok) },
+		"empty":         func(r *orbel.Router) { orbel.Get(r, "/users/{}", ok) },
+		"nested":        func(r *orbel.Router) { orbel.Get(r, "/users/{{id}}", ok) },
+		"repeated":      func(r *orbel.Router) { orbel.Get(r, "/users/{id}/friends/{id}", ok) },
+		"twice":         func(r *orbel.Router) { orbel.Get(r, "/users", ok); orbel.Get(r, "/users/", ok) },
+		"same integers": func(r *orbel.Router) { orbel.Get(r, "/users/{id}", ok); orbel.Get(r, "/users/{user_id}", ok) },
 	}
 
 	for name, routes := range cases {
@@ -47,9 +47,9 @@ func TestRoutesThatRequestsCanTellApartAreDeclared(t *testing.T) {
 		}
 
 		app.Version(9, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/users/{id}", ok)
-			r.Get("/users/{slug}", ok)
-			r.Post("/users/{id}", ok)
+			orbel.Get(r, "/users/{id}", ok)
+			orbel.Get(r, "/users/{slug}", ok)
+			orbel.Post(r, "/users/{id}", ok)
 		})
 
 		return app, nil
@@ -128,7 +128,7 @@ func TestTwoToolsOfTheSameNamePanicWhenDeclared(t *testing.T) {
 	}()
 
 	app.Version(9, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users/{id}", ok).MCP()
-		r.Get("/users/id", ok).MCP()
+		orbel.Get(r, "/users/{id}", ok).MCP()
+		orbel.Get(r, "/users/id", ok).MCP()
 	})
 }

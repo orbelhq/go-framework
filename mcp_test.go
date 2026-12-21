@@ -31,21 +31,21 @@ func tools(cfg orbel.Config) (*orbel.App, error) {
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
 		users := data.NewStore[User](app.Storage())
 
-		r.Get("/users", func(r *orbel.Request) (any, error) {
-			page, err := users.Paginate(r.Context(), r.Page(), orbel.Input[Filter](r))
+		orbel.Get(r, "/users", func(r *orbel.Request, in Filter) (data.Page[UserResponse], error) {
+			page, err := users.Paginate(r.Context(), r.Page(), in)
 
 			return data.MapPage(page, newResponse), err
-		}).Summary("List the users").Input(Filter{}).Returns([]UserResponse{{ID: 1, Name: "Ada"}}).Paginated().MCP()
-		r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
+		}).Summary("List the users").Returns([]UserResponse{{ID: 1, Name: "Ada"}}).MCP()
+		orbel.Get(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
 			user, err := users.Find(r.Context(), r.ID())
 
 			return newResponse(user), err
 		}).MCP()
-		r.Post("/users", func(r *orbel.Request) (any, error) {
-			user, err := users.Create(r.Context(), orbel.Input[Signup](r))
+		orbel.Post(r, "/users", func(r *orbel.Request, in Signup) (any, error) {
+			user, err := users.Create(r.Context(), in)
 
 			return newResponse(user), err
-		}).Input(Signup{}).MCP()
+		}).MCP()
 	})
 
 	return app, nil

@@ -123,6 +123,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Routes are declared by typed handlers, `orbel.Get(r, "/users/{id}", user.Get)` and `orbel.Post`, `Put`,
+  `Patch`, `Delete`, with a handler `func(r *orbel.Request, in In) (Out, error)`. The type of the input gives the
+  rules of the route, so `Route.Input` and `orbel.Input[T]`, which panicked at the request on a wrong type, are
+  gone. The type of the output gives the schema of the response and the pagination (`data.Page[T]`), so
+  `Route.Paginated` is gone and `Returns` only gives the example. `orbel.None` is the input of a route that takes
+  none and the output of a 204, and a nil pointer answers 204 instead of `{"data": null}`. `orbel.Handler` is
+  `orbel.HandlerFunc[In, Out]`.
 - `data.Nullable[T]` is `nullable.Value[T]`, in its own package `github.com/orbelhq/go-framework/nullable`, and its
   `ValueType` method is gone.
 - A JSON body is decoded once, its numbers kept exact until the validation reads them by the kind of their field,

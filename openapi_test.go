@@ -71,7 +71,7 @@ type Note struct {
 func TestANullableFieldAcceptsNullInTheDocument(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Patch("/notes/{id}", func(*orbel.Request) (any, error) { return nil, nil }).Input(Note{})
+		orbel.Patch(r, "/notes/{id}", func(_ *orbel.Request, _ Note) (any, error) { return nil, nil })
 	})
 	encoded, err := json.Marshal(app.OpenAPI())
 	if err != nil {
@@ -112,7 +112,7 @@ func TestADateTimeIsADateTimeInTheDocument(t *testing.T) {
 
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Post("/meetings", func(*orbel.Request) (any, error) { return nil, nil }).Input(Meeting{})
+		orbel.Post(r, "/meetings", func(_ *orbel.Request, _ Meeting) (any, error) { return nil, nil })
 	})
 	encoded, _ := json.Marshal(app.OpenAPI())
 
