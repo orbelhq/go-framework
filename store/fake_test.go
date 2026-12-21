@@ -1,27 +1,27 @@
-package data_test
+package store_test
 
 import (
 	"regexp"
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/store"
 )
 
 func TestFakeValuesAreTheSameEveryTime(t *testing.T) {
-	first, second := &data.Fake{}, &data.Fake{}
+	first, second := &store.Fake{}, &store.Fake{}
 
 	if first.Name() != second.Name() || first.Email() != second.Email() {
 		t.Error("two fakes made different values")
 	}
 
-	fake := &data.Fake{}
+	fake := &store.Fake{}
 	checks := map[string]bool{
 		"email":    regexp.MustCompile(`^[a-z]+\.\d+@example\.com$`).MatchString(fake.Email()),
 		"sentence": regexp.MustCompile(`^[A-Z][a-z]+( [a-z]+){3}\.$`).MatchString(fake.Sentence(4)),
 		"date":     regexp.MustCompile(`^2026-\d\d-\d\d$`).MatchString(fake.Date()),
 		"number":   fake.Number(5, 5) == 5,
-		"pick":     data.Pick(fake, []string{"draft"}) == "draft",
+		"pick":     store.Pick(fake, []string{"draft"}) == "draft",
 	}
 
 	for name, ok := range checks {
@@ -35,7 +35,7 @@ func TestFakeValuesAreTheSameEveryTime(t *testing.T) {
 
 func TestFakeValuesDoNotChangeFromOneVersionToTheNext(t *testing.T) {
 	// The seeds of a project fill the same rows after an upgrade of Orbel.
-	fake := &data.Fake{}
+	fake := &store.Fake{}
 	bools := []bool{}
 
 	if name := fake.Name(); name != "Linus Kim" {
@@ -50,7 +50,7 @@ func TestFakeValuesDoNotChangeFromOneVersionToTheNext(t *testing.T) {
 		t.Errorf("Bool = %v, want %v", bools, want)
 	}
 
-	numbers := &data.Fake{}
+	numbers := &store.Fake{}
 	got := []int{}
 
 	for range 4 {
@@ -63,13 +63,13 @@ func TestFakeValuesDoNotChangeFromOneVersionToTheNext(t *testing.T) {
 }
 
 func TestAPageStartsAfterThePreviousOnes(t *testing.T) {
-	if offset := (data.PageRequest{Number: 3, Size: 20}).Offset(); offset != 40 {
+	if offset := (store.PageRequest{Number: 3, Size: 20}).Offset(); offset != 40 {
 		t.Errorf("Offset of page 3 = %d, want 40", offset)
 	}
 }
 
 func TestPickOfNoValueIsTheZeroValue(t *testing.T) {
-	if got := data.Pick(&data.Fake{}, []string{}); got != "" {
+	if got := store.Pick(&store.Fake{}, []string{}); got != "" {
 		t.Errorf("Pick = %q, want the zero value", got)
 	}
 }

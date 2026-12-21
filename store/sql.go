@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"context"
@@ -70,7 +70,7 @@ func (t sqlTable) Paginate(ctx context.Context, page PageRequest, q query) (Page
 		return Page[record]{}, err
 	}
 
-	return Page[record]{Items: rows, Total: total, Request: page}, nil
+	return Page[record]{Entries: rows, Total: total, Request: page}, nil
 }
 
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {

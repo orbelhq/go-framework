@@ -64,8 +64,8 @@ func (s schema) kind() (string, bool) {
 
 	kind, nullable := "string", false
 
-	for _, item := range types {
-		if name, ok := item.(string); ok && name == "null" {
+	for _, element := range types {
+		if name, ok := element.(string); ok && name == "null" {
 			nullable = true
 		} else if ok {
 			kind = name
@@ -92,8 +92,8 @@ func (s schema) bounds() []string {
 		rule  string
 		value *float64
 	}{
-		{"min", s.MinLength}, {"min", s.Minimum}, {"min", s.MinItems},
-		{"max", s.MaxLength}, {"max", s.Maximum}, {"max", s.MaxItems},
+		{"min", s.MinLength}, {"min", s.Minimum}, {"min", s.MinEntries},
+		{"max", s.MaxLength}, {"max", s.Maximum}, {"max", s.MaxEntries},
 	} {
 		if bound.value != nil {
 			rules = append(rules, bound.rule+"="+strconv.FormatFloat(*bound.value, 'f', -1, 64))

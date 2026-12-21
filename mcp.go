@@ -175,10 +175,10 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 
 	result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
 
-	var data map[string]any
+	var structured map[string]any
 
-	if json.Unmarshal(response.body.Bytes(), &data) == nil {
-		result.StructuredContent = data
+	if json.Unmarshal(response.body.Bytes(), &structured) == nil {
+		result.StructuredContent = structured
 	}
 
 	return result, nil

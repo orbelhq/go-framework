@@ -7,6 +7,11 @@ Patch releases never need one.
 
 Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framework@v0.12.0`), then:
 
+- The package `data` is `store`: import `github.com/orbelhq/go-framework/store`. `data.Store[T]` and
+  `data.NewStore[T]` are `store.Table[T]` and `store.NewTable[T]`; the other names keep theirs
+  (`store.Page`, `store.Storage`, `store.MapPage`, `store.SortBy`, `store.ErrConflict`, ...).
+- `Page.Items` is `Page.Entries`, and `orbel.Response.Data` is `orbel.Response.Body`. `Created(location, body)` is
+  unchanged.
 - `routes.API` takes the configuration: `func API(cfg orbel.Config) (*orbel.App, error)` calls `orbel.New(cfg)`.
   `cmd/api` reads it with `cfg, err := orbel.LoadConfig(".env")`, then `app, err := routes.API(cfg)`;
   `console.Run(routes.API, os.Args[1:])` and `orbeltest.New(t, routes.API)` stay as they are.
@@ -36,7 +41,7 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `validation` and `mcp` moved under `internal/`: a project that imported them uses the `validate` tags of its
   input struct and `Route.MCP()` instead.
 - `Route.Describe()` returns a `Description` (`Summary`, `Handler`, `Rules`) instead of three values.
-- `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `data.NewStore[T]`.
+- `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `store.NewTable[T]`.
 - `r.Session().Data["user_id"]` becomes a struct read with `r.Session().Decode(&account)`; `Sessions.Start` takes
   that struct.
 - `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions().End(ctx, r.Session())`.

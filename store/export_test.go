@@ -1,4 +1,4 @@
-package data
+package store
 
 // Row is a stored row, for the tests of the package.
 type Row = record

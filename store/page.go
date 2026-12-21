@@ -1,4 +1,4 @@
-package data
+package store
 
 // DefaultPageSize is the number of items of a page when ?per_page is missing; MaxPageSize is the most a page holds.
 const (
@@ -19,7 +19,7 @@ func (p PageRequest) Offset() int {
 
 // Page is one page of a list and the total number of items.
 type Page[T any] struct {
-	Items   []T
+	Entries []T
 	Total   int
 	Request PageRequest
 }
@@ -39,18 +39,18 @@ func (p Page[T]) Meta() Meta {
 	return Meta{Page: p.Request.Number, PerPage: p.Request.Size, Total: p.Total, LastPage: last}
 }
 
-// Data returns the items as any: the "data" of the response, beside its "meta".
-func (p Page[T]) Data() any {
-	return p.Items
+// Contents returns the items as any: the "data" of the response, beside its "meta".
+func (p Page[T]) Contents() any {
+	return p.Entries
 }
 
-// MapPage turns a page of models into a page of responses: data.MapPage(users, NewResponse).
+// MapPage turns a page of models into a page of responses: store.MapPage(users, NewResponse).
 func MapPage[T, U any](page Page[T], convert func(T) U) Page[U] {
-	items := make([]U, len(page.Items))
+	entries := make([]U, len(page.Entries))
 
-	for i, item := range page.Items {
-		items[i] = convert(item)
+	for i, entry := range page.Entries {
+		entries[i] = convert(entry)
 	}
 
-	return Page[U]{Items: items, Total: page.Total, Request: page.Request}
+	return Page[U]{Entries: entries, Total: page.Total, Request: page.Request}
 }

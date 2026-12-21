@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/cache"
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
 	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Version is the version of Orbel.
@@ -26,7 +26,7 @@ type App struct {
 	config   Config
 	db       *sql.DB
 	dialect  database.Dialect
-	storage  *data.Storage
+	storage  *store.Storage
 	cache    *cache.Cache
 	sessions *Sessions
 
@@ -38,7 +38,7 @@ type App struct {
 	toolsByName map[string]*Route
 	middlewares []Middleware
 	deprecated  map[int]deprecation
-	seeds       []func(ctx context.Context, seed *data.Seeder) error
+	seeds       []func(ctx context.Context, seed *store.Seeder) error
 	chain       http.Handler
 	buildChain  sync.Once
 	chainBuilt  atomic.Bool
@@ -60,7 +60,7 @@ func New(cfg Config) (*App, error) {
 	}
 
 	app := &App{
-		config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
+		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
 		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
 	}
 	app.sessions = &Sessions{store: cfg.SessionStore, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
@@ -94,7 +94,7 @@ func (a *App) useDatabase() error {
 	a.db, a.dialect = db, dialect
 
 	if a.config.StoreInDatabase {
-		a.storage = data.NewSQLStorage(db, dialect)
+		a.storage = store.NewSQLStorage(db, dialect)
 	}
 
 	return nil
@@ -119,8 +119,8 @@ func (a *App) Dialect() database.Dialect {
 	return a.dialect
 }
 
-// Storage returns where the stores keep their tables: data.NewStore[User](app.Storage()).
-func (a *App) Storage() *data.Storage {
+// Storage returns where the stores keep their tables: store.NewTable[User](app.Storage()).
+func (a *App) Storage() *store.Storage {
 	return a.storage
 }
 
@@ -147,13 +147,13 @@ func (a *App) Version(n int, routes func(r *Router, app *App)) {
 }
 
 // AddSeeds adds the seeds that orbel db seed runs: app.AddSeeds(users.Seed).
-func (a *App) AddSeeds(seeds ...func(ctx context.Context, seed *data.Seeder) error) {
+func (a *App) AddSeeds(seeds ...func(ctx context.Context, seed *store.Seeder) error) {
 	a.seeds = append(a.seeds, seeds...)
 }
 
 // Seed runs the seeds in the storage, until one fails, and returns the number of rows inserted in each table.
 func (a *App) Seed(ctx context.Context) (map[string]int, error) {
-	seeder := data.NewSeeder(a.storage)
+	seeder := store.NewSeeder(a.storage)
 
 	for _, seed := range a.seeds {
 		if err := seed(ctx, seeder); err != nil {

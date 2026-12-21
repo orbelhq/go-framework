@@ -31,8 +31,8 @@ type schema struct {
 	MaxLength  *float64          `json:"maxLength"`
 	Minimum    *float64          `json:"minimum"`
 	Maximum    *float64          `json:"maximum"`
-	MinItems   *float64          `json:"minItems"`
-	MaxItems   *float64          `json:"maxItems"`
+	MinEntries *float64          `json:"minItems"`
+	MaxEntries *float64          `json:"maxItems"`
 }
 
 type document struct {

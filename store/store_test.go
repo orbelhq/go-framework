@@ -1,4 +1,4 @@
-package data_test
+package store_test
 
 import (
 	"database/sql"
@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/store"
 	_ "modernc.org/sqlite"
 )
 
@@ -24,7 +24,7 @@ type bookFilter struct {
 	Price float64 `json:"price,omitempty"`
 }
 
-var first = data.PageRequest{Number: 1, Size: 10}
+var first = store.PageRequest{Number: 1, Size: 10}
 
 // sqlite opens a new SQLite database holding the table books, with a BLOB column cover.
 func sqlite(t *testing.T) *sql.DB {
@@ -47,7 +47,7 @@ func sqlite(t *testing.T) *sql.DB {
 }
 
 func TestAStoreFiltersByADecimalAndSortsTiesByID(t *testing.T) {
-	books := data.NewStore[Book](data.NewStorage(t.TempDir()))
+	books := store.NewTable[Book](store.NewStorage(t.TempDir()))
 
 	for _, title := range []string{"Dune", "Emma", "Ulysses"} {
 		price := 9.5
@@ -61,9 +61,9 @@ func TestAStoreFiltersByADecimalAndSortsTiesByID(t *testing.T) {
 		}
 	}
 
-	page, err := books.Paginate(t.Context(), first, bookFilter{Price: 9.5}, data.SortBy("price"))
-	if err != nil || len(page.Items) != 2 || page.Items[0].Title != "Dune" || page.Items[1].Title != "Emma" {
-		t.Errorf("Paginate(price 9.5) = %+v, %v, want Dune then Emma", page.Items, err)
+	page, err := books.Paginate(t.Context(), first, bookFilter{Price: 9.5}, store.SortBy("price"))
+	if err != nil || len(page.Entries) != 2 || page.Entries[0].Title != "Dune" || page.Entries[1].Title != "Emma" {
+		t.Errorf("Paginate(price 9.5) = %+v, %v, want Dune then Emma", page.Entries, err)
 	}
 
 	all, err := books.Paginate(t.Context(), first, nil)
@@ -73,7 +73,7 @@ func TestAStoreFiltersByADecimalAndSortsTiesByID(t *testing.T) {
 }
 
 func TestAStoreRefusesValuesThatAreNotAStruct(t *testing.T) {
-	books := data.NewStore[Book](data.NewStorage(t.TempDir()))
+	books := store.NewTable[Book](store.NewStorage(t.TempDir()))
 
 	if _, err := books.Paginate(t.Context(), first, "title"); err == nil {
 		t.Error("Paginate accepted a string as filter")
@@ -89,19 +89,19 @@ func TestAStoreRefusesValuesThatAreNotAStruct(t *testing.T) {
 }
 
 func TestAStoreReportsARowThatDoesNotFitItsModel(t *testing.T) {
-	storage := data.NewStorage(t.TempDir())
+	storage := store.NewStorage(t.TempDir())
 
-	if _, err := storage.Table("books").Insert(t.Context(), data.Row{"title": 7}); err != nil {
+	if _, err := storage.Table("books").Insert(t.Context(), store.Row{"title": 7}); err != nil {
 		t.Fatal(err)
 	}
 
-	books := data.NewStore[Book](storage)
+	books := store.NewTable[Book](storage)
 
 	if _, err := books.Paginate(t.Context(), first, nil); err == nil {
 		t.Error("Paginate hydrated a number into a string")
 	}
 
-	if _, err := books.Create(t.Context(), data.Row{"title": 8}); err == nil {
+	if _, err := books.Create(t.Context(), store.Row{"title": 8}); err == nil {
 		t.Error("Create hydrated a number into a string")
 	}
 }
@@ -114,7 +114,7 @@ func TestAStoreReportsTheErrorOfItsTable(t *testing.T) {
 
 	defer func() { _ = db.Close() }()
 
-	books := data.NewStore[Book](data.NewSQLStorage(db, database.SQLite))
+	books := store.NewTable[Book](store.NewSQLStorage(db, database.SQLite))
 
 	if _, err := books.Paginate(t.Context(), first, nil); err == nil {
 		t.Error("Paginate read a table that does not exist")
@@ -134,9 +134,9 @@ func TestAStoreReportsTheErrorOfItsTable(t *testing.T) {
 }
 
 func TestASeederStopsAtTheFirstRowItCannotInsert(t *testing.T) {
-	seeder := data.NewSeeder(data.NewStorage(t.TempDir()))
+	seeder := store.NewSeeder(store.NewStorage(t.TempDir()))
 
-	if err := seeder.Table(t.Context(), "books", 2, func(*data.Fake, int) any { return math.Inf(1) }); err == nil {
+	if err := seeder.Table(t.Context(), "books", 2, func(*store.Fake, int) any { return math.Inf(1) }); err == nil {
 		t.Error("Table inserted +Inf")
 	}
 
@@ -152,7 +152,7 @@ func TestATableNameMustBeSnakeCase(t *testing.T) {
 		}
 	}()
 
-	data.NewStorage(t.TempDir()).Table("Books")
+	store.NewStorage(t.TempDir()).Table("Books")
 }
 
 func TestUniqueReportsTheErrorOfItsTable(t *testing.T) {
@@ -162,15 +162,15 @@ func TestUniqueReportsTheErrorOfItsTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := data.NewStorage(dir).Unique(t.Context(), "books", "title", "Dune", 0); err == nil {
+	if _, err := store.NewStorage(dir).Unique(t.Context(), "books", "title", "Dune", 0); err == nil {
 		t.Error("Unique read a folder")
 	}
 }
 
 func TestExistsFindsTheRowOfAnID(t *testing.T) {
-	storage := data.NewStorage(t.TempDir())
+	storage := store.NewStorage(t.TempDir())
 
-	if _, err := storage.Table("books").Insert(t.Context(), data.Row{"title": "Dune"}); err != nil {
+	if _, err := storage.Table("books").Insert(t.Context(), store.Row{"title": "Dune"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -182,7 +182,7 @@ func TestExistsFindsTheRowOfAnID(t *testing.T) {
 }
 
 func TestAStoreCannotChangeOrDeleteAMissingModel(t *testing.T) {
-	books := data.NewStore[Book](data.NewStorage(t.TempDir()))
+	books := store.NewTable[Book](store.NewStorage(t.TempDir()))
 
 	if _, err := books.Update(t.Context(), 1, Book{Title: "Dune"}); !isNotFound(err) {
 		t.Errorf("Update of a missing book = %v, want a *NotFoundError", err)
@@ -194,7 +194,7 @@ func TestAStoreCannotChangeOrDeleteAMissingModel(t *testing.T) {
 }
 
 func isNotFound(err error) bool {
-	_, ok := errors.AsType[*data.NotFoundError](err)
+	_, ok := errors.AsType[*store.NotFoundError](err)
 
 	return ok
 }
@@ -205,9 +205,9 @@ func TestAFieldHiddenFromJSONCannotBeSortedBy(t *testing.T) {
 		Token string `json:"-"`
 	}
 
-	accounts := data.NewStore[Account](data.NewStorage(t.TempDir()))
+	accounts := store.NewTable[Account](store.NewStorage(t.TempDir()))
 
-	if _, err := accounts.Paginate(t.Context(), first, nil, data.SortBy("Token")); err == nil {
+	if _, err := accounts.Paginate(t.Context(), first, nil, store.SortBy("Token")); err == nil {
 		t.Error("a sort on a field hidden from JSON passed")
 	}
 }
@@ -217,19 +217,19 @@ func TestAStoreRefusesAFieldItsModelDoesNotHave(t *testing.T) {
 		Author string `json:"author"`
 	}
 
-	for name, store := range map[string]*data.Store[Book]{
-		"json": data.NewStore[Book](data.NewStorage(t.TempDir())),
-		"sql":  data.NewStore[Book](data.NewSQLStorage(sqlite(t), database.SQLite)),
+	for name, books := range map[string]*store.Table[Book]{
+		"json": store.NewTable[Book](store.NewStorage(t.TempDir())),
+		"sql":  store.NewTable[Book](store.NewSQLStorage(sqlite(t), database.SQLite)),
 	} {
-		if _, err := store.Paginate(t.Context(), first, search{Author: "Herbert"}); err == nil {
+		if _, err := books.Paginate(t.Context(), first, search{Author: "Herbert"}); err == nil {
 			t.Errorf("%s: a filter on a missing field passed", name)
 		}
 
-		if _, err := store.Paginate(t.Context(), first, nil, data.SortBy("-rank")); err == nil {
+		if _, err := books.Paginate(t.Context(), first, nil, store.SortBy("-rank")); err == nil {
 			t.Errorf("%s: a sort on a missing field passed", name)
 		}
 
-		if _, err := store.Paginate(t.Context(), first, nil, data.SortBy("-id")); err != nil {
+		if _, err := books.Paginate(t.Context(), first, nil, store.SortBy("-id")); err != nil {
 			t.Errorf("%s: a sort by id = %v", name, err)
 		}
 	}

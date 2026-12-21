@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"cmp"
@@ -94,7 +94,7 @@ func (t jsonTable) Paginate(ctx context.Context, page PageRequest, q query) (Pag
 	start := min(page.Offset(), len(matching))
 	end := min(start+page.Size, len(matching))
 
-	return Page[record]{Items: matching[start:end], Total: len(matching), Request: page}, nil
+	return Page[record]{Entries: matching[start:end], Total: len(matching), Request: page}, nil
 }
 
 // Insert stores a new row and returns it with its id.

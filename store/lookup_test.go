@@ -1,24 +1,24 @@
-package data_test
+package store_test
 
 import (
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // storages are a JSON storage and a SQLite one, for the tests that must hold on both.
-func storages(t *testing.T) map[string]*data.Storage {
+func storages(t *testing.T) map[string]*store.Storage {
 	t.Helper()
 
-	return map[string]*data.Storage{
-		"json": data.NewStorage(t.TempDir()), "sqlite": data.NewSQLStorage(sqlite(t), database.SQLite),
+	return map[string]*store.Storage{
+		"json": store.NewStorage(t.TempDir()), "sqlite": store.NewSQLStorage(sqlite(t), database.SQLite),
 	}
 }
 
 func TestFindManyReadsTheModelsOfTheIdsThatExist(t *testing.T) {
 	for name, storage := range storages(t) {
-		books := data.NewStore[Book](storage)
+		books := store.NewTable[Book](storage)
 
 		for _, title := range []string{"Dune", "Emma", "Ulysses"} {
 			if _, err := books.Create(t.Context(), Book{Title: title}); err != nil {
@@ -39,7 +39,7 @@ func TestFindManyReadsTheModelsOfTheIdsThatExist(t *testing.T) {
 
 func TestFindManyStopsOnAnError(t *testing.T) {
 	db := sqlite(t)
-	books := data.NewStore[Book](data.NewSQLStorage(db, database.SQLite))
+	books := store.NewTable[Book](store.NewSQLStorage(db, database.SQLite))
 	_ = db.Close()
 
 	if found, err := books.FindMany(t.Context(), []int{1}); err == nil {
@@ -48,20 +48,20 @@ func TestFindManyStopsOnAnError(t *testing.T) {
 }
 
 func TestFindManyStopsOnARowThatDoesNotFitTheModel(t *testing.T) {
-	storage := data.NewStorage(t.TempDir())
+	storage := store.NewStorage(t.TempDir())
 
-	if _, err := storage.Table("books").Insert(t.Context(), data.Row{"title": 7}); err != nil {
+	if _, err := storage.Table("books").Insert(t.Context(), store.Row{"title": 7}); err != nil {
 		t.Fatal(err)
 	}
 
-	if found, err := data.NewStore[Book](storage).FindMany(t.Context(), []int{1}); err == nil {
+	if found, err := store.NewTable[Book](storage).FindMany(t.Context(), []int{1}); err == nil {
 		t.Errorf("FindMany = %v, want the error of the title", found)
 	}
 }
 
 func TestFirstFindsTheFirstMatchingModel(t *testing.T) {
 	for name, storage := range storages(t) {
-		books := data.NewStore[Book](storage)
+		books := store.NewTable[Book](storage)
 
 		for _, title := range []string{"Emma", "Dune", "Emma"} {
 			if _, err := books.Create(t.Context(), Book{Title: title}); err != nil {
@@ -69,7 +69,7 @@ func TestFirstFindsTheFirstMatchingModel(t *testing.T) {
 			}
 		}
 
-		book, found, err := books.First(t.Context(), bookFilter{Title: "Emma"}, data.SortBy("-id"))
+		book, found, err := books.First(t.Context(), bookFilter{Title: "Emma"}, store.SortBy("-id"))
 		if err != nil || !found || book.ID != 3 {
 			t.Errorf("%s: First = %v, %v, %v", name, book, found, err)
 		}

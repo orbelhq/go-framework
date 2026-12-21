@@ -8,8 +8,8 @@ import (
 	"time"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/nullable"
+	"github.com/orbelhq/go-framework/store"
 )
 
 func TestReturnsDocumentsTheResponse(t *testing.T) {
@@ -131,6 +131,6 @@ func TestAnExampleJSONCannotEncodeHasNoSchemaOrNoExample(t *testing.T) {
 }
 
 // listUsers answers a page of users, for the schema of a page.
-func listUsers(*orbel.Request, orbel.None) (data.Page[UserResponse], error) {
-	return data.Page[UserResponse]{}, nil
+func listUsers(*orbel.Request, orbel.None) (store.Page[UserResponse], error) {
+	return store.Page[UserResponse]{}, nil
 }

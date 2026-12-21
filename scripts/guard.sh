@@ -29,8 +29,15 @@ for limit in 'maxDepth += 1$' 'maxConstructorParameters = 2$'; do
 	grep -qE "^[[:space:]]+$limit" internal/strictlint/walker.go || { echo "The limit $limit is missing from strictlint"; status=1; }
 done
 
+# A line added to strict-pending.txt is refused, unless git sees its file as the rename of a file the list held.
 if git cat-file -e "$base:strict-pending.txt" 2>/dev/null; then
-	added=$(git diff --unified=0 "$base" -- strict-pending.txt | grep -E '^\+[^+#]' || true)
+	diff=$(git diff --unified=0 "$base" -- strict-pending.txt)
+	renames=$(git diff --name-status -M "$base" | awk '$1 ~ /^R/ { print $2 " " $3 }')
+	added=$(printf '%s\n' "$diff" | awk -v renames="$renames" '
+		BEGIN { n = split(renames, pairs, "\n"); for (i = 1; i <= n; i++) { split(pairs[i], p, " "); from[p[2]] = p[1] } }
+		/^-[^-#]/ { removed[substr($0, 2)] = 1 }
+		/^\+[^+#]/ { added[substr($0, 2)] = 1 }
+		END { for (path in added) if (!((path in from) && (from[path] in removed))) print path }')
 	[ -z "$added" ] || { printf 'strict-pending.txt only shrinks; added:\n%s\n' "$added"; status=1; }
 fi
 

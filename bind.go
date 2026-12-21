@@ -107,15 +107,15 @@ func assignValue(target reflect.Value, value any) error {
 }
 
 // assignSlice fills a slice with the items of an array.
-func assignSlice(target reflect.Value, items []any) error {
+func assignSlice(target reflect.Value, elements []any) error {
 	if target.Kind() != reflect.Slice {
-		return jsonconv.Convert(items, target.Addr().Interface())
+		return jsonconv.Convert(elements, target.Addr().Interface())
 	}
 
-	slice := reflect.MakeSlice(target.Type(), len(items), len(items))
+	slice := reflect.MakeSlice(target.Type(), len(elements), len(elements))
 
-	for i, item := range items {
-		if err := assign(slice.Index(i), item); err != nil {
+	for i, element := range elements {
+		if err := assign(slice.Index(i), element); err != nil {
 			return err
 		}
 	}
@@ -134,13 +134,13 @@ func assignMap(target reflect.Value, members map[string]any) error {
 	object := reflect.MakeMapWithSize(target.Type(), len(members))
 
 	for key, member := range members {
-		item := reflect.New(target.Type().Elem()).Elem()
+		element := reflect.New(target.Type().Elem()).Elem()
 
-		if err := assign(item, member); err != nil {
+		if err := assign(element, member); err != nil {
 			return err
 		}
 
-		object.SetMapIndex(reflect.ValueOf(key).Convert(target.Type().Key()), item)
+		object.SetMapIndex(reflect.ValueOf(key).Convert(target.Type().Key()), element)
 	}
 
 	target.Set(object)

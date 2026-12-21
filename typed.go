@@ -14,7 +14,7 @@ type None struct{}
 
 // HandlerFunc answers a route: it gets the validated input In, and returns Out, which goes in {"data": ...}, or an
 // error. In is a struct with validate tags, read from the JSON body, a multipart form, or the query string of a
-// GET; None takes no input. Out gives the schema of the response: a data.Page[T] answers a page and reads
+// GET; None takes no input. Out gives the schema of the response: a store.Page[T] answers a page and reads
 // ?page= and ?per_page=, None and a nil pointer answer 204, and a *Response chooses its status and headers.
 type HandlerFunc[In, Out any] func(r *Request, in In) (Out, error)
 
@@ -65,7 +65,7 @@ func declare[In, Out any](r *Router, method, path string, handler HandlerFunc[In
 
 	output := reflect.TypeFor[Out]()
 	route.paginated = output.Implements(paginatedType)
-	route.output = dataType(output)
+	route.output = bodyType(output)
 
 	return route
 }
@@ -81,9 +81,9 @@ func result(output any) any {
 	return output
 }
 
-// dataType is the type of {"data": ...} for an output: the items of a page; nil when the output does not tell it,
+// bodyType is the type of {"data": ...} for an output: the items of a page; nil when the output does not tell it,
 // for None, a *Response or an interface.
-func dataType(output reflect.Type) reflect.Type {
+func bodyType(output reflect.Type) reflect.Type {
 	switch {
 	case output == noneType, output == responseType, output.Kind() == reflect.Interface:
 		return nil

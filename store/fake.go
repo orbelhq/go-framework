@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"crypto/sha256"
@@ -82,7 +82,7 @@ func (f *Fake) Date() string {
 	return time.Date(2026, 1, 1+f.Number(0, 364), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 }
 
-// Pick is one of the values: data.Pick(fake, []string{"draft", "published"}); the zero value when there is none.
+// Pick is one of the values: store.Pick(fake, []string{"draft", "published"}); the zero value when there is none.
 func Pick[T any](f *Fake, values []T) T {
 	if len(values) == 0 {
 		var zero T
