@@ -1,6 +1,8 @@
 package store_test
 
 import (
+	"errors"
+	"reflect"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -135,5 +137,19 @@ func TestTheSQLStorageReportsADeleteFromAMissingTable(t *testing.T) {
 
 	if _, err := storage.Table("posts").Delete(t.Context(), 1); err == nil {
 		t.Error("a missing table was deleted from")
+	}
+}
+
+func TestASQLTableQuotesItsName(t *testing.T) {
+	db := sqlite(t)
+	_, err := db.ExecContext(t.Context(), `CREATE TABLE "order" (id INTEGER PRIMARY KEY, name TEXT)`)
+	orders := store.NewSQLStorage(db, database.SQLite).Table("order")
+	row, insertErr := orders.Insert(t.Context(), store.Row{"name": "Ada"})
+	found, findErr := orders.Find(t.Context(), 1)
+
+	got := []any{row["id"], found["name"], errors.Join(err, insertErr, findErr)}
+
+	if !reflect.DeepEqual(got, []any{1, "Ada", nil}) {
+		t.Errorf("id, name, error = %v, want the row of the table named order", got)
 	}
 }

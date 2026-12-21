@@ -1,7 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -23,17 +26,22 @@ func SortBy(field string) Option {
 
 // check refuses a filter or a sort on a field that the model does not have.
 func (s *Table[T]) check(q query) error {
-	for field := range q.where {
-		if _, ok := s.kinds[field]; !ok {
-			return fmt.Errorf("store: %s has no field %q to filter by", s.name, field)
-		}
+	fields := slices.Collect(maps.Keys(q.where))
+
+	if i := slices.IndexFunc(fields, s.lacks); i >= 0 {
+		return fmt.Errorf("store: %s has no field %q to filter by", s.name, fields[i])
 	}
 
-	if field := strings.TrimPrefix(q.sort, "-"); field != "" && field != "id" {
-		if _, ok := s.kinds[field]; !ok {
-			return fmt.Errorf("store: %s has no field %q to sort by", s.name, field)
-		}
+	if field := cmp.Or(strings.TrimPrefix(q.sort, "-"), "id"); s.lacks(field) {
+		return fmt.Errorf("store: %s has no field %q to sort by", s.name, field)
 	}
 
 	return nil
+}
+
+// lacks tells whether the model has no field of that json name; every model has an id.
+func (s *Table[T]) lacks(field string) bool {
+	_, ok := s.kinds[field]
+
+	return !ok && field != "id"
 }

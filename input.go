@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/validation"
@@ -196,8 +195,7 @@ func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (
 
 // validate checks the input against the rules of the route, and answers 422 with the errors of each field.
 func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[string]any, error) {
-	id, _ := strconv.Atoi(r.PathValue("id"))
-	valid, errs, err := a.validator.Validate(r.Context(), raw, route.rules, id)
+	valid, errs, err := a.validator.Validate(r.Context(), raw, route.rules, route.ownID(r))
 	if err != nil || len(errs) == 0 {
 		return valid, err
 	}

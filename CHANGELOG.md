@@ -24,6 +24,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A SQL table name is quoted in every statement, as its columns already were: a model whose table is a reserved
+  word (`order`) works.
+- `Table.First` and the `unique` rule read at most one or two rows, without `COUNT(*)` over every matching row.
+- A `unique` rule leaves out the row of `{id}` only on a route whose path ends with `{id}`: `POST /users/{id}/aliases`
+  no longer accepts the email of user `{id}` as free.
 - Each middleware of `app.Use` is built once, at the first request, whatever the number of `Use` calls (each call
   built them all again); `app.Use` after the first request panics, as that middleware would never run.
 - The memory counter of `Throttle` keeps 100,000 clients apart per window at most: beyond, new clients share one
