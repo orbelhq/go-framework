@@ -1,19 +1,14 @@
 package console
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"go/ast"
-	"go/parser"
-	"go/token"
 	"io/fs"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -25,31 +20,43 @@ var (
 	sunsetDate  = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
-func runVersionNew(_ context.Context, c *cli) int {
+// changed is the result of a command that changes the code of the project: the files it wrote, the first created
+// ones then the updated ones, and what to do next.
+type changed struct {
+	Files   []string `json:"files"`
+	Next    string   `json:"next"`
+	created int
+}
+
+func (c changed) text() string {
+	var text []string
+
+	for i, file := range c.Files {
+		if i < c.created {
+			text = append(text, "Created: "+file)
+		} else {
+			text = append(text, "Updated: "+file)
+		}
+	}
+
+	return lines(append(text, c.Next)...)
+}
+
+func runVersionNew(_ context.Context, c *cli) (result, error) {
 	last := c.project.lastVersion()
 
 	if last == 0 {
-		c.line("No routes/v1.go: there is no version to start from.")
-
-		return 1
+		return nil, errors.New("no routes/v1.go: there is no version to start from")
 	}
 
 	file, err := c.project.copyVersion(last)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
 	next := fmt.Sprintf("Change in %s only what breaks clients; v%d keeps working.", file, last)
 
-	if c.json {
-		return c.print(map[string]any{"files": []string{file, apiFile}, "next": next})
-	}
-
-	c.line("Created: %s\nUpdated: %s\n%s", file, apiFile, next)
-
-	return 0
+	return changed{Files: []string{file, apiFile}, Next: next, created: 1}, nil
 }
 
 // lastVersion is the highest N of the files routes/vN.go, or 0 when there is none.
@@ -58,6 +65,10 @@ func (p project) lastVersion() int {
 	last := 0
 
 	for _, file := range files {
+		if info, err := fs.Stat(p.root.FS(), file); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+
 		if match := versionFile.FindStringSubmatch(filepath.Base(file)); match != nil {
 			n, _ := strconv.Atoi(match[1])
 			last = max(last, n)
@@ -67,63 +78,102 @@ func (p project) lastVersion() int {
 	return last
 }
 
-// copyVersion writes routes/vN+1.go from routes/vN.go, with its function VN+1, and registers it in routes/api.go.
+// copyVersion writes routes/vN+1.go from routes/vN.go, with its function VN renamed VN+1 and its documentation
+// following, and registers it in routes/api.go.
 func (p project) copyVersion(last int) (string, error) {
-	code, err := p.root.ReadFile(fmt.Sprintf("routes/v%d.go", last))
+	from := fmt.Sprintf("routes/v%d.go", last)
+
+	source, err := p.readSource(from)
 	if err != nil {
 		return "", err
 	}
 
-	next := last + 1
-	file := fmt.Sprintf("routes/v%d.go", next)
+	function := source.function(fmt.Sprintf("V%d", last))
 
-	for _, pattern := range []string{`\bV%d\b`, `\bversion %d\b`, `/v%d\b`} {
-		name := regexp.MustCompile(fmt.Sprintf(pattern, last))
-		code = name.ReplaceAll(code, []byte(strings.ReplaceAll(fmt.Sprintf(pattern, next), `\b`, "")))
+	if function == nil {
+		return "", fmt.Errorf("%s has no func V%d", from, last)
 	}
 
-	if err := p.writeGo(file, code); err != nil {
+	renameVersion(source, function, last)
+	file := fmt.Sprintf("routes/v%d.go", last+1)
+
+	if err := p.writeSource(file, source); err != nil {
 		return "", err
 	}
 
-	return file, p.registerVersion(next)
+	return file, p.registerVersion(last + 1)
+}
+
+// renameVersion renames the function VN and every use of it VN+1, and in its documentation the words VN,
+// version N and /vN.
+func renameVersion(source *goSource, function *ast.FuncDecl, last int) {
+	name, next := function.Name.Name, fmt.Sprintf("V%d", last+1)
+
+	ast.Inspect(source.file, func(node ast.Node) bool {
+		if ident, ok := node.(*ast.Ident); ok && ident.Name == name {
+			source.replace(ident, next)
+		}
+
+		return true
+	})
+
+	if function.Doc == nil {
+		return
+	}
+
+	words := regexp.MustCompile(fmt.Sprintf(`(\bV|\bversion |/v)%d\b`, last))
+
+	for _, comment := range function.Doc.List {
+		source.replace(comment, words.ReplaceAllString(comment.Text, fmt.Sprintf("${1}%d", last+1)))
+	}
 }
 
 // registerVersion adds app.Version(n, Vn) to routes/api.go, after the last version.
 func (p project) registerVersion(version int) error {
-	api, err := p.root.ReadFile(apiFile)
+	source, err := p.readSource(apiFile)
 	if err != nil {
 		return err
 	}
 
-	last := bytes.LastIndex(api, []byte("app.Version("))
+	versions := source.appCalls("Version", 0)
 
-	if last < 0 {
+	if len(versions) == 0 {
 		return errors.New("routes/api.go has no app.Version(...) line")
 	}
 
-	end := last + bytes.IndexByte(api[last:], '\n') + 1
-	line := fmt.Sprintf("\tapp.Version(%d, V%d)\n", version, version)
+	source.insert(versions[len(versions)-1].End(), fmt.Sprintf("\n\tapp.Version(%d, V%d)", version, version))
 
-	return p.writeGo(apiFile, slices.Concat(api[:end], []byte(line), api[end:]))
+	return p.writeSource(apiFile, source)
 }
 
-func runVersionDeprecate(_ context.Context, c *cli) int {
+// readSource reads and parses a Go file of the project.
+func (p project) readSource(file string) (*goSource, error) {
+	code, err := p.root.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+
+	return parseGo(file, code)
+}
+
+func runVersionDeprecate(_ context.Context, c *cli) (result, error) {
 	version, err := strconv.Atoi(c.argument(0, ""))
 	if err != nil {
-		c.line("Give the version to deprecate: orbel version deprecate -sunset=2027-07-01 1.")
-
-		return 2
+		return nil, usage("give the version to deprecate: orbel version deprecate -sunset=2027-07-01 1")
 	}
 
 	sunset, err := c.deprecate(version)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	return c.deprecated(version, sunset)
+	next := fmt.Sprintf("Every v%d response now carries the Deprecation header", version)
+
+	if !sunset.IsZero() {
+		next += " and Sunset " + sunset.Format(time.DateOnly)
+	}
+
+	return changed{Files: []string{apiFile}, Next: next + "."}, nil
 }
 
 // deprecate deprecates the version from today until the date of -sunset, and returns that date.
@@ -149,45 +199,29 @@ func (c *cli) sunsetDate() (time.Time, error) {
 	return time.Parse(time.DateOnly, c.sunset)
 }
 
-func (c *cli) deprecated(version int, sunset time.Time) int {
-	next := fmt.Sprintf("Every v%d response now carries the Deprecation header", version)
-
-	if !sunset.IsZero() {
-		next += " and Sunset " + sunset.Format(time.DateOnly)
-	}
-
-	if c.json {
-		return c.print(map[string]any{"files": []string{apiFile}, "next": next + "."})
-	}
-
-	c.line("Updated: %s\n%s.", apiFile, next)
-
-	return 0
-}
-
 // writeDeprecation writes app.Deprecate(n, since, sunset) in routes/api.go, after app.Version(n, ...), in place of an
-// earlier one.
+// earlier one, and imports time.
 func (p project) writeDeprecation(version int, since, sunset time.Time) error {
-	api, err := p.root.ReadFile(apiFile)
+	source, err := p.readSource(apiFile)
 	if err != nil {
 		return err
 	}
 
-	earlier := regexp.MustCompile(fmt.Sprintf(`(?m)^[ \t]*app\.Deprecate\(%d,.*\n`, version))
-	api = earlier.ReplaceAll(api, nil)
-	at := regexp.MustCompile(fmt.Sprintf(`(?m)^[ \t]*app\.Version\(%d,.*\n`, version)).FindIndex(api)
+	versions := source.appCalls("Version", version)
 
-	if at == nil {
+	if len(versions) == 0 {
 		return fmt.Errorf("routes/api.go has no app.Version(%d, ...) line: give a version of the API", version)
 	}
 
-	line := fmt.Sprintf("\tapp.Deprecate(%d, %s, %s)\n", version, dateCode(since), dateCode(sunset))
-
-	if api, err = withTimeImport(slices.Concat(api[:at[1]], []byte(line), api[at[1]:])); err != nil {
-		return err
+	for _, earlier := range source.appCalls("Deprecate", version) {
+		source.removeLine(earlier)
 	}
 
-	return p.writeGo(apiFile, api)
+	line := fmt.Sprintf("\n\tapp.Deprecate(%d, %s, %s)", version, dateCode(since), dateCode(sunset))
+	source.insert(versions[0].End(), line)
+	source.addImport("time")
+
+	return p.writeSource(apiFile, source)
 }
 
 // dateCode is the Go code of a date: time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC), or time.Time{} for none.
@@ -197,39 +231,4 @@ func dateCode(date time.Time) string {
 	}
 
 	return fmt.Sprintf("time.Date(%d, %d, %d, 0, 0, 0, 0, time.UTC)", date.Year(), date.Month(), date.Day())
-}
-
-// withTimeImport adds "time" to the imports of the code when it has none: in the import block, or in an import
-// of its own after the package clause.
-func withTimeImport(code []byte) ([]byte, error) {
-	files := token.NewFileSet()
-	file, err := parser.ParseFile(files, apiFile, code, parser.ImportsOnly)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, spec := range file.Imports {
-		if spec.Path.Value == `"time"` {
-			return code, nil
-		}
-	}
-
-	at, text := files.Position(file.Name.End()).Offset, "\n\nimport \"time\""
-
-	if block := importBlock(file.Decls); block != nil {
-		at, text = files.Position(block.Lparen).Offset+1, "\n\t\"time\""
-	}
-
-	return slices.Concat(code[:at], []byte(text), code[at:]), nil
-}
-
-// importBlock is the first import ( ... ) of the declarations, or nil.
-func importBlock(decls []ast.Decl) *ast.GenDecl {
-	for _, decl := range decls {
-		if block, ok := decl.(*ast.GenDecl); ok && block.Lparen.IsValid() {
-			return block
-		}
-	}
-
-	return nil
 }

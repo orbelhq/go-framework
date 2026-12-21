@@ -93,31 +93,35 @@ func (f field) CreateTag() string {
 	return f.Tag
 }
 
-func runMakeResource(_ context.Context, c *cli) int {
+// madeResource is the result of orbel make resource.
+type madeResource struct {
+	Files  []string `json:"files"`
+	Routes string   `json:"routes"`
+	path   string
+	table  string
+}
+
+func (m madeResource) text() string {
+	return lines(
+		"Created: "+strings.Join(m.Files, ", "),
+		fmt.Sprintf("Added %s to V1 in routes/v1.go: the routes are served under /v1/%s.", m.Routes, m.path),
+		fmt.Sprintf("With STORAGE_DRIVER=database, create the table: orbel make migration create_%s.", m.table),
+	)
+}
+
+func runMakeResource(_ context.Context, c *cli) (result, error) {
 	d, err := domainOf(c.args)
 	if err != nil {
-		c.line("%v. Usage: orbel make resource Product name:string price:float (types: string, int, float, bool, array)", err)
-
-		return 2
+		return nil, usage("%v. Usage: orbel make resource Product name:string price:float "+
+			"(types: string, int, float, bool, array)", err)
 	}
 
-	call := d.Routes + "(r, app)"
 	files, err := c.project.create(d)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string]any{"files": files, "routes": call})
-	}
-
-	c.line("Created: %s", strings.Join(files, ", "))
-	c.line("Added %s to V1 in routes/v1.go: the routes are served under /v1/%s.", call, d.Path)
-	c.line("With STORAGE_DRIVER=database, create the table: orbel make migration create_%s.", d.Table)
-
-	return 0
+	return madeResource{Files: files, Routes: d.Routes + "(r, app)", path: d.Path, table: d.Table}, nil
 }
 
 // domainOf reads make resource Product name:string price:float.

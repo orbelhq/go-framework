@@ -66,6 +66,8 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `orbel up`, `orbel logs` and `orbel down` take no arguments: `orbel logs -f api` becomes
   `docker compose logs --follow api`.
 - `config.Env.Bool(name, fallback)` returns an error for a value that is not a boolean.
+- A script that reads the errors of `orbel` on the standard output reads them on the standard error; with
+  `-json` it reads the key `error` of the JSON object. The messages start in lower case.
 - `console.New`, `console.Console` and `console.Runner` are no longer exported: `console.Run` is the command.
 - The console reads and writes inside the project folder only: the document of `orbel make api` and the file of
   `orbel openapi -output` are paths in the project, such as `docs/openapi.json`; an absolute path or a path with

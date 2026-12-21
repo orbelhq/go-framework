@@ -48,14 +48,14 @@ func TestVersionNewCopiesTheLastVersion(t *testing.T) {
 func TestVersionNewNeedsAVersionToCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if out, code := run(t, []string{"version", "new"}, nil); code != 1 || !strings.HasPrefix(out, "No routes/v1.go") {
+	if out, code := run(t, []string{"version", "new"}, nil); code != 1 || !strings.HasPrefix(out, "no routes/v1.go") {
 		t.Errorf("version new = %d %s", code, out)
 	}
 
 	project(t)
 	file(t, "routes/notes.go", "package routes\n")
 
-	if err := os.Mkdir("routes/v3.go", 0o750); err != nil {
+	if err := os.Mkdir("routes/v2.go", 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,11 +69,17 @@ func TestVersionNewStopsOnCodeThatIsNotGo(t *testing.T) {
 	project(t)
 	file(t, "routes/v1.go", "package routes\n\nfunc V1( {\n")
 
-	if out, code := run(t, []string{"version", "new"}, nil); code != 1 || !strings.HasPrefix(out, "routes/v2.go:") {
+	if out, code := run(t, []string{"version", "new"}, nil); code != 1 || !strings.HasPrefix(out, "routes/v1.go:3:10: ") {
 		t.Errorf("version new = %d %s", code, out)
 	}
 
 	file(t, "routes/v1.go", "package routes\n")
+
+	if out, code := run(t, []string{"version", "new"}, nil); code != 1 || out != "routes/v1.go has no func V1\n" {
+		t.Errorf("version new = %d %s", code, out)
+	}
+
+	file(t, "routes/v1.go", "package routes\n\nfunc V1() {}\n")
 
 	if err := os.Remove("routes/api.go"); err != nil {
 		t.Fatal(err)
@@ -141,7 +147,7 @@ func TestVersionDeprecateNeedsAKnownVersionAndADate(t *testing.T) {
 	project(t)
 
 	for args, want := range map[string]string{
-		"version deprecate":                       "Give the version to deprecate",
+		"version deprecate":                       "give the version to deprecate",
 		"version deprecate 3":                     "routes/api.go has no app.Version(3, ...) line",
 		"version deprecate -sunset=1st-of-July 1": "give the sunset date as YYYY-MM-DD",
 		"version deprecate -sunset=2027-13-01 1":  "month out of range",

@@ -1,11 +1,12 @@
 // Package console is the orbel command of a project: go run ./cmd/orbel routes, orbel make resource Product
 // name:string. Flags come before the arguments, as the flag package reads them: orbel make resource -json Product.
-// Every command prints JSON with -json, and exits with 0 on success, 1 on failure and 2 on a usage error.
+// Every command prints its result on the standard output, as one JSON object with -json, and its error on the
+// standard error, or as {"error": "..."} with -json. It exits with 0 on success, 1 on failure and 2 on a usage
+// error.
 package console
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -25,7 +26,7 @@ import (
 type command struct {
 	name        string
 	description string
-	run         func(ctx context.Context, c *cli) int
+	run         func(ctx context.Context, c *cli) (result, error)
 	flags       func(flags *flag.FlagSet, c *cli)
 }
 
@@ -44,9 +45,8 @@ type cli struct {
 	sunset  string
 	in      io.Reader
 	out     io.Writer
-	// shown holds the text that the command shows until it is flushed to out.
-	shown  strings.Builder
-	runner processRunner
+	errs    io.Writer
+	runner  processRunner
 	// streams runs the processes that use the terminal, such as docker compose logs --follow.
 	streams processRunner
 }
@@ -64,7 +64,7 @@ func Run(build func(orbel.Config) (*orbel.App, error), args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	console := newCLI(app, args, os.Stdout, execRunner)
+	console := newCLI(app, args, os.Stdout, os.Stderr, execRunner)
 	console.streams = streamRunner
 
 	return console.Run(ctx)
@@ -80,36 +80,35 @@ func loadAPI(build func(orbel.Config) (*orbel.App, error)) (*orbel.App, error) {
 	return build(cfg)
 }
 
-// newCLI returns a console that writes to out and runs processes with runner.
-func newCLI(app *orbel.App, args []string, out io.Writer, runner processRunner) *cli {
-	return &cli{app: app, args: args, in: os.Stdin, out: out, runner: runner, streams: runner}
+// newCLI returns a console that writes its results to out and its errors to errs, and runs processes with runner.
+func newCLI(app *orbel.App, args []string, out, errs io.Writer, runner processRunner) *cli {
+	return &cli{app: app, args: args, in: os.Stdin, out: out, errs: errs, runner: runner, streams: runner}
 }
 
-func (c *cli) stream(process *exec.Cmd) int {
+// streamed is the output of a process that used the terminal, or why it could not start.
+type streamed struct {
+	Output string `json:"output"`
+}
+
+func (s streamed) text() string {
+	return s.Output
+}
+
+func (c *cli) stream(process *exec.Cmd) (result, error) {
 	output, code := c.streams(process)
-	c.show(output)
 
-	return code
-}
-
-// Run runs the command in the project of the working directory, shows its output and returns its exit code.
-func (c *cli) Run(ctx context.Context) int {
-	code := c.dispatch(ctx)
-
-	if err := c.flush(); err != nil {
-		return 1
+	if code != 0 {
+		return streamed{Output: output}, exitCode(code)
 	}
 
-	return code
+	return streamed{Output: output}, nil
 }
 
-// dispatch runs the command named by the arguments in the project of the working directory.
-func (c *cli) dispatch(ctx context.Context) int {
+// Run runs the command in the project of the working directory, writes its result and returns its exit code.
+func (c *cli) Run(ctx context.Context) int {
 	root, err := os.OpenRoot(".")
 	if err != nil {
-		c.line("Cannot open the folder of the project: %v", err)
-
-		return 1
+		return c.render(nil, fmt.Errorf("cannot open the folder of the project: %w", err))
 	}
 
 	defer func() { _ = root.Close() }()
@@ -123,18 +122,17 @@ func (c *cli) dispatch(ctx context.Context) int {
 	command, rest, found := find(c.args)
 
 	if !found {
-		c.line("Unknown command %q. Run orbel list.", c.args[0])
-
-		return 2
+		return c.render(nil, usage("unknown command %q: run orbel list", c.args[0]))
 	}
 
 	return c.runCommand(ctx, command, rest)
 }
 
-// runCommand reads the flags of the command, then runs it with the arguments that follow them.
+// runCommand reads the flags of the command, then runs it with the arguments that follow them. The flag package
+// writes the usage and the errors of the flags to the error output.
 func (c *cli) runCommand(ctx context.Context, command command, args []string) int {
 	flags := flag.NewFlagSet("orbel "+command.name, flag.ContinueOnError)
-	flags.SetOutput(c.out)
+	flags.SetOutput(c.errs)
 	flags.BoolVar(&c.json, "json", false, "print one JSON object")
 
 	if command.flags != nil {
@@ -152,7 +150,7 @@ func (c *cli) runCommand(ctx context.Context, command command, args []string) in
 
 	c.args = flags.Args()
 
-	return command.run(ctx, c)
+	return c.render(command.run(ctx, c))
 }
 
 // find is the command whose words start the arguments, the longest one: migrate status before migrate.
@@ -172,117 +170,25 @@ func find(args []string) (command, []string, bool) {
 	return best, args[bestWords:], bestWords > 0
 }
 
-func runList(_ context.Context, c *cli) int {
-	sorted := slices.SortedFunc(slices.Values(commands()), func(a, b command) int {
-		return strings.Compare(a.name, b.name)
-	})
-
-	if c.json {
-		var list []map[string]string
-
-		for _, command := range sorted {
-			list = append(list, map[string]string{"name": command.name, "description": command.description})
-		}
-
-		return c.print(map[string]any{"version": orbel.Version, "commands": list})
-	}
-
-	c.line("Orbel %s", orbel.Version)
-	c.line("")
-
-	rows := make([][]string, len(sorted))
-
-	for i, command := range sorted {
-		rows[i] = []string{"  " + command.name, command.description}
-	}
-
-	c.table(rows)
-
-	return 0
+// cleared is the result of orbel cache clear.
+type cleared struct {
+	Cleared bool `json:"cleared"`
 }
 
-func runRoutes(_ context.Context, c *cli) int {
-	var routes []map[string]any
-
-	for route := range c.app.Routes() {
-		description := route.Describe()
-		routes = append(routes, map[string]any{
-			"method": route.Method, "path": route.Path, "version": route.Version,
-			"handler": description.Handler, "summary": description.Summary, "rules": description.Rules,
-		})
-	}
-
-	if c.json {
-		return c.print(map[string]any{"routes": routes})
-	}
-
-	rows := [][]string{{"METHOD", "PATH", "VERSION", "HANDLER", "SUMMARY"}}
-
-	for _, route := range routes {
-		rows = append(rows, []string{
-			fmt.Sprint(route["method"]), fmt.Sprint(route["path"]), fmt.Sprint(route["version"]),
-			fmt.Sprint(route["handler"]), fmt.Sprint(route["summary"]),
-		})
-	}
-
-	c.table(rows)
-
-	return 0
+func (cleared) text() string {
+	return lines("Cache cleared.")
 }
 
-func runOpenAPI(_ context.Context, c *cli) int {
-	// The document holds strings, booleans, maps, slices and finite numbers (rules refuse Inf and NaN): it encodes.
-	document, _ := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
-
-	if c.output != "" {
-		return c.writeOutput(c.output, append(document, '\n'))
-	}
-
-	c.line("%s", document)
-
-	return 0
-}
-
-func (c *cli) writeOutput(file string, content []byte) int {
-	if err := c.project.root.WriteFile(file, content, 0o600); err != nil {
-		c.line("Cannot write %q: %v", file, err)
-
-		return 1
-	}
-
-	if c.json {
-		return c.print(map[string]string{"written": file})
-	}
-
-	c.line("Written: %s", file)
-
-	return 0
-}
-
-func runCacheClear(ctx context.Context, c *cli) int {
+func runCacheClear(ctx context.Context, c *cli) (result, error) {
 	if err := c.app.Cache().Clear(ctx); err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string]bool{"cleared": true})
-	}
-
-	c.line("Cache cleared.")
-
-	return 0
+	return cleared{Cleared: true}, nil
 }
 
-func runServe(ctx context.Context, c *cli) int {
-	if err := c.app.Run(ctx); err != nil {
-		c.line("%v", err)
-
-		return 1
-	}
-
-	return 0
+func runServe(ctx context.Context, c *cli) (result, error) {
+	return nil, c.app.Run(ctx)
 }
 
 // argument is the argument at index i of the command line, or fallback when there is none.

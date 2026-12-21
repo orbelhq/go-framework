@@ -1,7 +1,6 @@
 package console
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,33 +49,35 @@ type document struct {
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
 // internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
-func runMakeAPI(_ context.Context, c *cli) int {
+func runMakeAPI(_ context.Context, c *cli) (result, error) {
 	file := c.argument(0, "openapi.json")
 	domains, err := c.project.readDomains(file)
 	if err != nil {
-		c.line("%v. Usage: orbel make api openapi.json", err)
-
-		return 2
+		return nil, usage("%v. Usage: orbel make api openapi.json", err)
 	}
 
 	created, skipped, err := c.project.writeDomains(domains)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string]any{"created": created, "skipped": skipped})
+	return madeAPI{Created: created, Skipped: skipped}, nil
+}
+
+// madeAPI is the result of orbel make api: the domains it created and those already there.
+type madeAPI struct {
+	Created []string `json:"created"`
+	Skipped []string `json:"skipped"`
+}
+
+func (m madeAPI) text() string {
+	text := lines("Created: " + listOr(m.Created, "nothing"))
+
+	if len(m.Skipped) > 0 {
+		text += lines("Already there: " + strings.Join(m.Skipped, ", "))
 	}
 
-	c.line("Created: %s", listOr(created, "nothing"))
-
-	if len(skipped) > 0 {
-		c.line("Already there: %s", strings.Join(skipped, ", "))
-	}
-
-	return 0
+	return text
 }
 
 // readDomains reads the domains of the OpenAPI document, in the order of their paths.
@@ -151,8 +152,8 @@ func listOr(names []string, empty string) string {
 	return strings.Join(names, ", ")
 }
 
-// addRoutes adds the call to the function of the version in routes/v<N>.go, which it creates, with its line in
-// routes/api.go, for a new version.
+// addRoutes adds the call at the end of the function of the version in routes/v<N>.go, which it creates, with its
+// line in routes/api.go, for a new version.
 func (p project) addRoutes(version int, call string) error {
 	file := fmt.Sprintf("routes/v%d.go", version)
 
@@ -161,18 +162,20 @@ func (p project) addRoutes(version int, call string) error {
 		return err
 	}
 
-	head := fmt.Sprintf("func V%d(r *orbel.Router, app *orbel.App) {\n", version)
-	start := bytes.Index(code, []byte(head))
+	source, err := parseGo(file, code)
+	if err != nil {
+		return err
+	}
 
-	if start < 0 {
+	function := source.function(fmt.Sprintf("V%d", version))
+
+	if function == nil {
 		return fmt.Errorf("%s has no func V%d", file, version)
 	}
 
-	body := start + len(head) - 1
-	end := body + bytes.Index(code[body:], []byte("\n}\n")) + 1
-	code = slices.Concat(code[:end], []byte("\t"+call+"\n"), code[end:])
+	source.appendTo(function, call)
 
-	return p.writeGo(file, code)
+	return p.writeSource(file, source)
 }
 
 // versionCode is the code of the routes of the version, new when the file does not exist yet.
@@ -194,6 +197,16 @@ func (p project) newVersion(version int) ([]byte, error) {
 	return fmt.Appendf(nil, "package routes\n\nimport orbel \"github.com/orbelhq/go-framework\"\n\n"+
 		"// V%[1]d is version %[1]d of the API: every route is served under /v%[1]d. One line per domain.\n"+
 		"func V%[1]d(r *orbel.Router, app *orbel.App) {\n}\n", version), nil
+}
+
+// writeSource writes the code of the source, changed and formatted, at the path of the project.
+func (p project) writeSource(file string, source *goSource) error {
+	code, err := source.source()
+	if err != nil {
+		return err
+	}
+
+	return p.root.WriteFile(file, code, 0o600)
 }
 
 // writeGo writes the code, formatted, at the path of the project.

@@ -69,3 +69,32 @@ func TestAFailedCheckIsAnErrorOfTheTool(t *testing.T) {
 		t.Errorf("mcp = %s, want the check reported as an error", answers[0])
 	}
 }
+
+func TestAnMCPServerWithoutMessagesPrintsNothing(t *testing.T) {
+	var out bytes.Buffer
+
+	console := New(nil, []string{"mcp", "-json"}, &out, nil)
+	console.in = strings.NewReader("")
+
+	if code := console.Run(t.Context()); code != 0 || out.Len() != 0 {
+		t.Errorf("mcp -json = %d %q, want nothing", code, out.String())
+	}
+}
+
+func TestAnMCPLineTooLongIsAnError(t *testing.T) {
+	var out bytes.Buffer
+
+	console := New(nil, []string{"mcp", "-json"}, &out, nil)
+	console.in = strings.NewReader(strings.Repeat("x", 1<<20+1))
+
+	code := console.Run(t.Context())
+	if code != 1 || !strings.Contains(out.String(), `"error":"bufio.Scanner: token too long"`) {
+		t.Errorf("mcp = %d %s", code, out.String())
+	}
+}
+
+func TestAnExitCodeTellsItsStatus(t *testing.T) {
+	if got := exitCode(3).Error(); got != "exit status 3" {
+		t.Errorf("Error = %q", got)
+	}
+}

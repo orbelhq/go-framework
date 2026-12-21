@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -71,36 +72,38 @@ type checked struct {
 	Output   string `json:"output"`
 }
 
-func runCheck(ctx context.Context, c *cli) int {
-	var results []checked
+// checkedAll is the result of orbel check. Without -json, each step is shown as it ends.
+type checkedAll struct {
+	Passed bool      `json:"passed"`
+	Steps  []checked `json:"steps"`
+}
 
-	passed := true
+func (checkedAll) text() string {
+	return ""
+}
+
+func runCheck(ctx context.Context, c *cli) (result, error) {
+	all := checkedAll{Passed: true}
 
 	for _, step := range checkSteps(ctx) {
 		result := c.check(step)
-		passed = passed && result.Passed
-		results = append(results, result)
+		all.Passed = all.Passed && result.Passed
+		all.Steps = append(all.Steps, result)
 
 		if c.json {
 			continue
 		}
 
-		c.report(result)
-
-		if err := c.flush(); err != nil {
-			return 1
+		if _, err := io.WriteString(c.out, result.text()); err != nil {
+			return nil, err
 		}
 	}
 
-	if c.json && c.print(map[string]any{"passed": passed, "steps": results}) != 0 {
-		return 1
+	if !all.Passed {
+		return all, exitCode(1)
 	}
 
-	if passed {
-		return 0
-	}
-
-	return 1
+	return all, nil
 }
 
 // check runs the process of the step.
@@ -111,14 +114,11 @@ func (c *cli) check(step step) checked {
 	return checked{Name: step.name, Passed: passed, ExitCode: code, Output: output}
 }
 
-// report shows the result of a step: its output when it failed.
-func (c *cli) report(result checked) {
-	if result.Passed {
-		c.line("✓ %s", result.Name)
-
-		return
+// text is the line of a step, and its output when it failed.
+func (c checked) text() string {
+	if c.Passed {
+		return lines("✓ " + c.Name)
 	}
 
-	c.line("✗ %s", result.Name)
-	c.line("%s", result.Output)
+	return lines("✗ "+c.Name, strings.TrimRight(c.Output, "\n"))
 }

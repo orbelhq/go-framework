@@ -99,6 +99,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - The rules of an input are compiled once, when the route is declared, into one typed field each: a request reads
   them without parsing a tag, and the OpenAPI document, the MCP tools and `make api` read their JSON Schema from one
   place. `orbel routes` lists the rules of a field kind first, in a fixed order: `string,email,required,max=80`.
+- The console writes the errors of a command on the standard error, and the result alone on the standard output.
+  With `-json`, a failure prints `{"error": "..."}` too, with what the command did before it failed (`orbel migrate
+  -json` lists the migrations applied before the one that failed), so the output is always one JSON object. The
+  messages of the errors start in lower case.
+- `make resource`, `make api`, `version new` and `version deprecate` change `routes/*.go` through their syntax
+  tree instead of searching their text: a function `V1` declared with other parameter names, a comment that
+  mentions `app.Version(...)` or `app.Deprecate(...)`, and a `/v1` inside a string or a comment of the body no
+  longer lead to a wrong edit. An error of syntax in `routes/*.go` gives its line and column.
+- `orbel mcp` ends with an error on an input line longer than 1 MiB instead of stopping without a word.
+
 - A `POST` that returns a plain value answers `200`: a handler that creates a resource returns
   `orbel.Created(r.Location(user.ID), NewResponse(user))` for `201` with its `Location`. The result is no longer
   encoded twice to look for an `id`.
