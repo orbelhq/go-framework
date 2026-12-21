@@ -2,7 +2,6 @@ package validation
 
 import (
 	"fmt"
-	"math"
 	"mime/multipart"
 	"slices"
 	"strconv"
@@ -76,80 +75,108 @@ type Field struct {
 	Unique, Exists string
 }
 
+// kindsByRule and formatsByRule are the kind and the format of each name of a validate tag.
+var (
+	kindsByRule   = inverse(kindRules)
+	formatsByRule = inverse(formatRules)
+)
+
+// argumentSetters add the rules that take an argument, and say what is wrong with it.
+var argumentSetters = map[string]func(f *Field, rule, argument string) string{
+	"min": (*Field).setBound, "max": (*Field).setBound, "oneof": (*Field).setOneOf,
+	"unique": (*Field).setTable, "exists": (*Field).setTable,
+}
+
+// inverse maps each value of a map with distinct values to its key.
+func inverse[K, V comparable](names map[K]V) map[V]K {
+	keys := make(map[V]K, len(names))
+
+	for key, name := range names {
+		keys[name] = key
+	}
+
+	return keys
+}
+
 // Parse compiles the validate tag of a field, "required,max=80,oneof=draft published". It panics on an unknown
 // rule or a wrong argument: rules are written in the code, so a typo stops the API when it starts.
 func Parse(name, tag string) Field {
 	f := Field{Name: name}
 
 	for part := range strings.SplitSeq(tag, ",") {
-		rule, argument, _ := strings.Cut(strings.TrimSpace(part), "=")
-
-		if rule == "" {
-			continue
-		}
-
-		if problem := f.set(rule, argument); problem != "" {
-			panic(fmt.Sprintf("validation: %s in %q", problem, tag))
-		}
+		f.apply(tag, part)
 	}
 
 	return f
 }
 
+// apply adds one rule of the tag to the field, "max=80"; an empty rule adds nothing.
+func (f *Field) apply(tag, part string) {
+	rule, argument, _ := strings.Cut(strings.TrimSpace(part), "=")
+
+	if problem := f.set(rule, argument); problem != "" {
+		panic(fmt.Sprintf("validation: %s in %q", problem, tag))
+	}
+}
+
 // set adds one rule to the field, or says what is wrong with it.
 func (f *Field) set(rule, argument string) string {
-	if kind, ok := lookup(kindRules, rule); ok {
-		f.Kind = kind
-
-		return ""
-	}
-
-	if format, ok := lookup(formatRules, rule); ok {
-		f.Format = format
-
-		return ""
-	}
-
-	flags := map[string]*bool{"required": &f.Required, "nullable": &f.Nullable, "lowercase": &f.Lowercase}
-
-	if flag, ok := flags[rule]; ok {
-		*flag = true
-
+	if rule == "" || f.setName(rule) {
 		return ""
 	}
 
 	return f.setArgument(rule, argument)
 }
 
+// setName sets a rule without argument, a kind, a format or a flag, and tells whether the rule is one of them.
+func (f *Field) setName(rule string) bool {
+	return f.setKind(rule) || f.setFormat(rule) || f.setFlag(rule)
+}
+
+// setKind sets the kind of a rule such as integer, and tells whether the rule is a kind.
+func (f *Field) setKind(rule string) bool {
+	kind, ok := kindsByRule[rule]
+	if ok {
+		f.Kind = kind
+	}
+
+	return ok
+}
+
+// setFormat sets the format of a rule such as email, and tells whether the rule is a format.
+func (f *Field) setFormat(rule string) bool {
+	format, ok := formatsByRule[rule]
+	if ok {
+		f.Format = format
+	}
+
+	return ok
+}
+
+// setFlag sets required, nullable or lowercase, and tells whether the rule is one of them.
+func (f *Field) setFlag(rule string) bool {
+	flag, ok := map[string]*bool{"required": &f.Required, "nullable": &f.Nullable, "lowercase": &f.Lowercase}[rule]
+	if ok {
+		*flag = true
+	}
+
+	return ok
+}
+
 // setArgument adds a rule that takes an argument: min, max, oneof, unique or exists.
 func (f *Field) setArgument(rule, argument string) string {
-	switch rule {
-	case "min", "max":
-		return f.setBound(rule, argument)
-	case "oneof":
-		f.OneOf = strings.Fields(argument)
-
-		return missingIf(len(f.OneOf) == 0, "oneof needs its values, such as oneof=draft published")
-	case "unique", "exists":
-		return f.setTable(rule, argument)
+	setter, known := argumentSetters[rule]
+	if !known {
+		return "unknown validation rule " + strconv.Quote(rule)
 	}
 
-	return "unknown validation rule " + strconv.Quote(rule)
+	return setter(f, rule, argument)
 }
 
-func lookup[K comparable](names map[K]string, rule string) (K, bool) {
-	for key, name := range names {
-		if name == rule {
-			return key, true
-		}
-	}
-
-	return *new(K), false
-}
-
-func missingIf(fails bool, message string) string {
-	if fails {
-		return message
+// when is the text when the condition holds, "" otherwise.
+func when(holds bool, text string) string {
+	if holds {
+		return text
 	}
 
 	return ""
@@ -158,17 +185,20 @@ func missingIf(fails bool, message string) string {
 // setBound reads min=80 or max=80: a finite number.
 func (f *Field) setBound(rule, argument string) string {
 	number, err := strconv.ParseFloat(argument, 64)
-	if err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
+	if err != nil || !isFinite(number) {
 		return rule + " takes a number, such as " + rule + "=80, not " + strconv.Quote(argument)
 	}
 
-	if rule == "min" {
-		f.Min = &number
-	} else {
-		f.Max = &number
-	}
+	*map[string]**float64{"min": &f.Min, "max": &f.Max}[rule] = &number
 
 	return ""
+}
+
+// setOneOf reads oneof=draft published: the values, separated by spaces.
+func (f *Field) setOneOf(_, argument string) string {
+	f.OneOf = strings.Fields(argument)
+
+	return when(len(f.OneOf) == 0, "oneof needs its values, such as oneof=draft published")
 }
 
 // setTable reads unique=users or exists=venues: a table name in snake_case.
@@ -177,57 +207,31 @@ func (f *Field) setTable(rule, table string) string {
 		return rule + " takes a table name in snake_case, such as " + rule + "=users, not " + strconv.Quote(table)
 	}
 
-	if rule == "unique" {
-		f.Unique = table
-	} else {
-		f.Exists = table
-	}
+	*map[string]*string{"unique": &f.Unique, "exists": &f.Exists}[rule] = table
 
 	return ""
 }
 
 // Tag is the field as a validate tag, its kind first: "string,required,max=80", for orbel routes.
 func (f Field) Tag() string {
-	rules := []string{f.Kind.Rule(), f.Format.Rule()}
-
-	for _, flag := range []struct {
-		on   bool
-		rule string
-	}{{f.Required, "required"}, {f.Nullable, "nullable"}, {f.Lowercase, "lowercase"}} {
-		if flag.on {
-			rules = append(rules, flag.rule)
-		}
-	}
-
-	rules = append(rules, f.boundTags()...)
-
-	if len(f.OneOf) > 0 {
-		rules = append(rules, "oneof="+strings.Join(f.OneOf, " "))
-	}
-
-	for _, table := range []string{"unique=" + f.Unique, "exists=" + f.Exists} {
-		if !strings.HasSuffix(table, "=") {
-			rules = append(rules, table)
-		}
+	rules := []string{
+		f.Kind.Rule(), f.Format.Rule(),
+		when(f.Required, "required"), when(f.Nullable, "nullable"), when(f.Lowercase, "lowercase"),
+		boundTag("min=", f.Min), boundTag("max=", f.Max),
+		when(len(f.OneOf) > 0, "oneof="+strings.Join(f.OneOf, " ")),
+		when(f.Unique != "", "unique="+f.Unique), when(f.Exists != "", "exists="+f.Exists),
 	}
 
 	return strings.Join(slices.DeleteFunc(rules, func(rule string) bool { return rule == "" }), ",")
 }
 
-// boundTags are min= and max= as a validate tag writes them.
-func (f Field) boundTags() []string {
-	var tags []string
-
-	for _, bound := range []struct {
-		value *float64
-		rule  string
-	}{{f.Min, "min="}, {f.Max, "max="}} {
-		if bound.value != nil {
-			tags = append(tags, bound.rule+strconv.FormatFloat(*bound.value, 'f', -1, 64))
-		}
+// boundTag is min= or max= as a validate tag writes it, "" without the bound.
+func boundTag(rule string, bound *float64) string {
+	if bound == nil {
+		return ""
 	}
 
-	return tags
+	return rule + strconv.FormatFloat(*bound, 'f', -1, 64)
 }
 
 // Rules are the compiled fields of an input, sorted by name.
@@ -246,7 +250,12 @@ func (r Rules) Field(name string) (Field, bool) {
 
 // TakesFiles tells whether a field is a file or an image.
 func (r Rules) TakesFiles() bool {
-	return slices.ContainsFunc(r, func(f Field) bool { return f.Kind == File || f.Kind == Image })
+	return slices.ContainsFunc(r, Field.isUpload)
+}
+
+// isUpload tells whether the field takes a file or an image.
+func (f Field) isUpload() bool {
+	return f.Kind == File || f.Kind == Image
 }
 
 // isFile tells whether the value is an upload.

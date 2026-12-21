@@ -63,15 +63,9 @@ internal/atomicfile/limit_unix_internal_test.go
 internal/mcp/mcp.go
 internal/noun/words.go
 internal/noun/words_test.go
-internal/validation/check.go
-internal/validation/field.go
-internal/validation/file.go
 internal/validation/limits_test.go
 internal/validation/rules_test.go
-internal/validation/schema.go
 internal/validation/tags_test.go
-internal/validation/types.go
-internal/validation/validation.go
 internal/validation/validation_test.go
 limits_test.go
 local_internal_test.go

@@ -30,34 +30,52 @@ var (
 	}
 )
 
+// formatChecks tell whether a text is of each format.
+var formatChecks = map[Format]func(value string) bool{
+	Email: isEmail, URL: isWebURL, Date: isDate, DateTime: isDateTime, UUID: uuidPattern.MatchString,
+}
+
+// webSchemes are the schemes of a url field.
+var webSchemes = map[string]bool{"http": true, "https": true}
+
 // messages are the messages of a value that is not null and not empty, without unique and exists, which read the
 // storage. The error is that of an upload that cannot be read.
 func (f Field) messages(value any) ([]string, error) {
-	message, err := f.kindMessage(value)
-	if err != nil || message != "" {
-		return nonEmpty(message), err
+	messages, err := f.kindMessage(value)
+	if err != nil || len(messages) > 0 {
+		return messages, err
 	}
 
-	var messages []string
-
-	if text, isText := value.(string); f.Format != NoFormat && (!isText || !hasFormat(f.Format, text)) {
-		messages = append(messages, formatMessages[f.Format])
-	}
-
-	if len(f.OneOf) > 0 && !slices.Contains(f.OneOf, oneOfText(value)) {
-		messages = append(messages, "must be one of: "+strings.Join(f.OneOf, ", "))
-	}
-
-	return append(messages, f.sizeMessages(value)...), nil
+	return slices.Concat(f.formatMessage(value), f.oneOfMessage(value), f.sizeMessages(value)), nil
 }
 
-// nonEmpty is the message as a list, empty for "".
-func nonEmpty(message string) []string {
-	if message == "" {
+// unless is the message as a list when a check fails, empty when it passes.
+func unless(passes bool, message string) []string {
+	if passes {
 		return nil
 	}
 
 	return []string{message}
+}
+
+// formatMessage is the message of a value that is not text of the format of the field.
+func (f Field) formatMessage(value any) []string {
+	if f.Format == NoFormat {
+		return nil
+	}
+
+	text, isText := value.(string)
+
+	return unless(isText && hasFormat(f.Format, text), formatMessages[f.Format])
+}
+
+// oneOfMessage is the message of a value that is not one of the values of oneof.
+func (f Field) oneOfMessage(value any) []string {
+	if len(f.OneOf) == 0 {
+		return nil
+	}
+
+	return unless(slices.Contains(f.OneOf, oneOfText(value)), "must be one of: "+strings.Join(f.OneOf, ", "))
 }
 
 // oneOfText writes a value as the values of oneof are written: 1000000, not 1e+06.
@@ -80,56 +98,69 @@ var kindChecks = map[Kind]func(value any) bool{
 	File:    isFile,
 }
 
-// kindMessage is the message of a value that is not of the kind of the field, "" otherwise. An image is read to
-// know its kind: the error is that of an upload that cannot be read.
-func (f Field) kindMessage(value any) (string, error) {
+// kindMessage is the message of a value that is not of the kind of the field. An image is read to know its kind:
+// the error is that of an upload that cannot be read.
+func (f Field) kindMessage(value any) ([]string, error) {
 	if f.Kind == Image {
-		image, err := isImage(value)
-		if err != nil || image {
-			return "", err
-		}
-
-		return kindMessages[Image], nil
+		return imageMessage(value)
 	}
 
-	if check, ok := kindChecks[f.Kind]; ok && !check(value) {
-		return kindMessages[f.Kind], nil
-	}
+	check, checked := kindChecks[f.Kind]
 
-	return "", nil
+	return unless(!checked || check(value), kindMessages[f.Kind]), nil
+}
+
+// imageMessage is the message of a value that is not an image, none when the upload cannot be read.
+func imageMessage(value any) ([]string, error) {
+	image, err := isImage(value)
+
+	return unless(image || err != nil, kindMessages[Image]), err
 }
 
 // sizeMessages are the messages of min and max.
 func (f Field) sizeMessages(value any) []string {
 	size, unit, ok := measure(value)
-
 	if !ok {
 		return nil
 	}
 
-	var messages []string
+	return slices.Concat(atLeast(f.Min, size, unit), atMost(f.Max, size, unit))
+}
 
-	if f.Min != nil && size < *f.Min {
-		messages = append(messages, bound("at least", *f.Min, unit))
+// atLeast is the message of a size below min, none without min.
+func atLeast(limit *float64, size float64, unit string) []string {
+	if limit == nil {
+		return nil
 	}
 
-	if f.Max != nil && size > *f.Max {
-		messages = append(messages, bound("at most", *f.Max, unit))
+	return unless(size >= *limit, bound("at least", *limit, unit))
+}
+
+// atMost is the message of a size above max, none without max.
+func atMost(limit *float64, size float64, unit string) []string {
+	if limit == nil {
+		return nil
 	}
 
-	return messages
+	return unless(size <= *limit, bound("at most", *limit, unit))
 }
 
 func bound(side string, limit float64, unit string) string {
 	return strings.TrimSpace(fmt.Sprintf("must be %s %s %s", side, strconv.FormatFloat(limit, 'f', -1, 64), unit))
 }
 
-// measure is what min and max compare: the length of a string, the value of a number, the count of an array,
-// the size of a file in KB.
+// measure is what min and max compare: the size of a file in KB, or the measure of another value.
 func measure(value any) (float64, string, bool) {
+	if file, isUpload := value.(*multipart.FileHeader); isUpload {
+		return kilobytes(file), "KB", true
+	}
+
+	return measureValue(value)
+}
+
+// measureValue is the length of a string, the count of an array, the value of a number.
+func measureValue(value any) (float64, string, bool) {
 	switch typed := value.(type) {
-	case *multipart.FileHeader:
-		return kilobytes(typed), "KB", true
 	case string:
 		return float64(utf8.RuneCountInString(typed)), "characters", true
 	case []any:
@@ -147,32 +178,53 @@ func number(value any) (float64, bool) {
 	case int:
 		return float64(number), true
 	case float64:
-		return number, !math.IsNaN(number) && !math.IsInf(number, 0)
+		return number, isFinite(number)
 	}
 
 	return 0, false
 }
 
+// isFinite tells whether a float is neither NaN nor infinite.
+func isFinite(number float64) bool {
+	return !math.IsNaN(number) && !math.IsInf(number, 0)
+}
+
+// hasFormat tells whether the text is of the format.
 func hasFormat(format Format, value string) bool {
-	switch format {
-	case Email:
-		address, err := mail.ParseAddress(value)
+	check, known := formatChecks[format]
 
-		return err == nil && address.Address == value
-	case URL:
-		parsed, err := url.ParseRequestURI(value)
+	return known && check(value)
+}
 
-		return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
-	case Date:
-		_, err := time.Parse(time.DateOnly, value)
+// isEmail tells whether the text is an email address alone, without a name.
+func isEmail(value string) bool {
+	address, err := mail.ParseAddress(value)
 
-		return err == nil
-	case DateTime:
-		// RFC 3339 takes t and z in lowercase too.
-		_, err := time.Parse(time.RFC3339Nano, strings.ToUpper(value))
+	return err == nil && address.Address == value
+}
 
-		return err == nil
-	}
+// isWebURL tells whether the text is an absolute http or https URL with a host.
+func isWebURL(value string) bool {
+	parsed, err := url.ParseRequestURI(value)
 
-	return uuidPattern.MatchString(value)
+	return err == nil && isWebAddress(parsed)
+}
+
+// isWebAddress tells whether the URL is http or https, with a host.
+func isWebAddress(parsed *url.URL) bool {
+	return webSchemes[parsed.Scheme] && parsed.Host != ""
+}
+
+// isDate tells whether the text is a date such as 2026-12-31.
+func isDate(value string) bool {
+	_, err := time.Parse(time.DateOnly, value)
+
+	return err == nil
+}
+
+// isDateTime tells whether the text is an RFC 3339 date and time. RFC 3339 takes t and z in lowercase too.
+func isDateTime(value string) bool {
+	_, err := time.Parse(time.RFC3339Nano, strings.ToUpper(value))
+
+	return err == nil
 }
