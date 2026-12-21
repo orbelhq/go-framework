@@ -43,14 +43,14 @@ func TestIfMatchAnswers412WhenTheResourceChanged(t *testing.T) {
 
 	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}, "If-Match", tag), http.StatusOK)
 	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}, "If-Match", tag), http.StatusPreconditionFailed,
-		body("detail", "The resource changed since its ETag was read: read it again, then send its new ETag in If-Match."))
+		body("detail", "If-Match does not name the current version of the resource: read it again, then send its ETag."))
 	want(t, client.Delete("/v1/users/1", "If-Match", tag), http.StatusPreconditionFailed)
 
 	current := client.Get("/v1/users/1").Header.Get("ETag")
 
 	want(t, client.Delete("/v1/users/1", "If-Match", `"other", `+current), http.StatusNoContent)
 	want(t, client.Delete("/v1/users/1", "If-Match", "*"), http.StatusPreconditionFailed,
-		body("detail", "The resource of If-Match does not exist."))
+		body("detail", "If-Match does not name the current version of the resource: read it again, then send its ETag."))
 	want(t, client.Patch("/v1/users/1", UpdateParams{Name: &name}), http.StatusNotFound)
 }
 

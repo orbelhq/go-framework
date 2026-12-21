@@ -79,7 +79,7 @@ func TestIfMatchNeedsAResourceToCompare(t *testing.T) {
 	client := orbeltest.New(t, edges)
 
 	want(t, client.Delete("/v1/sessions/current", "If-Match", "*"), http.StatusPreconditionFailed,
-		body("detail", "The resource of If-Match does not exist."))
+		body("detail", "If-Match does not name the current version of the resource: read it again, then send its ETag."))
 	want(t, client.Patch("/v1/broken", orbel.JSON{}, "If-Match", `"v1"`), http.StatusInternalServerError)
 }
 
@@ -96,7 +96,7 @@ func TestABodyAboveItsLimitAnswers413(t *testing.T) {
 	large := orbel.JSON{"name": strings.Repeat("a", 1<<20)}
 
 	want(t, client.Post("/v1/users", large), http.StatusRequestEntityTooLarge,
-		body("detail", "The request body is larger than 1 MB."))
+		body("title", "Content Too Large"), body("detail", "The request body is larger than 1 MB."))
 
 	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 11<<20))}
 
@@ -223,4 +223,17 @@ func TestAnEnvFileOutsideTheFolderIsRefused(t *testing.T) {
 	if _, err := orbel.New(); err == nil || !strings.Contains(err.Error(), "cannot read .env") {
 		t.Errorf("New() = %v, want the error of .env", err)
 	}
+}
+
+func TestOnlyAJSONMediaTypeIsRead(t *testing.T) {
+	client := orbeltest.New(t, api)
+	ada := orbel.JSON{"name": "Ada", "email": "ada@example.com"}
+
+	for _, media := range []string{"text/json", "application/xjson", "text/plain"} {
+		want(t, client.Post("/v1/users", ada, "Content-Type", media), http.StatusUnsupportedMediaType)
+	}
+
+	want(t, client.Post("/v1/users", ada, "Content-Type", "application/merge-patch+json"), http.StatusCreated)
+	grace := orbel.JSON{"name": "Grace", "email": "grace@example.com"}
+	want(t, client.Post("/v1/users", grace, "Content-Type", "application/json; charset=utf-8"), http.StatusCreated)
 }

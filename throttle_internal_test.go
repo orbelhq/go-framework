@@ -1,53 +1,30 @@
 package orbel
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/orbelhq/go-framework/cache"
 )
 
-func TestAHitOfANewWindowStartsTheCountAgain(t *testing.T) {
-	counter := &hitCounter{cache: cache.New(t.TempDir())}
+func TestAMemoryCounterCountsEachKeyInItsWindow(t *testing.T) {
+	counter := &memoryCounter{}
 
-	if err := counter.cache.Set(t.Context(), "client", hits{Window: 1, Count: 100}, time.Minute); err != nil {
-		t.Fatal(err)
+	for want, key := range []string{"ada", "ada", "ada"} {
+		if count, err := counter.Hit(t.Context(), key, time.Hour); err != nil || count != want+1 {
+			t.Errorf("hit %d = %d, %v", want+1, count, err)
+		}
 	}
 
-	if count, err := counter.add(t.Context(), "client", 2, 60); err != nil || count != 1 {
-		t.Errorf("add in a new window = %d, %v, want 1", count, err)
-	}
-
-	if count, _ := counter.add(t.Context(), "client", 2, 60); count != 2 {
-		t.Errorf("add in the same window = %d, want 2", count)
+	if count, _ := counter.Hit(t.Context(), "grace", time.Hour); count != 1 {
+		t.Errorf("another key = %d, want 1", count)
 	}
 }
 
-func TestTheHitsExpireWithTheirWindow(t *testing.T) {
-	dir := t.TempDir()
-	counter := &hitCounter{cache: cache.New(dir)}
+func TestAMemoryCounterForgetsTheWindowsThatEnded(t *testing.T) {
+	counter := &memoryCounter{}
+	_, _ = counter.Hit(t.Context(), "ada", time.Hour)
+	counter.current--
 
-	if _, err := counter.add(t.Context(), "client", 1, 60); err != nil {
-		t.Fatal(err)
-	}
-
-	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
-
-	if len(files) != 1 {
-		t.Fatalf("files = %v, want one entry", files)
-	}
-
-	content, _ := os.ReadFile(filepath.Clean(files[0]))
-
-	var stored struct {
-		Expires time.Time `json:"expires"`
-	}
-
-	if err := json.Unmarshal(content, &stored); err != nil || time.Until(stored.Expires) <= 59*time.Second ||
-		time.Until(stored.Expires) > time.Minute {
-		t.Errorf("the entry expires at %v, want in one minute", stored.Expires)
+	if count, _ := counter.Hit(t.Context(), "grace", time.Hour); count != 1 || len(counter.counts) != 1 {
+		t.Errorf("count = %d, counts = %v, want only the new window", count, counter.counts)
 	}
 }

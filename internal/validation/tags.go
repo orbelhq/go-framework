@@ -42,33 +42,32 @@ func RulesOf(input any) Rules {
 			continue
 		}
 
-		field, fieldRules := unwrapNullable(field, tagRules(field.Tag.Get("validate")))
+		field, fieldRules := unwrapNullable(field, Tag(field.Tag.Get("validate")))
 
 		// image checks the file itself, with a message of its own.
-		if kind := typeRule(t, field); kind != "file" || !slices.Contains(fieldRules, "image") {
-			fieldRules = append([]string{kind}, fieldRules...)
+		if kind := typeRule(t, field); kind != "file" || !has(fieldRules, "image") {
+			fieldRules = append([]Rule{{Name: kind}}, fieldRules...)
 		}
 
-		rules[name] = strings.Join(fieldRules, "|")
-		Parse(rules[name])
+		rules[name] = fieldRules
 	}
 
 	return rules
 }
 
 // unwrapNullable gives a data.Nullable field the type of its value and the rule nullable: it takes null too.
-func unwrapNullable(field reflect.StructField, rules []string) (reflect.StructField, []string) {
+func unwrapNullable(field reflect.StructField, rules []Rule) (reflect.StructField, []Rule) {
 	if !field.Type.Implements(nullableType) {
 		return field, rules
 	}
 
 	field.Type = reflect.Zero(field.Type).Interface().(interface{ ValueType() reflect.Type }).ValueType()
 
-	return field, append([]string{"nullable"}, slices.DeleteFunc(rules, isNullable)...)
+	return field, append([]Rule{{Name: "nullable"}}, slices.DeleteFunc(rules, isNullable)...)
 }
 
-func isNullable(rule string) bool {
-	return rule == "nullable"
+func isNullable(rule Rule) bool {
+	return rule.Name == "nullable"
 }
 
 // JSONName is the name of the field in JSON, as encoding/json reads it; "" for a field it skips.
@@ -111,26 +110,4 @@ func typeRule(input reflect.Type, field reflect.StructField) string {
 	}
 
 	panic(fmt.Sprintf("orbel: %s.%s is a %s, which an input cannot hold", input.Name(), field.Name, field.Type))
-}
-
-// tagRules turns "required,max=80,oneof=draft published" into required, max:80 and in:draft,published.
-func tagRules(tag string) []string {
-	var rules []string
-
-	for part := range strings.SplitSeq(tag, ",") {
-		name, argument, _ := strings.Cut(strings.TrimSpace(part), "=")
-
-		switch {
-		case name == "":
-			continue
-		case name == "oneof":
-			rules = append(rules, "in:"+strings.Join(strings.Fields(argument), ","))
-		case argument != "":
-			rules = append(rules, name+":"+argument)
-		default:
-			rules = append(rules, name)
-		}
-	}
-
-	return rules
 }

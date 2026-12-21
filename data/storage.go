@@ -49,7 +49,7 @@ func (s *Storage) open(name string) rowTable {
 	return jsonTable{file: filepath.Join(s.path, name+".json"), lock: s.lock}
 }
 
-// Exists tells whether the table holds a row of that id, for the rule exists:venues.
+// Exists tells whether the table holds a row of that id, for the rule exists=venues.
 func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error) {
 	row, err := s.open(table).Find(ctx, id)
 

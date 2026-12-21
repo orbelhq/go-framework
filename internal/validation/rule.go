@@ -16,64 +16,86 @@ import (
 
 var names = []string{
 	"required", "nullable", "string", "integer", "numeric", "boolean", "array", "email", "url", "date", "datetime",
-	"uuid", "file", "image", "min", "max", "in", "unique", "exists", "lowercase",
+	"uuid", "file", "image", "min", "max", "oneof", "unique", "exists", "lowercase",
 }
 
 var uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// Rule is one parsed rule such as max:80.
+// Rule is one rule of a field, such as max=80.
 type Rule struct {
 	Name      string
 	Arguments []string
 }
 
-// Parse reads "required|string|max:80". It panics on an unknown rule or a wrong argument: rules are written in the
-// code, so a typo stops the API when it starts.
-func Parse(rules string) []Rule {
-	var parsed []Rule
+// Tag reads the rules of a validate tag, "required,max=80,oneof=draft published". It panics on an unknown rule or
+// a wrong argument: rules are written in the code, so a typo stops the API when it starts.
+func Tag(tag string) []Rule {
+	var rules []Rule
 
-	for _, part := range strings.Split(rules, "|") {
-		name, arguments, _ := strings.Cut(strings.TrimSpace(part), ":")
+	for part := range strings.SplitSeq(tag, ",") {
+		name, argument, _ := strings.Cut(strings.TrimSpace(part), "=")
+
+		if name == "" {
+			continue
+		}
 
 		if !slices.Contains(names, name) {
 			panic(fmt.Sprintf("orbel: unknown validation rule %q", name))
 		}
 
-		rule := Rule{Name: name}
-
-		if arguments != "" {
-			rule.Arguments = strings.Split(arguments, ",")
-		}
+		rule := Rule{Name: name, Arguments: arguments(name, argument)}
 
 		if problem := rule.misuse(); problem != "" {
-			panic(fmt.Sprintf("orbel: %s in %q", problem, rules))
+			panic(fmt.Sprintf("orbel: %s in %q", problem, tag))
 		}
 
-		parsed = append(parsed, rule)
+		rules = append(rules, rule)
 	}
 
-	return parsed
+	return rules
 }
 
-// misuse says what is wrong with the arguments of the rule: min and max take a number, in needs its values and unique
-// its table.
+// arguments are the values of oneof, separated by spaces, or the one argument of another rule.
+func arguments(name, argument string) []string {
+	if name == "oneof" {
+		return strings.Fields(argument)
+	}
+
+	if argument == "" {
+		return nil
+	}
+
+	return []string{argument}
+}
+
+// String is the rule as a validate tag writes it: max=80, oneof=draft published.
+func (r Rule) String() string {
+	if len(r.Arguments) == 0 {
+		return r.Name
+	}
+
+	return r.Name + "=" + strings.Join(r.Arguments, " ")
+}
+
+// misuse says what is wrong with the arguments of the rule: min and max take a number, oneof needs its values,
+// unique and exists their table.
 func (r Rule) misuse() string {
 	switch r.Name {
 	case "min", "max":
 		if len(r.Arguments) != 1 {
-			return r.Name + " takes one number, such as " + r.Name + ":80"
+			return r.Name + " takes one number, such as " + r.Name + "=80"
 		}
 
 		if number, err := strconv.ParseFloat(r.Arguments[0], 64); err != nil || math.IsInf(number, 0) || math.IsNaN(number) {
 			return r.Name + " takes a number, not " + strconv.Quote(r.Arguments[0])
 		}
-	case "in":
+	case "oneof":
 		if len(r.Arguments) == 0 {
-			return "in needs its values, such as in:draft,published"
+			return "oneof needs its values, such as oneof=draft published"
 		}
 	case "unique", "exists":
 		if len(r.Arguments) == 0 {
-			return r.Name + " needs its table, such as " + r.Name + ":users"
+			return r.Name + " needs its table, such as " + r.Name + "=users"
 		}
 	}
 
@@ -85,7 +107,7 @@ func (r Rule) Check(value any) string {
 	switch r.Name {
 	case "min", "max":
 		return r.checkSize(value)
-	case "in":
+	case "oneof":
 		if slices.Contains(r.Arguments, fmt.Sprint(value)) {
 			return ""
 		}

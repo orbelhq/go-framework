@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
@@ -11,7 +12,7 @@ import (
 )
 
 func TestADateTimeFollowsRFC3339(t *testing.T) {
-	rules := validation.Rules{"at": "datetime"}
+	rules := ruleset(map[string]string{"at": "datetime"})
 
 	for value, valid := range map[string]bool{
 		"2026-12-31T20:00:00Z": true, "2026-12-31T20:00:00.5+01:00": true, "2026-12-31t20:00:00z": true,
@@ -29,7 +30,7 @@ func TestLowercaseKeepsTheTextInLowercaseBeforeUnique(t *testing.T) {
 	var asked any
 	unique := func(_ context.Context, _, _ string, value any, _ int) (bool, error) { asked = value; return true, nil }
 	input := map[string]any{"email": "Ada@Example.COM", "code": "AbC"}
-	rules := validation.Rules{"email": "email|lowercase|unique:users", "code": "string"}
+	rules := ruleset(map[string]string{"email": "email,lowercase,unique=users", "code": "string"})
 
 	valid, errs, err := validation.Validator{Unique: unique}.Validate(t.Context(), input, rules, 0)
 
@@ -46,7 +47,7 @@ func TestExistsAsksTheStorageAboutAValidID(t *testing.T) {
 		return table == "venues" && id == 1, nil
 	}
 	validator := validation.Validator{Exists: exists}
-	rules := validation.Rules{"venue_id": "integer|exists:venues"}
+	rules := ruleset(map[string]string{"venue_id": "integer,exists=venues"})
 	refused := []string{"The venue_id field must be the id of a row of venues."}
 
 	for value, want := range map[any][]string{1: nil, 2: refused, 0: refused, "a": {"The venue_id field must be an integer."}} {
@@ -78,7 +79,7 @@ func TestANullableFieldTakesTheRulesOfItsValue(t *testing.T) {
 		Count data.Nullable[int]    `json:"count,omitzero" validate:"nullable,min=1"`
 	}
 
-	want := validation.Rules{"seat": "string|nullable|max:3", "count": "integer|nullable|min:1"}
+	want := ruleset(map[string]string{"seat": "string,nullable,max=3", "count": "integer,nullable,min=1"})
 
 	if got := validation.RulesOf(change{}); !reflect.DeepEqual(got, want) {
 		t.Errorf("RulesOf = %v, want %v", got, want)
@@ -92,5 +93,17 @@ func TestExistsNeedsItsTable(t *testing.T) {
 		}
 	}()
 
-	validation.Parse("exists")
+	validation.Tag("exists")
+}
+
+func TestARuleWritesItselfAsATag(t *testing.T) {
+	var texts []string
+
+	for _, rule := range validation.Tag("required,max=80,oneof=draft live") {
+		texts = append(texts, rule.String())
+	}
+
+	if got := strings.Join(texts, ","); got != "required,max=80,oneof=draft live" {
+		t.Errorf("rules = %s", got)
+	}
 }

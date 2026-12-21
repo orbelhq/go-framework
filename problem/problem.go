@@ -44,10 +44,18 @@ func (e *Error) Body() map[string]any {
 	return body
 }
 
-// Title is the standard reason phrase of a status, "Unprocessable Content" for 422.
+// titles are the reason phrases of RFC 9110 that net/http still writes as RFC 7231 did.
+var titles = map[int]string{
+	http.StatusRequestEntityTooLarge:        "Content Too Large",
+	http.StatusRequestURITooLong:            "URI Too Long",
+	http.StatusRequestedRangeNotSatisfiable: "Range Not Satisfiable",
+	http.StatusUnprocessableEntity:          "Unprocessable Content",
+}
+
+// Title is the reason phrase of a status in RFC 9110: "Content Too Large" for 413, "Unprocessable Content" for 422.
 func Title(status int) string {
-	if status == http.StatusUnprocessableEntity {
-		return "Unprocessable Content"
+	if title, ok := titles[status]; ok {
+		return title
 	}
 
 	if text := http.StatusText(status); text != "" {
