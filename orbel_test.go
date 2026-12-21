@@ -257,18 +257,6 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 	want(t, client.Get("/v2/posts/x/tags/go"), http.StatusNotFound)
 }
 
-func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
-	storage := data.NewStorage(t.TempDir())
-	table := storage.Table("users")
-	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
-	_, _ = table.Insert(t.Context(), data.Row{})
-	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, map[string]any{"sort": "name"})
-
-	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
-		t.Errorf("items = %v", page.Items)
-	}
-}
-
 func TestAProblemIsAnError(t *testing.T) {
 	if got := problem.New(409, "Taken.").Error(); got != "409 Conflict: Taken." {
 		t.Errorf("Error() = %q", got)

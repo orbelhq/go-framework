@@ -12,7 +12,7 @@ import (
 // skillTargets are the folders where the agents read the skills of .ai/skills.
 var skillTargets = []string{".claude/skills", ".agents/skills"}
 
-func runAIInstall(_ context.Context, c *Console) int {
+func runAIInstall(_ context.Context, c *cli) int {
 	files, err := installSkills(".ai/skills")
 
 	if err != nil {

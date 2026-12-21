@@ -23,7 +23,8 @@ an error or a command. Read it before a change and update it when a package or a
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
   only, to test the SQL storage on a real database; the project imports the driver it uses.
 - No global mutable state: everything hangs off `*orbel.App`.
-- `cache`, `config`, `data`, `database`, `mcp` and `validation` depend only on `problem` and the standard library;
+- `cache`, `config`, `data`, `database`, `internal/mcp` and `internal/validation` depend only on `problem` and the
+  standard library;
   the root package `orbel` ties them together, and `console` and `orbeltest` build on it.
 - golangci-lint (`.golangci.yml`) enforces the limits: functions ≤ 30 lines, files ≤ 300 lines, ≤ 4 parameters,
   cyclomatic complexity ≤ 10, cognitive complexity ≤ 15, nesting ≤ 3, lines ≤ 120 characters, no duplicated block,
@@ -43,3 +44,5 @@ an error or a command. Read it before a change and update it when a package or a
 - Code, comments and messages in English. Commits follow Conventional Commits.
 - A pull request holds exactly one commit: squash before pushing for review (the `Single commit` check enforces it).
 - Fixes and features go to the default branch `0.x`; breaking changes to `main` once 1.0 is out.
+- Export only what a project uses; the rest goes under `internal/`. From 1.0 an exported name cannot change
+  before 2.0 ([RELEASES.md](RELEASES.md)); a break before 1.0 is listed in [UPGRADE.md](UPGRADE.md).

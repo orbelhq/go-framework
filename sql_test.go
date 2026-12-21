@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
 	"github.com/orbelhq/go-framework/orbeltest"
 	_ "modernc.org/sqlite"
@@ -58,31 +57,6 @@ func TestTheSQLStorageServesTheSameAPI(t *testing.T) {
 	want(t, client.Get("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Delete("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}), http.StatusNotFound)
-}
-
-func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
-	useSQLite(t)
-	table := built(t, orbel.New).Storage.Table("users")
-
-	if _, err := table.Insert(t.Context(), data.Row{"bad name": 1}); err == nil {
-		t.Error("an invalid column was inserted")
-	}
-
-	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"sort": "-1"}); err == nil {
-		t.Error("an invalid column was sorted")
-	}
-
-	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"bad name": 1}); err == nil {
-		t.Error("an invalid column was filtered")
-	}
-
-	if _, err := table.Update(t.Context(), 1, data.Row{"missing": 1}); err == nil {
-		t.Error("a missing column was updated")
-	}
-
-	if _, err := built(t, orbel.New).Storage.Table("posts").Delete(t.Context(), 1); err == nil {
-		t.Error("a missing table was deleted from")
-	}
 }
 
 func TestTheDatabaseNeedsAKnownConnection(t *testing.T) {

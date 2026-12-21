@@ -307,3 +307,38 @@ func TestExistsFindsTheRowOfAnID(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
+	table := data.NewStorage(t.TempDir()).Table("users")
+	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
+	_, _ = table.Insert(t.Context(), data.Row{})
+	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, map[string]any{"sort": "name"})
+
+	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
+		t.Errorf("items = %v", page.Items)
+	}
+}
+
+func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
+	table := data.NewSQLStorage(sqlite(t), "sqlite").Table("books")
+
+	if _, err := table.Insert(t.Context(), data.Row{"bad name": 1}); err == nil {
+		t.Error("an invalid column was inserted")
+	}
+
+	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"sort": "-1"}); err == nil {
+		t.Error("an invalid column was sorted")
+	}
+
+	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, map[string]any{"bad name": 1}); err == nil {
+		t.Error("an invalid column was filtered")
+	}
+
+	if _, err := table.Update(t.Context(), 1, data.Row{"missing": 1}); err == nil {
+		t.Error("a missing column was updated")
+	}
+
+	if _, err := data.NewSQLStorage(sqlite(t), "sqlite").Table("posts").Delete(t.Context(), 1); err == nil {
+		t.Error("a missing table was deleted from")
+	}
+}

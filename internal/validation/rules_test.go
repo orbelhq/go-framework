@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 func TestADateTimeFollowsRFC3339(t *testing.T) {

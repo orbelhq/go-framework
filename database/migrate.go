@@ -62,8 +62,8 @@ func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
 	return migrations, err
 }
 
-// Create writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
-func Create(dir, name string) (string, error) {
+// NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
+func NewMigration(dir, name string) (string, error) {
 	if !migrationName.MatchString(name) {
 		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
 	}

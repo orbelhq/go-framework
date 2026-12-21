@@ -15,8 +15,8 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/internal/validation"
 	"github.com/orbelhq/go-framework/problem"
-	"github.com/orbelhq/go-framework/validation"
 )
 
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body

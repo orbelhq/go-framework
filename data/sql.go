@@ -19,7 +19,7 @@ type sqlTable struct {
 	name    string
 }
 
-func (t sqlTable) Find(ctx context.Context, id int) (Row, error) {
+func (t sqlTable) Find(ctx context.Context, id int) (record, error) {
 	rows, err := t.query(ctx, "SELECT * FROM "+t.name+" WHERE "+t.idIs(), id)
 
 	if err != nil || len(rows) == 0 {
@@ -29,11 +29,11 @@ func (t sqlTable) Find(ctx context.Context, id int) (Row, error) {
 	return rows[0], nil
 }
 
-func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error) {
+func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
 	where, args, err := t.conditions(query)
 
 	if err != nil {
-		return Paginated[Row]{}, err
+		return Paginated[record]{}, err
 	}
 
 	var total int
@@ -41,22 +41,22 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 	count := t.placeholders("SELECT COUNT(*) FROM " + t.name + where)
 
 	if err := t.db.QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
-		return Paginated[Row]{}, err
+		return Paginated[record]{}, err
 	}
 
 	order, err := t.orderBy(query["sort"])
 
 	if err != nil {
-		return Paginated[Row]{}, err
+		return Paginated[record]{}, err
 	}
 
 	statement := "SELECT * FROM " + t.name + where + order + " LIMIT ? OFFSET ?"
 	rows, err := t.query(ctx, statement, append(args, page.Size, page.Offset())...)
 
-	return Paginated[Row]{Items: rows, Total: total, Page: page}, err
+	return Paginated[record]{Items: rows, Total: total, Page: page}, err
 }
 
-func (t sqlTable) Insert(ctx context.Context, values Row) (Row, error) {
+func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	columns, args, err := t.columnsOf(without(values, "id"))
 
 	if err != nil {
@@ -74,7 +74,7 @@ func (t sqlTable) Insert(ctx context.Context, values Row) (Row, error) {
 	return t.Find(ctx, id)
 }
 
-func (t sqlTable) Update(ctx context.Context, id int, values Row) (Row, error) {
+func (t sqlTable) Update(ctx context.Context, id int, values record) (record, error) {
 	columns, args, err := t.columnsOf(without(values, "id"))
 
 	if err != nil || len(columns) == 0 {
@@ -99,7 +99,7 @@ func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 	return count > 0, err
 }
 
-func (t sqlTable) findAfter(ctx context.Context, id int, err error) (Row, error) {
+func (t sqlTable) findAfter(ctx context.Context, id int, err error) (record, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +126,7 @@ func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int
 	return id, t.db.QueryRowContext(ctx, t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
 }
 
-func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]Row, error) {
+func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]record, error) {
 	rows, err := t.db.QueryContext(ctx, t.placeholders(statement), args...)
 
 	if err != nil {
@@ -177,9 +177,9 @@ func (t sqlTable) placeholders(statement string) string {
 	return out.String()
 }
 
-func scanRows(rows *sql.Rows) ([]Row, error) {
+func scanRows(rows *sql.Rows) ([]record, error) {
 	columns, err := rows.Columns()
-	result := []Row{}
+	result := []record{}
 
 	for err == nil && rows.Next() {
 		values := make([]any, len(columns))
@@ -198,8 +198,8 @@ func scanRows(rows *sql.Rows) ([]Row, error) {
 }
 
 // toRow keeps the values as JSON reads them: text for bytes, int for integers.
-func toRow(columns []string, values []any) Row {
-	row := Row{}
+func toRow(columns []string, values []any) record {
+	row := record{}
 
 	for i, column := range columns {
 		switch value := values[i].(type) {
@@ -253,7 +253,7 @@ func (t sqlTable) orderBy(sort any) (string, error) {
 }
 
 // columnsOf returns the quoted columns in name order with their values; a column name must be snake_case.
-func (t sqlTable) columnsOf(values Row) ([]string, []any, error) {
+func (t sqlTable) columnsOf(values record) ([]string, []any, error) {
 	columns := slices.Sorted(maps.Keys(values))
 	args := make([]any, len(columns))
 

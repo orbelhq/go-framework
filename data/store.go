@@ -29,7 +29,7 @@ func (e *NotFoundError) Error() string {
 // json tags in snake_case and an int ID tagged "id". The values of Create, Update and Paginate are structs too,
 // read through their json tags: a field tagged omitempty is left out when it is empty, a nil pointer when it is nil.
 type Store[T any] struct {
-	table Table
+	table rowTable
 	name  string
 	kinds map[string]reflect.Kind
 }
@@ -39,7 +39,7 @@ func NewStore[T any](storage *Storage) *Store[T] {
 	name := reflect.TypeFor[T]().Name()
 	table := noun.Plural(strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}")))
 
-	return &Store[T]{table: storage.Table(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
+	return &Store[T]{table: storage.open(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
 }
 
 // kinds gives the kind of each field of the model by its json name, a pointer read as the value it points to.
@@ -133,7 +133,7 @@ func (s *Store[T]) Delete(ctx context.Context, id int) error {
 	return err
 }
 
-func (s *Store[T]) model(id int, row Row, err error) (T, error) {
+func (s *Store[T]) model(id int, row record, err error) (T, error) {
 	if err == nil && row == nil {
 		err = s.notFound(id)
 	}
@@ -153,7 +153,7 @@ func (s *Store[T]) notFound(id int) error {
 
 // hydrate fills the model from a row through its json tags. A SQL column holds a boolean as 0 or 1 on SQLite and
 // MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back.
-func (s *Store[T]) hydrate(row Row) (T, error) {
+func (s *Store[T]) hydrate(row record) (T, error) {
 	var model T
 
 	for name, value := range row {
@@ -189,8 +189,8 @@ func fit(kind reflect.Kind, value any) any {
 }
 
 // rowOf reads the values of a struct through its json tags; nil gives an empty row.
-func rowOf(values any) (Row, error) {
-	row := Row{}
+func rowOf(values any) (record, error) {
+	row := record{}
 
 	if values == nil {
 		return row, nil

@@ -5,7 +5,7 @@ import (
 	"mime/multipart"
 	"testing"
 
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 func TestRulesOfReadsTheTypesAndTheTags(t *testing.T) {

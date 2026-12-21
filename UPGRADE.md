@@ -1,0 +1,19 @@
+# Upgrade guide
+
+Each version that requires a change in your code has a section here, newest first.
+Patch releases never need one.
+
+## From 0.11 to 0.12
+
+Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framework@v0.12.0`), then:
+
+- The session cookie is now `__Host-orbel_session`, and `orbel_session` is no longer read: browsers sign in again
+  once. A client that reads or sets the cookie by name takes the new one.
+- `validation` and `mcp` moved under `internal/`: a project that imported them uses the `validate` tags of its
+  input struct and `Route.MCP()` instead.
+- `Route.Describe()` returns a `Description` (`Summary`, `Handler`, `Rules`) instead of three values.
+- `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `data.NewStore[T]`.
+- `database.Create` is now `database.NewMigration`.
+- `console.New`, `console.Console` and `console.Runner` are no longer exported: `console.Run` is the command.
+- A table of a model ending in `y` after a consonant, or in `s`, `x`, `z`, `ch` or `sh`, takes the English plural:
+  `Category` is `categories`, not `categorys`. Rename such a table in a migration.

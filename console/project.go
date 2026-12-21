@@ -13,7 +13,7 @@ import (
 	orbel "github.com/orbelhq/go-framework"
 )
 
-func runAbout(_ context.Context, c *Console) int {
+func runAbout(_ context.Context, c *cli) int {
 	about := map[string]any{
 		"orbel": orbel.Version, "go": runtime.Version(), "environment": c.app.Env.Get("APP_ENV", "production"),
 		"debug": c.app.Debug, "database": cmp.Or(c.app.Dialect, "none"), "routes": len(c.app.Routes()),
@@ -40,7 +40,7 @@ func runAbout(_ context.Context, c *Console) int {
 	return 0
 }
 
-func runSeed(ctx context.Context, c *Console) int {
+func runSeed(ctx context.Context, c *cli) int {
 	counts, err := c.app.Seed(ctx)
 
 	if err != nil {
@@ -71,8 +71,8 @@ func runSeed(ctx context.Context, c *Console) int {
 }
 
 // compose runs docker compose with the action and the other arguments: orbel logs -f api.
-func compose(action string) func(ctx context.Context, c *Console) int {
-	return func(ctx context.Context, c *Console) int {
+func compose(action string) func(ctx context.Context, c *cli) int {
+	return func(ctx context.Context, c *cli) int {
 		return c.stream(ctx, "docker", append([]string{"compose", action}, c.args[1:]...)...)
 	}
 }

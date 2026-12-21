@@ -23,10 +23,10 @@ func NewSeeder(storage *Storage) *Seeder {
 //		return users.CreateParams{Name: fake.Name(), Email: fake.Email()}
 //	})
 func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) {
-	table := s.storage.Table(name)
+	table := s.storage.open(name)
 
 	for n := 1; n <= count && s.err == nil; n++ {
-		var values Row
+		var values record
 
 		if values, s.err = rowOf(row(s.fake, n)); s.err != nil {
 			return

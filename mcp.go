@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/mcp"
+	"github.com/orbelhq/go-framework/internal/mcp"
 	"github.com/orbelhq/go-framework/problem"
 )
 

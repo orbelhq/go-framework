@@ -60,17 +60,17 @@ func TestMigrateAppliesEachFileOnce(t *testing.T) {
 func TestCreateWritesTheNextMigration(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "migrations")
 
-	file, err := database.Create(dir, "create_users")
+	file, err := database.NewMigration(dir, "create_users")
 
 	if err != nil || file != filepath.Join(dir, "0001_create_users.sql") {
 		t.Fatalf("Create = %q, %v", file, err)
 	}
 
-	if file, _ := database.Create(dir, "create_posts"); file != filepath.Join(dir, "0002_create_posts.sql") {
+	if file, _ := database.NewMigration(dir, "create_posts"); file != filepath.Join(dir, "0002_create_posts.sql") {
 		t.Errorf("second Create = %q", file)
 	}
 
-	if _, err := database.Create(dir, "Create Posts"); err == nil {
+	if _, err := database.NewMigration(dir, "Create Posts"); err == nil {
 		t.Error("a name that is not snake_case was accepted")
 	}
 }

@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/internal/validation"
 	"github.com/orbelhq/go-framework/problem"
-	"github.com/orbelhq/go-framework/validation"
 )
 
 var versionPrefix = regexp.MustCompile(`^/v[0-9]+(/|$)`)

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 var integerSegment = regexp.MustCompile(`^[0-9]+$`)
@@ -90,13 +90,23 @@ func (route *Route) Input(input any) *Route {
 	return route
 }
 
-// Describe returns the summary, the rules of the input and the name of the handler, for orbel routes.
-func (route *Route) Describe() (summary string, rules map[string]string, handler string) {
+// Description tells what a route does, for orbel routes.
+type Description struct {
+	// Summary is the line given to Route.Summary.
+	Summary string
+	// Handler is the name of the function that answers, such as users.Handler.Get.
+	Handler string
+	// Rules are the rules of each field of the input, as text such as "required|string|max:80".
+	Rules map[string]string
+}
+
+// Describe tells what the route does, for orbel routes.
+func (route *Route) Describe() Description {
 	name := runtime.FuncForPC(reflect.ValueOf(route.handler).Pointer()).Name()
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)
 
-	return route.summary, route.rules, name
+	return Description{Summary: route.summary, Handler: name, Rules: route.rules}
 }
 
 // match returns the parameters of the path, or false when the path is not this route.

@@ -64,7 +64,7 @@ func TestCreateReportsAFolderItCannotMake(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "migrations")
 	write(t, filepath.Dir(file), "migrations", "")
 
-	if _, err := database.Create(file, "create_users"); err == nil {
+	if _, err := database.NewMigration(file, "create_users"); err == nil {
 		t.Error("Create made a folder over a file")
 	}
 }

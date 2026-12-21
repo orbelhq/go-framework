@@ -7,7 +7,7 @@ import (
 )
 
 func TestTheRunnersGiveTheExitCodeOfTheProcess(t *testing.T) {
-	for name, runner := range map[string]Runner{"exec": execRunner, "stream": streamRunner} {
+	for name, runner := range map[string]processRunner{"exec": execRunner, "stream": streamRunner} {
 		t.Run(name, func(t *testing.T) {
 			if _, code := runner(t.Context(), "sh", "-c", "exit 0"); code != 0 {
 				t.Errorf("exit 0 = %d", code)

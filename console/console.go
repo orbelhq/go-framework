@@ -19,19 +19,19 @@ import (
 type command struct {
 	name        string
 	description string
-	run         func(ctx context.Context, c *Console) int
+	run         func(ctx context.Context, c *cli) int
 }
 
-// Console runs the commands of one API.
-type Console struct {
+// cli runs the commands of one API.
+type cli struct {
 	app    *orbel.App
 	args   []string
 	json   bool
 	in     io.Reader
 	out    io.Writer
-	runner Runner
+	runner processRunner
 	// streams runs the processes that use the terminal, such as docker compose logs -f.
-	streams Runner
+	streams processRunner
 }
 
 // Run builds the API, runs the command named by the first argument and returns the exit code:
@@ -48,21 +48,21 @@ func Run(build func() (*orbel.App, error), args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	console := New(app, args, os.Stdout, execRunner)
+	console := newCLI(app, args, os.Stdout, execRunner)
 	console.streams = streamRunner
 
 	return console.Run(ctx)
 }
 
-// New returns a console that writes to out and runs processes with runner.
-func New(app *orbel.App, args []string, out io.Writer, runner Runner) *Console {
+// newCLI returns a console that writes to out and runs processes with runner.
+func newCLI(app *orbel.App, args []string, out io.Writer, runner processRunner) *cli {
 	json := slices.Contains(args, "--json")
 	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" })
 
-	return &Console{app: app, args: args, json: json, in: os.Stdin, out: out, runner: runner, streams: runner}
+	return &cli{app: app, args: args, json: json, in: os.Stdin, out: out, runner: runner, streams: runner}
 }
 
-func (c *Console) stream(ctx context.Context, name string, args ...string) int {
+func (c *cli) stream(ctx context.Context, name string, args ...string) int {
 	output, code := c.streams(ctx, name, args...)
 	fmt.Fprintf(c.out, "%s", output)
 
@@ -93,7 +93,7 @@ func commands() []command {
 }
 
 // Run runs the command and returns its exit code.
-func (c *Console) Run(ctx context.Context) int {
+func (c *cli) Run(ctx context.Context) int {
 	name := c.argument(0, "list")
 
 	for _, command := range commands() {
@@ -107,7 +107,7 @@ func (c *Console) Run(ctx context.Context) int {
 	return 2
 }
 
-func runList(_ context.Context, c *Console) int {
+func runList(_ context.Context, c *cli) int {
 	if c.json {
 		var list []map[string]string
 
@@ -130,14 +130,14 @@ func runList(_ context.Context, c *Console) int {
 	return 0
 }
 
-func runRoutes(_ context.Context, c *Console) int {
+func runRoutes(_ context.Context, c *cli) int {
 	var routes []map[string]any
 
 	for _, route := range c.app.Routes() {
-		summary, rules, handler := route.Describe()
+		description := route.Describe()
 		routes = append(routes, map[string]any{
 			"method": route.Method, "path": route.Path, "version": route.Version,
-			"handler": handler, "summary": summary, "rules": rules,
+			"handler": description.Handler, "summary": description.Summary, "rules": description.Rules,
 		})
 	}
 
@@ -158,7 +158,7 @@ func runRoutes(_ context.Context, c *Console) int {
 	return 0
 }
 
-func runOpenAPI(_ context.Context, c *Console) int {
+func runOpenAPI(_ context.Context, c *cli) int {
 	// The document holds strings, booleans, maps, slices and finite numbers (rules refuse Inf and NaN): it encodes.
 	document, _ := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
 
@@ -173,7 +173,7 @@ func runOpenAPI(_ context.Context, c *Console) int {
 	return 0
 }
 
-func (c *Console) write(file string, content []byte) int {
+func (c *cli) write(file string, content []byte) int {
 	if err := os.WriteFile(file, content, 0o600); err != nil {
 		fmt.Fprintf(c.out, "Cannot write %q: %v\n", file, err)
 
@@ -189,7 +189,7 @@ func (c *Console) write(file string, content []byte) int {
 	return 0
 }
 
-func runCacheClear(ctx context.Context, c *Console) int {
+func runCacheClear(ctx context.Context, c *cli) int {
 	if err := c.app.Cache.Clear(ctx); err != nil {
 		fmt.Fprintln(c.out, err)
 
@@ -205,7 +205,7 @@ func runCacheClear(ctx context.Context, c *Console) int {
 	return 0
 }
 
-func runServe(_ context.Context, c *Console) int {
+func runServe(_ context.Context, c *cli) int {
 	if err := c.app.Run(); err != nil {
 		c.line("%v", err)
 
@@ -215,7 +215,7 @@ func runServe(_ context.Context, c *Console) int {
 	return 0
 }
 
-func (c *Console) print(value any) int {
+func (c *cli) print(value any) int {
 	encoder := json.NewEncoder(c.out)
 	encoder.SetEscapeHTML(false)
 
@@ -229,7 +229,7 @@ func (c *Console) print(value any) int {
 }
 
 // argument is the argument at index i of the command line, or fallback when there is none.
-func (c *Console) argument(i int, fallback string) string {
+func (c *cli) argument(i int, fallback string) string {
 	if i < len(c.args) {
 		return c.args[i]
 	}
@@ -237,6 +237,6 @@ func (c *Console) argument(i int, fallback string) string {
 	return fallback
 }
 
-func (c *Console) line(format string, args ...any) {
+func (c *cli) line(format string, args ...any) {
 	fmt.Fprintln(c.out, strings.TrimRight(fmt.Sprintf(format, args...), "\n"))
 }
