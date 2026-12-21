@@ -4,8 +4,8 @@ package validation
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -28,7 +28,8 @@ type Validator struct {
 	Exists Exists
 }
 
-// Validate returns the declared fields only, with whole numbers of integer fields as int. id is the row being
+// Validate returns the declared fields only, with the JSON numbers of integer fields as int and those of numeric
+// fields as float64. id is the row being
 // updated, which unique does not count. Errors is empty when the input is valid.
 func (v Validator) Validate(
 	ctx context.Context, input map[string]any, rules Rules, id int,
@@ -140,21 +141,36 @@ func (v Validator) checkExists(ctx context.Context, table string, value any) (st
 	return "must be the id of a row of " + table, nil
 }
 
-// normalize turns a whole float64 of an integer field into an int, since JSON numbers decode as float64, and the
-// text of a lowercase field into lowercase: Ada@Example.com is stored, compared by unique and filtered as
-// ada@example.com.
+// normalize reads a JSON number by the kind of its field: exactly as an int for an integer field, as a float64 for
+// a numeric one. A number its kind cannot hold, such as 1.5 for an integer or 1e999, stays a json.Number, which the
+// kind refuses. It also turns the text of a lowercase field into lowercase: Ada@Example.com is stored, compared by
+// unique and filtered as ada@example.com.
 func (f Field) normalize(value any) any {
-	number, ok := value.(float64)
-
-	if ok && f.Kind == Integer && number == math.Trunc(number) && math.Abs(number) < 1<<53 {
-		return int(number)
-	}
-
-	if text, ok := value.(string); ok && f.Lowercase {
-		return strings.ToLower(text)
+	switch typed := value.(type) {
+	case json.Number:
+		return f.readNumber(typed)
+	case string:
+		if f.Lowercase {
+			return strings.ToLower(typed)
+		}
 	}
 
 	return value
+}
+
+func (f Field) readNumber(text json.Number) any {
+	switch f.Kind {
+	case Integer:
+		if number, err := strconv.ParseInt(text.String(), 10, 0); err == nil {
+			return int(number)
+		}
+	case Number:
+		if number, err := text.Float64(); err == nil {
+			return number
+		}
+	}
+
+	return text
 }
 
 // Cast turns the text values of a query string or a form into the kinds of their fields: ?user_id=3 gives 3,

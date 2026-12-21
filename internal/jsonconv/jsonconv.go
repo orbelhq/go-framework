@@ -1,5 +1,5 @@
-// Package jsonconv turns a value into another through their JSON: a row into a model, the valid input into the
-// input struct of a route.
+// Package jsonconv turns a value into another through their JSON: a row into a model, a field of an input whose
+// type decodes itself.
 package jsonconv
 
 import "encoding/json"

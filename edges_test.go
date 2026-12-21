@@ -170,6 +170,24 @@ func numbers(cfg orbel.Config) (*orbel.App, error) {
 type Price struct {
 	Price float64 `json:"price"`
 	Tags  []any   `json:"tags"`
+	Count int64   `json:"count"`
+}
+
+func TestAnIntegerPastTheExactFloatsIsReadExactly(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"count":9007199254740993}`: `"count":9007199254740993`,
+		`{"count":36.0}`:             `"errors":{"count":["The count field must be an integer."]}`,
+	} {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/numbers", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		recorder := httptest.NewRecorder()
+
+		built(t, numbers).ServeHTTP(recorder, request)
+
+		if !strings.Contains(recorder.Body.String(), want) {
+			t.Errorf("POST %s = %d %s, want %s", body, recorder.Code, recorder.Body, want)
+		}
+	}
 }
 
 func TestAnInputThatItsOwnTypeRefusesIsAnInternalError(t *testing.T) {

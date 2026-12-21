@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/nullable"
 )
 
 func TestADateTimeFollowsRFC3339(t *testing.T) {
@@ -87,8 +87,8 @@ func TestExistsIsSkippedWithoutStorage(t *testing.T) {
 
 func TestANullableFieldTakesTheRulesOfItsValue(t *testing.T) {
 	type change struct {
-		Seat  data.Nullable[string] `json:"seat,omitzero" validate:"max=3"`
-		Count data.Nullable[int]    `json:"count,omitzero" validate:"nullable,min=1"`
+		Seat  nullable.Value[string] `json:"seat,omitzero" validate:"max=3"`
+		Count nullable.Value[int]    `json:"count,omitzero" validate:"nullable,min=1"`
 	}
 
 	want := ruleset(map[string]string{"seat": "string,nullable,max=3", "count": "integer,nullable,min=1"})

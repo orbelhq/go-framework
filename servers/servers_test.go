@@ -16,6 +16,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/nullable"
 )
 
 // createItems is the table of the tests on each server, with a UNIQUE name.
@@ -44,8 +45,8 @@ type newItem struct {
 }
 
 type changeItem struct {
-	Name *string               `json:"name,omitempty"`
-	Seat data.Nullable[string] `json:"seat,omitzero"`
+	Name *string                `json:"name,omitempty"`
+	Seat nullable.Value[string] `json:"seat,omitzero"`
 }
 
 // server opens DATABASE_URL with the tables of a previous run dropped, or skips the test without it.
@@ -148,7 +149,7 @@ func TestTheStoreKeepsEveryType(t *testing.T) {
 		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
 	}
 
-	cleared, err := items.Update(t.Context(), 1, changeItem{Seat: data.Nullable[string]{Set: true}})
+	cleared, err := items.Update(t.Context(), 1, changeItem{Seat: nullable.Value[string]{Set: true}})
 	if err != nil || cleared.Seat != nil || cleared.Tags == nil {
 		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
 	}

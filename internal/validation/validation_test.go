@@ -3,6 +3,7 @@ package validation_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"mime/multipart"
@@ -48,9 +49,9 @@ func TestEachRuleReportsItsMessage(t *testing.T) {
 
 func TestValidValuesPass(t *testing.T) {
 	input := map[string]any{
-		"name": "Ada", "age": 36.0, "score": 9.5, "admin": true, "tags": []any{"a"}, "email": "ada@example.com",
-		"site": "https://example.com", "born": "1815-12-10", "key": "123e4567-e89b-12d3-a456-426614174000",
-		"role": "admin", "extra": "dropped",
+		"name": "Ada", "age": json.Number("36"), "score": json.Number("9.5"), "admin": true, "tags": []any{"a"},
+		"email": "ada@example.com", "site": "https://example.com", "born": "1815-12-10",
+		"key": "123e4567-e89b-12d3-a456-426614174000", "role": "admin", "extra": "dropped",
 	}
 	rules := ruleset(map[string]string{
 		"name": "required,string,min=2,max=80", "age": "integer,min=18", "score": "numeric,max=10",

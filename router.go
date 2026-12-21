@@ -31,7 +31,7 @@ type Route struct {
 	handler         Handler
 	summary         string
 	rules           validation.Rules
-	input           reflect.Type
+	input           *binder
 	requiresSession bool
 	toolName        string
 	app             *App
@@ -129,7 +129,7 @@ func (route *Route) Summary(summary string) *Route {
 //	r.Post("/users", user.Create).Input(users.CreateParams{})
 func (route *Route) Input(input any) *Route {
 	route.rules = validation.RulesOf(input)
-	route.input = reflect.TypeOf(input)
+	route.input = newBinder(reflect.TypeOf(input))
 
 	return route
 }

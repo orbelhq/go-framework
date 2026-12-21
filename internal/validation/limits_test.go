@@ -2,6 +2,7 @@ package validation_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"math"
 	"reflect"
@@ -19,7 +20,9 @@ func png(size int) []byte {
 }
 
 func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
-	input := map[string]any{"name": "Ad", "tags": []any{"a", "b", "c"}, "score": 10.0, "age": 18.0}
+	input := map[string]any{
+		"name": "Ad", "tags": []any{"a", "b", "c"}, "score": json.Number("10"), "age": json.Number("18"),
+	}
 	rules := ruleset(
 		map[string]string{"name": "min=2", "tags": "max=3", "score": "numeric,max=10", "age": "integer,min=18"},
 	)
@@ -49,18 +52,26 @@ func TestANumberIsFinite(t *testing.T) {
 	}
 }
 
-func TestOnlyAnExactWholeNumberIsAnInteger(t *testing.T) {
-	input := map[string]any{"age": 36.0, "big": float64(1 << 53), "name": "x"}
-	rules := ruleset(map[string]string{"age": "integer", "big": "integer", "name": "integer"})
+func TestAJSONNumberIsReadByTheKindOfItsField(t *testing.T) {
+	input := map[string]any{
+		"age": json.Number("36"), "big": json.Number("9007199254740993"), "whole": json.Number("36.0"),
+		"half": json.Number("1.5"), "name": "x", "score": json.Number("9.5"), "huge": json.Number("1e999"),
+	}
+	rules := ruleset(map[string]string{
+		"age": "integer", "big": "integer", "whole": "integer", "half": "integer", "name": "integer",
+		"score": "numeric", "huge": "numeric",
+	})
 	valid, errors, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
-	if valid["age"] != 36 {
-		t.Errorf("valid = %#v, want age as an int", valid)
+	// 2^53 + 1 is past the integers a float64 holds: it is read exactly.
+	if valid["age"] != 36 || valid["big"] != 9007199254740993 || valid["score"] != 9.5 {
+		t.Errorf("valid = %#v, want age and big as an int, score as a float64", valid)
 	}
 
-	// 2^53 is past the integers a float64 holds exactly: it is not read as an integer.
-	if len(errors["name"]) != 1 || len(errors["big"]) != 1 {
-		t.Errorf("errors = %v, want a text and 2^53 refused as integers", errors)
+	for _, field := range []string{"whole", "half", "name", "huge"} {
+		if len(errors[field]) != 1 {
+			t.Errorf("errors = %v, want %s refused", errors, field)
+		}
 	}
 }
 

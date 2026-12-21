@@ -26,6 +26,9 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `STORAGE_DRIVER` is `json` or `database`; any other value is an error.
 - The session cookie is now `__Host-orbel_session`, and `orbel_session` is no longer read: browsers sign in again
   once. A client that reads or sets the cookie by name takes the new one.
+- `data.Nullable[T]` is `nullable.Value[T]`: import `github.com/orbelhq/go-framework/nullable` in the params of
+  each resource that has one (`make resource` writes it so).
+- A client that sends a whole number with a fraction to an integer field (`36.0`) gets a `422`: send `36`.
 - `database.Open` and `database.OpenForMigrations` take a context first: `database.Open(ctx, url)`. They ping the
   database, so a test or a program that opens one that is down gets the error at once.
 - Two routes of the same method whose paths match the same requests, such as `/users/{id}` and `/users/{user_id}`,

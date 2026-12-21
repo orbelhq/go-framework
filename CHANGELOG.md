@@ -123,6 +123,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `data.Nullable[T]` is `nullable.Value[T]`, in its own package `github.com/orbelhq/go-framework/nullable`, and its
+  `ValueType` method is gone.
+- A JSON body is decoded once, its numbers kept exact until the validation reads them by the kind of their field,
+  and the input struct is filled by reflection instead of a second pass through JSON. An integer field takes every
+  integer of its Go type exactly (`9007199254740993` was refused, past 2^53), and refuses a number written with a
+  fraction or an exponent (`36.0`, `1e3`), as the PHP core does.
 - `data.Paginated[T]` is `data.Page[T]`, the page asked is `data.PageRequest`, the sizes are
   `data.DefaultPageSize` and `data.MaxPageSize`, and `Store.Get` is `Store.Find`, beside `FindMany` and `First`.
 - `Session.Token` is a method, `Session.CSRF` is `CSRFToken`, `SessionCookie` is `SessionCookieName`, and the

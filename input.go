@@ -4,17 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
-	"mime/multipart"
 	"net/http"
-	"reflect"
 	"strconv"
 	"strings"
 
 	"github.com/orbelhq/go-framework/data"
-	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/internal/validation"
 	"github.com/orbelhq/go-framework/problem"
 )
@@ -109,8 +105,9 @@ func removeFiles(r *http.Request) {
 	}
 }
 
-// decode reads a JSON object in one pass: a body that is not JSON, or holds more than one value, answers 400, and
-// so does JSON that is not an object.
+// decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of
+// their field: a body that is not JSON, or holds more than one value, answers 400, and so does JSON that is not an
+// object.
 func decode(content []byte) (map[string]any, error) {
 	var input map[string]any
 
@@ -126,30 +123,7 @@ func decode(content []byte) (map[string]any, error) {
 		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
 	}
 
-	numbers(input)
-
 	return input, nil
-}
-
-// numbers turns the JSON numbers of a decoded value into float64, the type the rules read. A number too large for
-// a float64, such as 1e999, becomes an infinity, which the rules refuse with a 422 on its field.
-func numbers(value any) any {
-	switch typed := value.(type) {
-	case json.Number:
-		number, _ := strconv.ParseFloat(typed.String(), 64)
-
-		return number
-	case map[string]any:
-		for key, item := range typed {
-			typed[key] = numbers(item)
-		}
-	case []any:
-		for i, item := range typed {
-			typed[i] = numbers(item)
-		}
-	}
-
-	return value
 }
 
 // readBody reads a body of at most 1 MB, and answers 413 beyond: the server then closes the connection. A body cut
@@ -167,52 +141,10 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	return content, nil
 }
 
-// bind fills a new value of the input type with the validated fields: the files as they are, the others through
-// their json tags.
-func bind(input reflect.Type, valid map[string]any) (any, error) {
-	files, values := splitFiles(valid)
-	target := reflect.New(input)
-	err := jsonconv.Convert(values, target.Interface())
-	if mismatch, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		field, _, _ := strings.Cut(mismatch.Field, ".")
-
-		return nil, invalidInput(validation.Errors{field: {
-			fmt.Sprintf("The %s field holds a value of the wrong type.", field),
-		}})
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("the input does not fit %s: %w", input, err)
-	}
-
-	for i := range input.NumField() {
-		if file, ok := files[validation.JSONName(input.Field(i))]; ok {
-			target.Elem().Field(i).Set(reflect.ValueOf(file))
-		}
-	}
-
-	return target.Elem().Interface(), nil
-}
-
 // invalidInput is the 422 of an input, with the errors of each field: those of the rules, or a value that passed
 // them but does not fit the Go type of its field, such as ["a", 1] for a []string.
 func invalidInput(errs validation.Errors) *problem.Error {
 	return problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors", errs)
-}
-
-// splitFiles separates the uploaded files, set by reflection, from the values decoded through json.
-func splitFiles(valid map[string]any) (files, values map[string]any) {
-	files, values = map[string]any{}, map[string]any{}
-
-	for name, value := range valid {
-		if _, ok := value.(*multipart.FileHeader); ok {
-			files[name] = value
-		} else {
-			values[name] = value
-		}
-	}
-
-	return files, values
 }
 
 // prepare checks the session and the input of the request, then gives it to the handler.
@@ -255,7 +187,7 @@ func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (
 		return request, nil
 	}
 
-	if request.input, err = bind(route.input, valid); err != nil {
+	if request.input, err = route.input.bind(valid); err != nil {
 		return nil, err
 	}
 

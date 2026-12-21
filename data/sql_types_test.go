@@ -11,6 +11,7 @@ import (
 
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/nullable"
 )
 
 type Event struct {
@@ -34,7 +35,7 @@ type newEvent struct {
 }
 
 type changeEvent struct {
-	Seat data.Nullable[string] `json:"seat,omitzero"`
+	Seat nullable.Value[string] `json:"seat,omitzero"`
 }
 
 // events opens a new SQLite database holding the table events, with a UNIQUE title.
@@ -102,10 +103,6 @@ func TestANullableFieldIsClearedKeptOrSet(t *testing.T) {
 		if _, err := store.Update(t.Context(), 1, newEvent{Title: "Jazz", Seat: &seat}); err != nil {
 			t.Fatal(err)
 		}
-	}
-
-	if got := (data.Nullable[string]{}).ValueType(); got != reflect.TypeFor[string]() {
-		t.Errorf("ValueType = %v, want string", got)
 	}
 }
 
