@@ -66,9 +66,8 @@ func responseOf(result any) *Response {
 // writeHeader adds the headers of the response and writes the status.
 func (r *Response) writeHeader(w http.ResponseWriter, status int) {
 	for name, values := range r.Header {
-		for _, value := range values {
-			w.Header().Add(name, value)
-		}
+		key := http.CanonicalHeaderKey(name)
+		w.Header()[key] = append(w.Header()[key], values...)
 	}
 
 	if len(r.Header.Values("Set-Cookie")) > 0 {
@@ -117,17 +116,7 @@ func (a *App) writeEncoded(w http.ResponseWriter, r *http.Request, status int, c
 // writeError renders the error as a problem document (RFC 9457). Any error that is not a *problem.Error is a
 // 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	known, ok := toProblem(err)
-
-	if !ok {
-		a.logInternal(r, err)
-
-		if a.config.Debug {
-			known.Detail = err.Error()
-		}
-	} else if known.Status >= http.StatusInternalServerError && known.Cause != nil {
-		a.logInternal(r, known.Cause)
-	}
+	known := a.problemOf(r, err)
 
 	for name, values := range known.Header {
 		w.Header()[http.CanonicalHeaderKey(name)] = values
@@ -138,6 +127,36 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 
 	a.writeProblem(w, r, known)
+}
+
+// problemOf is the problem of the error, logged when it is internal or has the cause of a 500.
+func (a *App) problemOf(r *http.Request, err error) *problem.Error {
+	known, ok := toProblem(err)
+	if !ok {
+		return a.internalProblem(r, err, known)
+	}
+
+	a.logCause(r, known)
+
+	return known
+}
+
+// logCause logs the cause of a 500 or more that a handler gave, which the client never reads.
+func (a *App) logCause(r *http.Request, known *problem.Error) {
+	if known.Status >= http.StatusInternalServerError && known.Cause != nil {
+		a.logInternal(r, known.Cause)
+	}
+}
+
+// internalProblem logs an internal error, and gives its message to the problem in debug only.
+func (a *App) internalProblem(r *http.Request, err error, internal *problem.Error) *problem.Error {
+	a.logInternal(r, err)
+
+	if a.config.Debug {
+		internal.Detail = err.Error()
+	}
+
+	return internal
 }
 
 // logInternal logs the error behind a 500 or more, which the client never reads outside debug, with the stack of a
@@ -162,6 +181,11 @@ func toProblem(err error) (*problem.Error, bool) {
 		return known, true
 	}
 
+	return storeProblem(err)
+}
+
+// storeProblem is the 404 of a missing model, the 409 of a conflict with a stored row, or a bare 500 and false.
+func storeProblem(err error) (*problem.Error, bool) {
 	if notFound, ok := errors.AsType[*store.NotFoundError](err); ok {
 		return problem.New(http.StatusNotFound, notFound.Error()+"."), true
 	}
@@ -187,27 +211,43 @@ func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
 		return nil
 	}
 
-	content, err := json.Marshal(envelope(response.Body))
+	return response.send(w, r)
+}
+
+// send encodes the body in its envelope and writes it; a body that encoding/json cannot encode is an error.
+func (r *Response) send(w http.ResponseWriter, request *http.Request) error {
+	content, err := json.Marshal(envelope(r.Body))
 	if err != nil {
 		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	status := cmp.Or(response.Status, http.StatusOK)
-	gzipped := negotiateGzip(w.Header(), r, len(content))
-
-	if status == http.StatusOK && notModified(w, r, entityTag(content), gzipped) {
-		return nil
-	}
-
-	if gzipped {
-		content = compress(w.Header(), content)
-	}
-
-	response.writeHeader(w, status)
-	writeContent(w, r, content)
+	r.sendJSON(w, request, content)
 
 	return nil
+}
+
+// sendJSON writes the JSON body with the status of the response, compressed when the client takes gzip.
+func (r *Response) sendJSON(w http.ResponseWriter, request *http.Request, content []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	status := cmp.Or(r.Status, http.StatusOK)
+	gzipped := negotiateGzip(w.Header(), request, len(content))
+
+	if status == http.StatusOK && notModified(w, request, entityTag(content), gzipped) {
+		return
+	}
+
+	content = compressIf(gzipped, w.Header(), content)
+	r.writeHeader(w, status)
+	writeContent(w, request, content)
+}
+
+// compressIf is the content compressed with gzip when the response is gzipped, as it is otherwise.
+func compressIf(gzipped bool, header http.Header, content []byte) []byte {
+	if !gzipped {
+		return content
+	}
+
+	return compress(header, content)
 }
 
 // writeContent writes the body, but to a HEAD request, which gets the headers of a GET without its body.
