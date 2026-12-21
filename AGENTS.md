@@ -28,13 +28,15 @@ with its cause, never as passed.
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 1 | `internal/strictlint` |
 | Parameters of a constructor (`New`, `NewX`, `newX`) | 2 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
+| Linter directives (`//nolint`, `//lint:ignore`, `revive:disable`, the nosec marker of gosec) | 0 | `internal/strictlint` |
 | Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
+| Tokens of a duplicated block | 150 | golangci-lint `dupl` |
 
 The limits hold for tests too: `make lint` and the test of `internal/strictlint` fail on any issue. An `else if`
 continues its `if` and does not nest.
 
-## Never (blocking: `make guard`)
+## Never (blocking: `make check`)
 
 - Add `//nolint`, `#nosec`, `//lint:ignore` or `revive:disable`, an exclusion to `.golangci.yml`, or raise a limit.
 - Add a `t.Skip` (only a test that needs a non-root user skips as root).

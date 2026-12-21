@@ -16,8 +16,11 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `orbel make resource` writes a domain in two packages, `internal/products` (model, params, `Service`) and
   `internal/products/productsapi` (handlers, `Response`, test). A domain made before keeps its layout: move its
   handler and response to the API package and call a `Service` to follow the new one.
-- `orbel check` has a `strict` step: fix each block nested twice, constructor of more than 2 parameters and vague
-  name it lists.
+- `orbel check` has a `strict` step: fix each block nested twice, constructor of more than 2 parameters, vague
+  name and linter directive it lists. It reads `.golangci.yml` too: copy the one of the skeleton `orbelhq/go`,
+  which enables `cyclop`, `dupl`, `funlen` and `lll` with the limits of AGENTS.md (complexity 3, a duplicated block
+  of 150 tokens, 8 statements and 20 lines per function, 120 characters per line, every issue listed) without
+  exclusion or `disable` key, then fix what golangci-lint finds.
 - Declare every route and middleware before the API serves: `Route.Use`, `app.Version` and a route added after the
   first request panic.
 - `Page.Items` is `Page.Entries`, and `orbel.Response.Data` is `orbel.Response.Body`. `Created(location, body)` is

@@ -8,8 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-
-	"github.com/orbelhq/go-framework/internal/strictlint"
 )
 
 // processRunner runs a process and returns its combined output and exit code. The context of the command stops it.
@@ -148,22 +146,6 @@ func (c *cli) outcomeOf(step step) (string, int) {
 	}
 
 	return c.runner(step.process)
-}
-
-// strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested
-// once at most, constructors of 2 parameters at most, no vague name. Each finding is a line; any fails the step.
-func strictFindings() (string, int) {
-	findings, err := strictlint.CheckDir(".")
-	if err != nil {
-		return err.Error(), 1
-	}
-
-	var report strings.Builder
-	for _, finding := range findings {
-		report.WriteString(finding.String() + "\n")
-	}
-
-	return report.String(), min(len(findings), 1)
 }
 
 // text is the line of a step, and its output when it failed.

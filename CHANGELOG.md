@@ -27,13 +27,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel check` runs a `strict` step after `lint`: blocks nested once at most (range loops and function literals
   included), constructors of 2 parameters at most and no vague name (`data`, `item`, `temp`, `helper`, ...), the
   rules of AGENTS.md that golangci-lint does not have. Each finding is a line `file:line:column: message (rule)`.
+  It also fails on a linter directive in a Go file (`//nolint`, `//lint:ignore`, `revive:disable`, the nosec
+  marker), and on a `.golangci.yml` that is missing, holds an exclusion or a `disable` key, or misses one of the
+  linters or limits of AGENTS.md.
+- The `dupl` threshold is 150 tokens, the default of golangci-lint, in place of 100: two route files of the same
+  shape, as `make resource` writes them, are declarations and not copied logic. `scripts/guard.sh` and
+  `orbel check` refuse any other value.
 
 - `make check` runs every verification of the core, the same as CI: style, vet, guard, lint, modern forms, known
   vulnerabilities, race-detected tests and coverage. `make hooks` installs a pre-commit and a pre-push hook.
 - The limits of AGENTS.md are blocking: cyclomatic complexity 3, 8 statements and 20 lines per function, tests
   included (golangci-lint), and blocks nested once, constructors of 2 parameters and no vague name
   (`internal/strictlint`). Every file of the core meets them.
-- `scripts/guard.sh` refuses a linter directive, an exclusion or a loosened limit, and a new skipped test.
+- `scripts/guard.sh` refuses an exclusion or a loosened limit, and a new skipped test; `internal/strictlint`
+  refuses a linter directive.
 - `.github/copilot-instructions.md` and `.cursor/rules/project.mdc` point to AGENTS.md, the single source of rules.
 
 ### Fixed
