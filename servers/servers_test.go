@@ -57,7 +57,7 @@ func server(t *testing.T) (*sql.DB, database.Dialect) {
 		t.Skip("DATABASE_URL names no PostgreSQL or MySQL server")
 	}
 
-	db, dialect, err := database.OpenForMigrations(address)
+	db, dialect, err := database.OpenForMigrations(t.Context(), address)
 	if err != nil {
 		t.Fatal(err)
 	}

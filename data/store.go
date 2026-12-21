@@ -15,7 +15,7 @@ import (
 	"github.com/orbelhq/go-framework/internal/noun"
 )
 
-var wordStart = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+var camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 
 // NotFoundError is the error of a model that does not exist: "User 7 does not exist". The API answers it with 404.
 type NotFoundError struct {
@@ -39,7 +39,7 @@ type Store[T any] struct {
 // NewStore returns the store of the model: data.NewStore[User](storage).
 func NewStore[T any](storage *Storage) *Store[T] {
 	name := reflect.TypeFor[T]().Name()
-	table := noun.Plural(strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}")))
+	table := noun.Plural(strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}")))
 
 	return &Store[T]{table: storage.open(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
 }

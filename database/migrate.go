@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,7 +28,7 @@ type Migration struct {
 // MigrateURL opens the database of the URL as OpenForMigrations does, applies the migrations of dir with Migrate
 // and closes it: orbel migrate, or a program that migrates its database as it starts.
 func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) {
-	db, dialect, err := OpenForMigrations(databaseURL)
+	db, dialect, err := OpenForMigrations(ctx, databaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -66,19 +67,39 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, dir string) ([]st
 
 // Status lists the files of dir in name order, with when each was applied.
 func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
+	names, err := migrationFiles(dir)
 	if err != nil {
 		return nil, err
 	}
 
 	done, err := appliedAt(ctx, db)
-	migrations := make([]Migration, len(files))
-
-	for i, file := range files {
-		migrations[i] = Migration{Name: filepath.Base(file), AppliedAt: done[filepath.Base(file)]}
+	if err != nil {
+		return nil, err
 	}
 
-	return migrations, err
+	migrations := make([]Migration, len(names))
+
+	for i, name := range names {
+		migrations[i] = Migration{Name: name, AppliedAt: done[name]}
+	}
+
+	return migrations, nil
+}
+
+// migrationFiles are the names of the .sql files of dir, in name order; none when dir does not exist.
+func migrationFiles(dir string) ([]string, error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	names, err := fs.Glob(root.FS(), "*.sql")
+
+	return names, errors.Join(err, root.Close())
 }
 
 // NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
@@ -87,21 +108,26 @@ func NewMigration(dir, name string) (string, error) {
 		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
 	}
 
-	files, _ := filepath.Glob(filepath.Join(dir, "*.sql"))
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return "", err
+	}
+
+	names, err := migrationFiles(dir)
+	if err != nil {
+		return "", err
+	}
+
 	next := 1
 
-	for _, file := range files {
-		number, _ := strconv.Atoi(strings.SplitN(filepath.Base(file), "_", 2)[0])
+	for _, existing := range names {
+		prefix, _, _ := strings.Cut(existing, "_")
+		number, _ := strconv.Atoi(prefix)
 		next = max(next, number+1)
 	}
 
 	file := filepath.Join(dir, fmt.Sprintf("%04d_%s.sql", next, name))
 	content := "-- " + name + ": applied once by orbel migrate, in a transaction.\n" +
 		"-- On MySQL, each CREATE, ALTER or DROP commits at once: keep one of them per file.\n"
-
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", err
-	}
 
 	return file, os.WriteFile(file, []byte(content), 0o600)
 }

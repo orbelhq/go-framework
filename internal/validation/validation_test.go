@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/internal/validation"
@@ -194,16 +195,22 @@ func TestUniqueIsSkippedWithoutStorageAndStopsOnItsError(t *testing.T) {
 
 func TestAnImageIsReadFromTheFile(t *testing.T) {
 	empty, _ := upload(t, nil)
+	rules := ruleset(map[string]string{"photo": "image"})
+
+	_, errs, err := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": empty}, rules, 0)
+	if err != nil || len(errs["photo"]) != 1 {
+		t.Errorf("an empty file: errors = %v, %v, want it refused as an image", errs, err)
+	}
+}
+
+func TestAnUploadThatCannotBeReadIsAnError(t *testing.T) {
 	removed, removeTemporary := upload(t, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
 	removeTemporary()
 
-	for name, file := range map[string]*multipart.FileHeader{"an empty file": empty, "a removed file": removed} {
-		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": file},
-			ruleset(map[string]string{"photo": "image"}), 0)
-
-		if len(errors["photo"]) != 1 {
-			t.Errorf("%s: errors = %v, want it refused as an image", name, errors)
-		}
+	_, _, err := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": removed},
+		ruleset(map[string]string{"photo": "image"}), 0)
+	if err == nil || !strings.Contains(err.Error(), "cannot be opened") {
+		t.Errorf("a removed file: error = %v, want the error of the disk", err)
 	}
 }
 
@@ -247,4 +254,15 @@ func ruleset(tags map[string]string) validation.Rules {
 	}
 
 	return rules
+}
+
+func TestOneOfComparesANumberAsItIsWritten(t *testing.T) {
+	rules := ruleset(map[string]string{"limit": "numeric,oneof=1000000 2.5"})
+
+	for _, value := range []any{1e6, 2.5} {
+		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"limit": value}, rules, 0)
+		if len(errs) > 0 {
+			t.Errorf("%v: errors = %v, want none", value, errs)
+		}
+	}
 }

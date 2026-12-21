@@ -1,6 +1,9 @@
 package data
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Dialect is the SQL that differs between the databases, as database.Open gives it: database.SQLite,
 // database.Postgres or database.MySQL.
@@ -54,4 +57,9 @@ func (t sqlTable) writeError(err error) error {
 	}
 
 	return err
+}
+
+// parameterList is n parameters separated by commas: "?, ?, ?".
+func parameterList(parameter string, n int) string {
+	return strings.Join(slices.Repeat([]string{parameter}, n), ", ")
 }

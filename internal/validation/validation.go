@@ -33,7 +33,7 @@ type Validator struct {
 func (v Validator) Validate(
 	ctx context.Context, input map[string]any, rules Rules, id int,
 ) (map[string]any, Errors, error) {
-	valid, errors := map[string]any{}, Errors{}
+	valid, errs := map[string]any{}, Errors{}
 
 	for _, field := range rules {
 		value, present := input[field.Name]
@@ -48,13 +48,13 @@ func (v Validator) Validate(
 		case err != nil:
 			return nil, nil, err
 		case len(messages) > 0:
-			errors[field.Name] = messages
+			errs[field.Name] = messages
 		case present:
 			valid[field.Name] = value
 		}
 	}
 
-	return valid, errors, nil
+	return valid, errs, nil
 }
 
 // validateField returns the messages of a field, each a sentence: "The name field is required."
@@ -73,8 +73,8 @@ func (v Validator) messagesOf(ctx context.Context, field Field, value any, prese
 		return field.missing(value, present), nil
 	}
 
-	if messages := field.messages(value); len(messages) > 0 || !isScalar(value) {
-		return messages, nil
+	if messages, err := field.messages(value); err != nil || len(messages) > 0 || !isScalar(value) {
+		return messages, err
 	}
 
 	// unique and exists read the storage: only with a value that passed every other rule.

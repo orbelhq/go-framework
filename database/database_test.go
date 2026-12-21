@@ -13,7 +13,7 @@ import (
 
 func open(t *testing.T) *sql.DB {
 	t.Helper()
-	db, dialect, err := database.Open("sqlite:" + filepath.Join(t.TempDir(), "database.sqlite"))
+	db, dialect, err := database.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "database.sqlite"))
 	if err != nil || dialect != database.SQLite {
 		t.Fatalf("Open = %q, %v", dialect, err)
 	}
@@ -78,7 +78,7 @@ func TestOpenNeedsTheDriver(t *testing.T) {
 		"postgresql://localhost/shop":          "pgx",
 		"mysql://localhost/shop":               "mysql",
 	} {
-		if _, _, err := database.Open(databaseURL); err == nil ||
+		if _, _, err := database.Open(t.Context(), databaseURL); err == nil ||
 			!strings.Contains(err.Error(), "import the "+driver+" driver") {
 			t.Errorf("Open(%s) = %v", databaseURL, err)
 		}
@@ -89,7 +89,7 @@ func TestOpenNeedsAURLOfAKnownDatabase(t *testing.T) {
 	for databaseURL, want := range map[string]string{
 		"oracle://localhost/shop": `not "oracle:"`, "storage/database.sqlite": `not ":"`, "::": "is not a URL",
 	} {
-		if _, _, err := database.Open(databaseURL); err == nil || !strings.Contains(err.Error(), want) {
+		if _, _, err := database.Open(t.Context(), databaseURL); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Open(%s) = %v, want %s", databaseURL, err, want)
 		}
 	}
@@ -106,5 +106,14 @@ func TestMigrateURLOpensAppliesAndCloses(t *testing.T) {
 
 	if applied, err := database.MigrateURL(t.Context(), "oracle://localhost/shop", dir); err == nil {
 		t.Errorf("MigrateURL(oracle) = %v, want the error of the URL", applied)
+	}
+}
+
+func TestOpenChecksThatTheDatabaseAnswers(t *testing.T) {
+	databaseURL := "sqlite:" + filepath.Join(t.TempDir(), "missing", "database.sqlite")
+
+	if _, _, err := database.Open(t.Context(), databaseURL); err == nil ||
+		!strings.Contains(err.Error(), "does not answer") {
+		t.Errorf("Open(%s) = %v, want the error of the database", databaseURL, err)
 	}
 }

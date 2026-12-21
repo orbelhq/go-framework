@@ -67,3 +67,9 @@ func TestAPageStartsAfterThePreviousOnes(t *testing.T) {
 		t.Errorf("Offset of page 3 = %d, want 40", offset)
 	}
 }
+
+func TestPickOfNoValueIsTheZeroValue(t *testing.T) {
+	if got := data.Pick(&data.Fake{}, []string{}); got != "" {
+		t.Errorf("Pick = %q, want the zero value", got)
+	}
+}

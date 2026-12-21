@@ -4,7 +4,9 @@
 package database
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -24,18 +26,19 @@ var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysq
 //	postgres://user:password@localhost:5432/shop?sslmode=disable
 //	mysql://user:password@localhost:3306/shop
 //
+// It checks that the database answers, so that a wrong URL or a database that is down stops the API when it starts.
 // On MySQL a query runs one statement: a query built from user input by mistake can never stack a second one.
-func Open(databaseURL string) (*sql.DB, Dialect, error) {
-	return open(databaseURL, false)
+func Open(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+	return open(ctx, databaseURL, false)
 }
 
 // OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
 // does. Close it once the migrations are applied.
-func OpenForMigrations(databaseURL string) (*sql.DB, Dialect, error) {
-	return open(databaseURL, true)
+func OpenForMigrations(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+	return open(ctx, databaseURL, true)
 }
 
-func open(databaseURL string, statements bool) (*sql.DB, Dialect, error) {
+func open(ctx context.Context, databaseURL string, statements bool) (*sql.DB, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
@@ -51,7 +54,11 @@ func open(databaseURL string, statements bool) (*sql.DB, Dialect, error) {
 
 	db, err := sql.Open(drivers[dialect], source(address, dialect, statements))
 	if err != nil {
-		return nil, nil, fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, drivers[dialect])
+		return nil, nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, drivers[dialect])
+	}
+
+	if err := db.PingContext(ctx); err != nil {
+		return nil, nil, errors.Join(fmt.Errorf("orbel: the database of DATABASE_URL does not answer: %w", err), db.Close())
 	}
 
 	return db, dialect, nil
