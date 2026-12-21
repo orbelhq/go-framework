@@ -3,26 +3,19 @@ package orbel
 import (
 	"encoding/json"
 	"math"
-	"reflect"
 
 	"github.com/orbelhq/go-framework/data"
 )
 
 // Returns documents the response of the route in the OpenAPI document with an example: its schema is read from
-// the example. A slice documents a page, with its meta:
+// the example. A route declared Paginated documents the items of its page, with its meta:
 //
 //	r.Get("/users/{id}", user.Get).Returns(users.Response{ID: 1, Name: "Ada"})
-//	r.Get("/users", user.List).Returns([]users.Response{{ID: 1, Name: "Ada"}})
+//	r.Get("/users", user.List).Paginated().Returns([]users.Response{{ID: 1, Name: "Ada"}})
 func (route *Route) Returns(example any) *Route {
 	route.example = example
 
 	return route
-}
-
-// lists tells whether the route answers a page, as its example, a slice, shows: it then takes ?page= and
-// ?per_page=, which the OpenAPI document and its MCP tool declare.
-func (route *Route) lists() bool {
-	return route.example != nil && reflect.TypeOf(route.example).Kind() == reflect.Slice
 }
 
 // pageParameters are the schemas of ?page= and ?per_page=.
@@ -53,7 +46,9 @@ func (route *Route) responseSchema() JSON {
 		if len(items) > 0 {
 			properties["data"] = JSON{"type": "array", "items": withExample(schemaOf(items[0]), items[0])}
 		}
+	}
 
+	if route.paginated {
 		meta := map[string]any{"page": 1, "per_page": data.DefaultSize, "total": 1, "last_page": 1}
 		properties["meta"] = schemaOf(meta)
 	}

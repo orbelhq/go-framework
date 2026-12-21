@@ -52,15 +52,19 @@ and its handler returns a response:
 ```go
 func (h *Handler) Create(r *orbel.Request) (any, error) {
 	user, err := h.users.Create(r.Context(), orbel.Input[CreateParams](r))
+	if err != nil {
+		return nil, err
+	}
 
-	return NewResponse(user), err
+	return orbel.Created(r.Location(user.ID), NewResponse(user)), nil
 }
 ```
 
 `POST /v1/users` answers `201` with `{"data": {...}}` and a `Location` header, an invalid body answers `422`
 with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details. A `GET` answers an
-`ETag`: sent back in `If-Match` on a `PATCH`, `PUT` or `DELETE`, it answers `412` when someone changed the resource
-in between, so that no client overwrites a change it has not seen.
+`ETag`: sent back in `If-Match` on a `PATCH`, `PUT` or `DELETE` whose handler calls `r.CheckPrecondition` with the
+resource it read, it answers `412` when someone changed the resource in between, so that no client overwrites a
+change it has not seen.
 
 ## Requirements
 

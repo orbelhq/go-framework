@@ -31,8 +31,7 @@ func withSessions(cfg orbel.Config) (*orbel.App, error) {
 	return app, nil
 }
 
-// sessionRoutes start a session with POST /v1/sessions, read it with GET /v1/me, then rotate it with PUT or end it
-// with DELETE.
+// sessionRoutes start a session with POST /v1/sessions, then the routes of a signed-in client.
 func sessionRoutes(r *orbel.Router, app *orbel.App) {
 	r.Post("/sessions", func(r *orbel.Request) (any, error) {
 		session, err := app.Sessions().Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
@@ -40,10 +39,16 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 			return nil, err
 		}
 
-		r.SetCookie(app.Sessions().Cookie(session))
+		token := orbel.JSON{"token": session.Token, "csrf": session.CSRF()}
+		started := &orbel.Response{Status: http.StatusCreated, Data: token}
 
-		return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, nil
+		return started.WithCookie(app.Sessions().Cookie(session)), nil
 	}).Input(Login{})
+	signedInRoutes(r, app)
+}
+
+// signedInRoutes read the session with GET /v1/me, then rotate it with PUT or end it with DELETE.
+func signedInRoutes(r *orbel.Router, app *orbel.App) {
 	r.Get("/me", func(r *orbel.Request) (any, error) {
 		var login Login
 
@@ -58,9 +63,11 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 		return orbel.JSON{"token": session.Token}, nil
 	}).RequireSession()
 	r.Delete("/sessions", func(r *orbel.Request) (any, error) {
-		r.SetCookie(app.Sessions().Cookie(nil))
+		if err := app.Sessions().End(r.Context(), r.Session()); err != nil {
+			return nil, err
+		}
 
-		return nil, app.Sessions().End(r.Context(), r.Session())
+		return new(orbel.Response).WithCookie(app.Sessions().Cookie(nil)), nil
 	}).RequireSession()
 }
 

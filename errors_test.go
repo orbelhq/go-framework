@@ -123,7 +123,7 @@ func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
 	want(t, client.Get("/v1/measures?weight=-Inf"), http.StatusUnprocessableEntity)
 	want(t, client.Post("/v1/measures", orbel.JSON{"tags": []any{"a", 1}}), http.StatusUnprocessableEntity,
 		body("errors.tags", []any{"The tags field holds a value of the wrong type."}))
-	want(t, client.Post("/v1/measures", orbel.JSON{"weight": 2.5, "tags": []any{"a"}}), http.StatusCreated,
+	want(t, client.Post("/v1/measures", orbel.JSON{"weight": 2.5, "tags": []any{"a"}}), http.StatusOK,
 		body("data.weight", 2.5))
 }
 

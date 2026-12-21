@@ -26,7 +26,7 @@ func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) bool {
 
 	if r.URL.Path == "/openapi.json" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, r, http.StatusOK, a.OpenAPI())
+		a.writeJSON(w, r, http.StatusOK, a.OpenAPI())
 
 		return true
 	}

@@ -54,7 +54,7 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/health" && reads(r.Method) {
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, r, http.StatusOK, map[string]any{"data": map[string]string{"status": "ok"}})
+		a.writeJSON(w, r, http.StatusOK, map[string]any{"data": map[string]string{"status": "ok"}})
 
 		return
 	}
@@ -66,38 +66,51 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	a.chain.ServeHTTP(w, r)
 }
 
-// route answers with the route that matches the path and the method.
+// route answers with the route that matches the path and the method; else OPTIONS on a known path answers 204 with
+// Allow, another method 405, and an unknown path 404.
 func (a *App) route(w http.ResponseWriter, r *http.Request) {
 	if a.serveMCP(w, r) {
 		return
 	}
 
-	route, params, err := a.match(w, r.Method, resolveVersion(r))
+	path := resolveVersion(r)
+	route, params, allow := a.match(r.Method, path)
 
-	if route == nil {
-		if err != nil {
-			a.writeError(w, r, err)
+	switch {
+	case route != nil:
+		for name, value := range params {
+			r.SetPathValue(name, value)
 		}
 
-		return
+		route.served(a).ServeHTTP(w, r)
+	case len(allow) == 0:
+		a.writeError(w, r, problem.Newf(http.StatusNotFound, "No route matches %q.", path))
+	case r.Method == http.MethodOptions:
+		w.Header().Set("Allow", strings.Join(allow, ", "))
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		err := problem.Newf(http.StatusMethodNotAllowed, "Method %s is not allowed on %q.", r.Method, path)
+		err.Headers = map[string]string{"Allow": strings.Join(allow, ", ")}
+		a.writeError(w, r, err)
 	}
-
-	a.wrap(route, params).ServeHTTP(w, r)
 }
 
-// wrap is the route served inside its own middlewares.
-func (a *App) wrap(route *Route, params map[string]string) http.Handler {
-	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := a.serve(w, r, route, params); err != nil {
-			a.writeError(w, r, err)
+// served is the route inside its own middlewares, built once, at its first request: a middleware is called once,
+// as the standard func(http.Handler) http.Handler expects, and keeps its state from one request to the next.
+func (route *Route) served(a *App) http.Handler {
+	route.build.Do(func() {
+		route.chain = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := a.serve(w, r, route); err != nil {
+				a.writeError(w, r, err)
+			}
+		})
+
+		for _, middleware := range slices.Backward(route.middlewares) {
+			route.chain = middleware(route.chain)
 		}
 	})
 
-	for _, middleware := range slices.Backward(route.middlewares) {
-		handler = middleware(handler)
-	}
-
-	return handler
+	return route.chain
 }
 
 // resolveVersion adds the /v{n} prefix of the Accept-Version header to a path that has none.
@@ -116,8 +129,9 @@ func resolveVersion(r *http.Request) string {
 	return strings.TrimSuffix("/v"+version+path, "/")
 }
 
-// match finds the route, or answers OPTIONS itself (204 with Allow), or returns the 404 or 405 error.
-func (a *App) match(w http.ResponseWriter, method, path string) (*Route, map[string]string, error) {
+// match finds the route of the method and the path, with its path parameters. When none matches, allow lists the
+// methods of the path, empty for a path that no route has.
+func (a *App) match(method, path string) (*Route, map[string]string, []string) {
 	segments := strings.Split(path, "/")
 
 	var onPath []*Route
@@ -134,41 +148,20 @@ func (a *App) match(w http.ResponseWriter, method, path string) (*Route, map[str
 		}
 	}
 
-	return nil, nil, unmatched(w, method, path, onPath)
-}
-
-// unmatched answers OPTIONS on a known path, or returns the 404 or 405 error. onPath are the routes of the path.
-func unmatched(w http.ResponseWriter, method, path string, onPath []*Route) error {
 	if len(onPath) == 0 {
-		return problem.Newf(http.StatusNotFound, "No route matches %q.", path)
+		return nil, nil, nil
 	}
 
-	allow := strings.Join(allowedMethods(onPath), ", ")
-
-	if method == http.MethodOptions {
-		w.Header().Set("Allow", allow)
-		w.WriteHeader(http.StatusNoContent)
-
-		return nil
-	}
-
-	err := problem.Newf(http.StatusMethodNotAllowed, "Method %s is not allowed on %q.", method, path)
-	err.Headers = map[string]string{"Allow": allow}
-
-	return err
+	return nil, nil, allowedMethods(onPath)
 }
 
 // serve validates the input, calls the handler and writes its result.
-func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params map[string]string) error {
+func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route) error {
 	a.announceDeprecation(w.Header(), route.Version)
-
-	for name, value := range params {
-		r.SetPathValue(name, value)
-	}
 
 	defer removeFiles(r)
 
-	request, err := a.prepare(w, r, route)
+	request, err := a.prepare(r, route)
 	if err != nil {
 		return err
 	}
@@ -178,13 +171,11 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route, params
 		return err
 	}
 
-	write(w, r, route.path(params), result)
-
-	return nil
+	return writeResult(w, r, result)
 }
 
-// prepare checks the session, the input and the If-Match of the request, then gives it to the handler.
-func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
+// prepare checks the session and the input of the request, then gives it to the handler.
+func (a *App) prepare(r *http.Request, route *Route) (*Request, error) {
 	session, err := a.authenticate(r, route)
 	if err != nil {
 		return nil, err
@@ -195,66 +186,62 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 		return nil, err
 	}
 
-	request.session, request.writer = session, w
+	request.session = session
 
-	return request, a.precondition(w, r)
+	return request, nil
 }
 
-// write answers 204 for nil, 201 with the Location of what a POST created, 200 otherwise. A GET answers with the
-// ETag of its body, and 304 without a body when If-None-Match already names it.
-func write(w http.ResponseWriter, r *http.Request, path string, result any) {
-	if result == nil {
-		w.WriteHeader(http.StatusNoContent)
+// writeResult writes what the handler returned: a *Response as it says, nil as 204, any other value as 200. A
+// response that sets a cookie is never stored by a cache. A 200 to a GET answers with the ETag of its body, and
+// 304 without the body when If-None-Match already names it. A value that encoding/json cannot encode is an error,
+// written before anything of the response.
+func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
+	response := responseOf(result)
 
-		return
+	if response.Data == nil {
+		response.writeHeader(w, http.StatusNoContent)
+
+		return nil
 	}
 
-	content, err := json.Marshal(body(result))
+	content, err := json.Marshal(envelope(response.Data))
 	if err != nil {
-		http.Error(w, unencodable, http.StatusInternalServerError)
-
-		return
+		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	status := cmp.Or(response.Status, http.StatusOK)
 	gzip := gzipFor(w.Header(), r, len(content))
 
-	if notModified(w, r, entityTag(content), gzip) {
-		return
+	if status == http.StatusOK && notModified(w, r, entityTag(content), gzip) {
+		return nil
 	}
 
 	if gzip {
 		content = compress(w.Header(), content)
 	}
 
-	w.WriteHeader(status(r.Method, w.Header(), path, result))
+	response.writeHeader(w, status)
+	writeContent(w, r, content)
 
+	return nil
+}
+
+// writeContent writes the body, but to a HEAD request, which gets the headers of a GET without its body.
+func writeContent(w http.ResponseWriter, r *http.Request, content []byte) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(content)
 	}
 }
 
-// status is 201 for a POST, with the Location of what it created, and 200 otherwise.
-func status(method string, header http.Header, path string, result any) int {
-	if method != http.MethodPost {
-		return http.StatusOK
-	}
-
-	if url := location(path, result); url != "" {
-		header.Set("Location", url)
-	}
-
-	return http.StatusCreated
-}
-
 func (a *App) request(r *http.Request, route *Route) (*Request, error) {
-	request := &Request{Request: r, page: data.Page{Number: 1, Size: data.DefaultSize}}
+	request := &Request{Request: r, route: route, page: data.Page{Number: 1, Size: data.DefaultSize}}
 	raw, err := readInput(r, route.rules)
 	if err != nil {
 		return nil, err
 	}
 
-	if reads(r.Method) {
+	if route.paginated && reads(r.Method) {
 		if request.page, err = readPage(r); err != nil {
 			return nil, err
 		}

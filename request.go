@@ -3,6 +3,7 @@ package orbel
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/orbelhq/go-framework/data"
@@ -13,17 +14,16 @@ import (
 type Request struct {
 	*http.Request
 
+	route   *Route
 	input   any
 	page    data.Page
 	session *Session
-	writer  http.ResponseWriter
 }
 
-// SetCookie adds a Set-Cookie header to the response: r.SetCookie(app.Sessions().Cookie(session)). Such a response is
-// Cache-Control: no-store, so that no cache keeps the cookie, nor the token that often comes with it.
-func (r *Request) SetCookie(cookie *http.Cookie) {
-	http.SetCookie(r.writer, cookie)
-	r.writer.Header().Set("Cache-Control", "no-store")
+// Location is the URL of a resource under the path of the request, with its id: r.Location(user.ID) is
+// /v1/users/3 on POST /v1/users, the version included when the request chose it with Accept-Version.
+func (r *Request) Location(id any) string {
+	return r.route.path(r.PathValue) + "/" + url.PathEscape(fmt.Sprint(id))
 }
 
 // ID is the {id} of the path.
@@ -39,7 +39,7 @@ func (r *Request) Int(name string) int {
 	return number
 }
 
-// Page is the page asked by ?page=2&per_page=20: 20 items by default, 100 at most.
+// Page is the page asked by ?page=2&per_page=20 on a route declared Paginated: 20 items by default, 100 at most.
 func (r *Request) Page() data.Page {
 	return r.page
 }

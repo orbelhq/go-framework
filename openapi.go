@@ -107,7 +107,7 @@ func (route *Route) queryParameters() []JSON {
 		parameters = append(parameters, JSON{"name": name, "in": "query", "required": required, "schema": schema})
 	}
 
-	if route.lists() {
+	if route.paginated {
 		pages := pageParameters()
 
 		for _, name := range []string{"page", "per_page"} {
@@ -176,7 +176,7 @@ func (route *Route) addProblems(responses JSON) {
 		responses["422"] = problemResponse
 	}
 
-	if route.lists() {
+	if route.paginated {
 		responses["400"] = problemResponse
 	}
 }

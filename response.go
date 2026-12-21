@@ -1,11 +1,11 @@
 package orbel
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/problem"
@@ -19,74 +19,112 @@ type paginated interface {
 	Data() any
 }
 
-// body is the envelope of a successful response: {"data": ...}, with "meta" for a page.
-func body(result any) map[string]any {
-	if page, ok := result.(paginated); ok {
+// Response is what a handler returns to choose the status or headers of its answer, such as a 201 with its
+// Location or a Set-Cookie. Data goes in {"data": ...}; without Data the answer has no body, 204 by default.
+type Response struct {
+	// Status is the status of the answer: 200 by default, 204 without Data.
+	Status int
+	// Header holds the headers of the answer, added to those of the API.
+	Header http.Header
+	// Data is the value of {"data": ...}, a data.Page for a page.
+	Data any
+}
+
+// Created is the 201 of a POST that created a resource, with its Location and its data:
+//
+//	return orbel.Created(r.Location(user.ID), NewResponse(user)), nil
+func Created(location string, data any) *Response {
+	return &Response{Status: http.StatusCreated, Header: http.Header{"Location": {location}}, Data: data}
+}
+
+// WithCookie adds a Set-Cookie header to the response: orbel.Created(...).WithCookie(app.Sessions().Cookie(session)).
+// Such a response is Cache-Control: no-store, so that no cache keeps the cookie, nor the token that often comes
+// with it.
+func (r *Response) WithCookie(cookie *http.Cookie) *Response {
+	if r.Header == nil {
+		r.Header = http.Header{}
+	}
+
+	r.Header.Add("Set-Cookie", cookie.String())
+
+	return r
+}
+
+// responseOf is the Response of what a handler returned: itself, or a plain value as its Data.
+func responseOf(result any) *Response {
+	switch typed := result.(type) {
+	case *Response:
+		if typed == nil {
+			return &Response{}
+		}
+
+		return typed
+	case Response:
+		return &typed
+	}
+
+	return &Response{Data: result}
+}
+
+// writeHeader adds the headers of the response and writes the status.
+func (r *Response) writeHeader(w http.ResponseWriter, status int) {
+	for name, values := range r.Header {
+		for _, value := range values {
+			w.Header().Add(name, value)
+		}
+	}
+
+	if len(r.Header.Values("Set-Cookie")) > 0 {
+		w.Header().Set("Cache-Control", "no-store")
+	}
+
+	w.WriteHeader(cmp.Or(r.Status, status))
+}
+
+// envelope is the body of a successful response: {"data": ...}, with "meta" for a page.
+func envelope(data any) map[string]any {
+	if page, ok := data.(paginated); ok {
 		return map[string]any{"data": page.Data(), "meta": page.Meta()}
 	}
 
-	return map[string]any{"data": result}
+	return map[string]any{"data": data}
 }
 
-// location is the URL of what a POST created, when it has an "id": POST /v1/users → /v1/users/3.
-func location(path string, result any) string {
-	var created struct {
-		ID json.RawMessage `json:"id"`
-	}
-
-	content, err := json.Marshal(result)
-	if err != nil || json.Unmarshal(content, &created) != nil || len(created.ID) == 0 || string(created.ID) == "null" {
-		return ""
-	}
-
-	return path + "/" + strings.Trim(string(created.ID), `"`)
-}
-
-// unencodable is the body of a 500 for a value that encoding/json cannot encode, such as a channel.
-const unencodable = `{"title":"Internal Server Error","status":500}`
+// unencodable is the body of a 500 for a value that encoding/json cannot encode.
+const unencodable = `{"type":"about:blank","title":"Internal Server Error","status":500}`
 
 // writeJSON writes the value as application/json.
-func writeJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	writeEncoded(w, r, status, value)
+func (a *App) writeJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
+	a.writeEncoded(w, r, status, "application/json", value)
 }
 
 // writeProblem writes the problem as application/problem+json (RFC 9457).
-func writeProblem(w http.ResponseWriter, r *http.Request, failure *problem.Error) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	writeEncoded(w, r, failure.Status, failure.Body())
+func (a *App) writeProblem(w http.ResponseWriter, r *http.Request, failure *problem.Error) {
+	a.writeEncoded(w, r, failure.Status, "application/problem+json", failure.Body())
 }
 
-// writeEncoded writes the value encoded as JSON, under the Content-Type already set; a value that encoding/json
-// cannot encode, such as a channel, answers 500.
-func writeEncoded(w http.ResponseWriter, r *http.Request, status int, value any) {
+// writeEncoded writes the value encoded as JSON under the content type. A value that encoding/json cannot encode,
+// such as a problem with a channel in its extensions, is logged and answers a bare 500 problem.
+func (a *App) writeEncoded(w http.ResponseWriter, r *http.Request, status int, contentType string, value any) {
 	content, err := json.Marshal(value)
 	if err != nil {
-		http.Error(w, unencodable, http.StatusInternalServerError)
-
-		return
+		a.config.Logger.ErrorContext(r.Context(), "unencodable response", slog.Any("error", err),
+			slog.String("request_id", requestID(r)))
+		status, contentType, content = http.StatusInternalServerError, "application/problem+json", []byte(unencodable)
 	}
 
+	w.Header().Set("Content-Type", contentType)
 	writeBody(w, r, status, content)
 }
 
 // writeError renders the error as a problem document (RFC 9457). Any error that is not a *problem.Error is a
 // 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	known, _ := errors.AsType[*problem.Error](err)
+	known, ok := toProblem(err)
 
-	if notFound, ok := errors.AsType[*data.NotFoundError](err); ok {
-		known = problem.New(http.StatusNotFound, notFound.Error()+".")
-	}
-
-	if errors.Is(err, data.ErrConflict) {
-		known = problem.New(http.StatusConflict, "The data conflicts with a stored row, such as a value that must be unique.")
-	}
-
-	if known == nil {
-		a.config.Logger.Error("internal error", slog.Any("error", err), slog.String("method", r.Method),
-			slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
-		known = problem.New(http.StatusInternalServerError, "")
+	if !ok {
+		a.config.Logger.ErrorContext(r.Context(), "internal error", slog.Any("error", err),
+			slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
 
 		if a.config.Debug {
 			known.Detail = err.Error()
@@ -101,5 +139,24 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
-	writeProblem(w, r, known)
+	a.writeProblem(w, r, known)
+}
+
+// toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a conflict
+// with a stored row (409). Any other error is an internal one: a bare 500, and false.
+func toProblem(err error) (*problem.Error, bool) {
+	if known, ok := errors.AsType[*problem.Error](err); ok {
+		return known, true
+	}
+
+	if notFound, ok := errors.AsType[*data.NotFoundError](err); ok {
+		return problem.New(http.StatusNotFound, notFound.Error()+"."), true
+	}
+
+	if errors.Is(err, data.ErrConflict) {
+		return problem.New(http.StatusConflict,
+			"The data conflicts with a stored row, such as a value that must be unique."), true
+	}
+
+	return problem.New(http.StatusInternalServerError, ""), false
 }

@@ -29,15 +29,22 @@ func (h *Handler) Get(r *orbel.Request) (any, error) {
 	return NewResponse({{.Variable}}), err
 }
 
-// Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body.
+// Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body, answers 201 with its Location.
 func (h *Handler) Create(r *orbel.Request) (any, error) {
 	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), orbel.Input[CreateParams](r))
+	if err != nil {
+		return nil, err
+	}
 
-	return NewResponse({{.Variable}}), err
+	return orbel.Created(r.Location({{.Variable}}.ID), NewResponse({{.Variable}})), nil
 }
 
-// Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent.
+// Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent, unless If-Match names another version.
 func (h *Handler) Update(r *orbel.Request) (any, error) {
+	if err := h.unchanged(r); err != nil {
+		return nil, err
+	}
+
 	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), orbel.Input[UpdateParams](r))
 
 	return NewResponse({{.Variable}}), err
@@ -45,5 +52,19 @@ func (h *Handler) Update(r *orbel.Request) (any, error) {
 
 // Delete answers DELETE /v{{.Version}}/{{.Path}}/1: deletes the {{.Singular}}, answers 204.
 func (h *Handler) Delete(r *orbel.Request) (any, error) {
+	if err := h.unchanged(r); err != nil {
+		return nil, err
+	}
+
 	return nil, h.{{.Package}}.Delete(r.Context(), r.ID())
+}
+
+// unchanged answers 412 when the If-Match of the request does not name the {{.Singular}} as GET answers it now.
+func (h *Handler) unchanged(r *orbel.Request) error {
+	{{.Variable}}, err := h.{{.Package}}.Get(r.Context(), r.ID())
+	if err != nil {
+		return err
+	}
+
+	return r.CheckPrecondition(NewResponse({{.Variable}}))
 }

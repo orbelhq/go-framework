@@ -13,7 +13,7 @@ func TestReturnsDocumentsTheResponse(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		r.Get("/users/{id}", nil).Returns(ada)
-		r.Get("/users", nil).Returns([]UserResponse{ada})
+		r.Get("/users", nil).Paginated().Returns([]UserResponse{ada})
 		r.Post("/scores", nil).Returns(orbel.JSON{"score": 9.5, "tags": []string{}, "best": true, "note": nil})
 		r.Get("/broken", nil).Returns(func() {})
 	})

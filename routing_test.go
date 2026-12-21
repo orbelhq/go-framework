@@ -125,8 +125,54 @@ func TestEachThrottleCountsOnItsOwn(t *testing.T) {
 		return app, nil
 	})
 
-	want(t, client.Post("/v1/login", nil), http.StatusCreated, header("RateLimit-Remaining", "1"))
-	want(t, client.Post("/v1/login", nil), http.StatusCreated, header("RateLimit-Remaining", "0"))
+	want(t, client.Post("/v1/login", nil), http.StatusOK, header("RateLimit-Remaining", "1"))
+	want(t, client.Post("/v1/login", nil), http.StatusOK, header("RateLimit-Remaining", "0"))
 	want(t, client.Post("/v1/login", nil), http.StatusTooManyRequests)
 	want(t, client.Get("/v1/home"), http.StatusOK, header("RateLimit-Remaining", "6"))
+}
+
+func TestAnIDTooLargeForAnIntMatchesNoRoute(t *testing.T) {
+	client := orbeltest.New(t, api)
+	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
+
+	want(t, client.Get("/v1/users/99999999999999999999"), http.StatusNotFound,
+		body("detail", `No route matches "/v1/users/99999999999999999999".`))
+	want(t, client.Get("/v1/users/0001"), http.StatusOK, body("data.id", 1))
+}
+
+func TestOnlyAPaginatedRouteReadsThePage(t *testing.T) {
+	client := orbeltest.New(t, api)
+	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
+
+	want(t, client.Get("/v1/users/1?page=0"), http.StatusOK)
+	want(t, client.Get("/v1/users?page=0"), http.StatusBadRequest)
+}
+
+func TestARouteMiddlewareIsBuiltOnce(t *testing.T) {
+	built := 0
+	counted := func(next http.Handler) http.Handler {
+		built++
+
+		return next
+	}
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
+			r.Get("/home", func(*orbel.Request) (any, error) { return "home", nil }).Use(counted)
+		})
+
+		return app, nil
+	})
+
+	for range 3 {
+		want(t, client.Get("/v1/home"), http.StatusOK)
+	}
+
+	if built != 1 {
+		t.Errorf("the middleware was built %d times, want once", built)
+	}
 }

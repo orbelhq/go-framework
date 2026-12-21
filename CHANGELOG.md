@@ -7,6 +7,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The middlewares of a route are built once, at its first request, instead of at every request: a middleware that
+  keeps state from its constructor (a counter, a `sync.Once`) works.
+- A response that `encoding/json` cannot encode is a logged `500` in `application/problem+json`, instead of an
+  unlogged `500` served as `text/plain`; its `Location` and `Set-Cookie` are never sent.
+- An `{id}` too large for an `int` (`/v1/users/99999999999999999999`) matches no route (`404`) instead of
+  reaching the handler as `0`.
+- `?page=0` on a route that is not paginated no longer answers `400`, and its input may have a field named `page`.
+- A `PUT`, `PATCH` or `DELETE` never runs the `GET` handler of its path to check `If-Match`: that ran its side
+  effects, skipped the middlewares of the `GET` route and answered from a resource the write could not see.
 - `Sessions.Rotate` starts the new session before it ends the old one: a cache that fails leaves the client signed
   in with its old token, instead of signed out with none.
 - `POST /mcp` reads the session once per message instead of once per tool, and a cache that fails answers `500`
@@ -80,6 +89,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A `POST` that returns a plain value answers `200`: a handler that creates a resource returns
+  `orbel.Created(r.Location(user.ID), NewResponse(user))` for `201` with its `Location`. The result is no longer
+  encoded twice to look for an `id`.
+- A handler returns an `*orbel.Response` to choose its status and headers; `Response.WithCookie` replaces
+  `Request.SetCookie`, and a response that sets a cookie is `Cache-Control: no-store`.
+- A route that answers a page is declared `Paginated()`: only it reads `?page=` and `?per_page=`, and the OpenAPI
+  document and its MCP tool declare them from that, not from a slice given to `Returns`.
+- `If-Match` and `If-None-Match` are checked by the write handler with `r.CheckPrecondition(current)`, the resource
+  it just read; a route whose handler does not call it ignores them, and a resource that does not exist answers
+  `404`, as it would without the header (RFC 9110 §13.2.1).
 - `app.Throttle` takes a name, which keys its counts in the shared counter: `app.Throttle("api", 60, time.Minute)`.
   Moving a line of code or running two versions side by side no longer mixes the counts of two throttles. A name
   that is not snake_case or is taken twice, fewer than one request and a window that is not a whole number of
