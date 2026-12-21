@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -113,4 +114,16 @@ func TestCORSWithCredentialsNeverTakesAnyOrigin(t *testing.T) {
 	}()
 
 	orbel.CORSWithCredentials("https://app.example.com", "*")
+}
+
+func TestAPreflightVariesByTheHeadersItEchoes(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
+	res := client.Request(http.MethodOptions, "/v1/users", nil, "Origin", "https://app.example.com",
+		"Access-Control-Request-Method", "POST")
+
+	vary := strings.Join(res.Header.Values("Vary"), ", ")
+	if !strings.Contains(vary, "Access-Control-Request-Method, Access-Control-Request-Headers") ||
+		strings.Contains(vary, "Origin") {
+		t.Errorf("Vary = %q", vary)
+	}
 }

@@ -10,14 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
+	"strings"
 	"time"
 
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/problem"
 )
-
-var bearer = regexp.MustCompile(`(?i)^Bearer\s+(\S+)$`)
 
 // ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.
 var ErrNoSession = errors.New("orbel: no session for this token")
@@ -157,11 +155,10 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 // cookie without its CSRF token on a request that changes something, the error of the cache when it fails.
 func (a *App) session(r *http.Request) (*Session, error) {
 	token, byCookie := a.sessionToken(r)
-	unauthorized := problem.New(http.StatusUnauthorized, "A bearer token is required.").
-		WithHeader("WWW-Authenticate", "Bearer")
 
 	if token == "" {
-		return nil, unauthorized
+		return nil, problem.New(http.StatusUnauthorized, "A bearer token is required.").
+			WithHeader("WWW-Authenticate", "Bearer")
 	}
 
 	session, err := a.sessions.Find(r.Context(), token)
@@ -173,7 +170,7 @@ func (a *App) session(r *http.Request) (*Session, error) {
 		return nil, err
 	}
 
-	if byCookie && !safe(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
+	if byCookie && !isSafeMethod(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
 		return nil, problem.New(http.StatusForbidden, "The "+csrf+" header is missing or does not match the session.")
 	}
 
@@ -182,8 +179,9 @@ func (a *App) session(r *http.Request) (*Session, error) {
 
 // sessionToken is the bearer token of the request, or else its session cookie, when cookies are on.
 func (a *App) sessionToken(r *http.Request) (string, bool) {
-	if match := bearer.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
-		return match[1], false
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
+		return fields[1], false
 	}
 
 	cookie, err := r.Cookie(SessionCookie)
@@ -200,15 +198,6 @@ func invalidToken() *problem.Error {
 	detail := "The token is invalid or expired."
 	return problem.New(http.StatusUnauthorized, detail).
 		WithHeader("WWW-Authenticate", `Bearer error="invalid_token", error_description="`+detail+`"`)
-}
-
-func safe(method string) bool {
-	return reads(method) || method == http.MethodOptions
-}
-
-// reads tells whether the method only reads: GET or HEAD.
-func reads(method string) bool {
-	return method == http.MethodGet || method == http.MethodHead
 }
 
 // newToken is a session token: 256 random bits in hexadecimal. crypto/rand.Read never fails: it stops the program

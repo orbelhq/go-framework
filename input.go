@@ -30,7 +30,7 @@ const (
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
 // otherwise.
 func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
-	if reads(r.Method) {
+	if isReadMethod(r.Method) {
 		return validation.Cast(r.URL.Query(), rules), nil
 	}
 
@@ -240,7 +240,7 @@ func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (
 		return nil, err
 	}
 
-	if route.paginated && reads(r.Method) {
+	if route.paginated && isReadMethod(r.Method) {
 		if request.page, err = readPage(r); err != nil {
 			return nil, err
 		}

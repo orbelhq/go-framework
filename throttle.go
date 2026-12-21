@@ -45,23 +45,30 @@ func (a *App) Throttle(name string, requests int, window time.Duration) Middlewa
 	}
 
 	a.throttles[name] = true
-	limit := &limiter{app: a, requests: requests, window: window, name: "throttle." + name + ".", memory: &memoryCounter{}}
+	l := &limiter{
+		app: a, requests: requests, window: window, prefix: "throttle." + name + ".", counter: a.config.RateCounter,
+	}
 
-	return limit.wrap
+	if l.counter == nil {
+		l.counter = &memoryCounter{}
+	}
+
+	return l.middleware
 }
 
-// limiter is one Throttle: its limit, its window and the counter of its clients when the app has none.
+// limiter is one Throttle: its limit, its window, the prefix of its keys and its counter, that of the app or one
+// of its own in memory.
 type limiter struct {
 	app      *App
-	name     string
+	prefix   string
 	requests int
 	window   time.Duration
-	memory   *memoryCounter
+	counter  RateCounter
 }
 
-func (l *limiter) wrap(next http.Handler) http.Handler {
+func (l *limiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count, err := l.counter().Hit(r.Context(), l.name+client(l.app.clientIP(r)), l.window)
+		count, err := l.counter.Hit(r.Context(), l.prefix+clientKey(l.app.clientIP(r)), l.window)
 		if err != nil {
 			l.app.writeError(w, r, fmt.Errorf("throttle: %w", err))
 
@@ -73,8 +80,8 @@ func (l *limiter) wrap(next http.Handler) http.Handler {
 		setRateLimit(w.Header(), l.requests, count, reset)
 
 		if count > l.requests {
-			w.Header().Set("Retry-After", reset)
-			l.app.writeProblem(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds."))
+			l.app.writeError(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").
+				WithHeader("Retry-After", reset))
 
 			return
 		}
@@ -83,18 +90,10 @@ func (l *limiter) wrap(next http.Handler) http.Handler {
 	})
 }
 
-func (l *limiter) counter() RateCounter {
-	if l.app.config.RateCounter != nil {
-		return l.app.config.RateCounter
-	}
-
-	return l.memory
-}
-
 // memoryCounter counts the requests of one Throttle in the memory of the process. It keeps the counts of the
 // current window only: a new window starts them again and frees the old ones.
 type memoryCounter struct {
-	lock    sync.Mutex
+	mu      sync.Mutex
 	current int64
 	counts  map[string]int
 }
@@ -102,8 +101,8 @@ type memoryCounter struct {
 func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration) (int, error) {
 	current := time.Now().UnixNano() / int64(window)
 
-	c.lock.Lock()
-	defer c.lock.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
 	if c.counts == nil || current != c.current {
 		c.current, c.counts = current, map[string]int{}
@@ -120,9 +119,9 @@ func setRateLimit(header http.Header, requests, count int, reset string) {
 	header.Set("RateLimit-Reset", reset)
 }
 
-// client is the key of the client in the counter: its IP address. An IPv6 client is counted by its /64 network,
+// clientKey is the key of the client in the counter: its IP address. An IPv6 client is counted by its /64 network,
 // the smallest block a provider hands out, so that it cannot get a new counter by changing its address.
-func client(address netip.Addr) string {
+func clientKey(address netip.Addr) string {
 	if address.Is6() {
 		network, _ := address.Prefix(64)
 

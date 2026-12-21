@@ -14,6 +14,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `array` that takes an object.
 - A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
   API when it starts.
+- Two tools of the same name (`GET /v1/users/{id}` and `GET /v1/users/id` are both `get_v1_users_id`), or `MCP()`
+  called twice on a route, panic when declared, instead of a tool that could never be called.
+- A preflight answer names `Access-Control-Request-Method` and `Access-Control-Request-Headers` in `Vary`, as it
+  echoes them: a shared cache never gives it to another preflight.
+- `If-Match` and `If-None-Match` are read as lists of quoted tags: a comma inside a tag, or `W/` inside its quotes,
+  no longer breaks the comparison.
 - A route that could never be called panics when it is declared, as `http.ServeMux` does: a parameter that is not
   `{name}` (`{id`, `{}`), a name repeated in its path, or a second route of the same method on the same paths
   (`/users/{id}` and `/users/{user_id}`). Before, the first one won in silence.

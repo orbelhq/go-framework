@@ -64,7 +64,7 @@ func (a *App) builtins() map[string]http.HandlerFunc {
 }
 
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
-	if entry, ok := a.entries[r.URL.Path]; ok && reads(r.Method) {
+	if entry, ok := a.entries[r.URL.Path]; ok && isReadMethod(r.Method) {
 		entry(w, r)
 
 		return

@@ -2,29 +2,34 @@ package orbel
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-var problemResponse = JSON{"$ref": "#/components/responses/Problem"}
+// problemResponse refers to the response of every error, in the components of the document.
+func problemResponse() JSON {
+	return JSON{"$ref": "#/components/responses/Problem"}
+}
 
-// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422.
-var problemSchema = JSON{
-	"type":     "object",
-	"required": []string{"type", "title", "status"},
-	"properties": JSON{
-		"type":   JSON{"type": "string", "examples": []any{"about:blank"}},
-		"title":  JSON{"type": "string", "examples": []any{"Unprocessable Content"}},
-		"status": JSON{"type": "integer", "examples": []any{422}},
-		"detail": JSON{"type": "string", "examples": []any{"The request is invalid."}},
-		"errors": JSON{
-			"type":                 "object",
-			"additionalProperties": JSON{"type": "array", "items": JSON{"type": "string"}},
-			"examples":             []any{JSON{"email": []string{"The email field is required."}}},
+// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422. It is
+// a new value at each call: a document never shares it.
+func problemSchema() JSON {
+	return JSON{
+		"type":     "object",
+		"required": []string{"type", "title", "status"},
+		"properties": JSON{
+			"type":   JSON{"type": "string", "examples": []any{"about:blank"}},
+			"title":  JSON{"type": "string", "examples": []any{"Unprocessable Content"}},
+			"status": JSON{"type": "integer", "examples": []any{422}},
+			"detail": JSON{"type": "string", "examples": []any{"The request is invalid."}},
+			"errors": JSON{
+				"type":                 "object",
+				"additionalProperties": JSON{"type": "array", "items": JSON{"type": "string"}},
+				"examples":             []any{JSON{"email": []string{"The email field is required."}}},
+			},
 		},
-	},
+	}
 }
 
 // OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, errors. Its version
@@ -48,7 +53,7 @@ func (a *App) OpenAPI() JSON {
 		"info":    JSON{"title": a.config.Name, "version": a.config.Version},
 		"paths":   paths,
 		"components": JSON{
-			"schemas": JSON{"Problem": problemSchema},
+			"schemas": JSON{"Problem": problemSchema()},
 			"responses": JSON{"Problem": JSON{
 				"description": "An error, as problem details (RFC 9457)",
 				"content": JSON{"application/problem+json": JSON{
@@ -62,8 +67,7 @@ func (a *App) OpenAPI() JSON {
 func (route *Route) operation() JSON {
 	operation := JSON{"responses": route.responses()}
 	parameters := route.pathParameters()
-	writes := []string{http.MethodPost, http.MethodPut, http.MethodPatch}
-	hasBody := len(route.rules) > 0 && slices.Contains(writes, route.Method)
+	hasBody := len(route.rules) > 0 && takesBody(route.Method)
 
 	if route.summary != "" {
 		operation["summary"] = route.summary
@@ -125,7 +129,7 @@ func (route *Route) pathParameters() []JSON {
 }
 
 func (route *Route) responses() JSON {
-	responses := JSON{"default": problemResponse}
+	responses := JSON{"default": problemResponse()}
 
 	switch route.Method {
 	case http.MethodPost:
@@ -153,15 +157,15 @@ func (route *Route) responses() JSON {
 // out of range.
 func (route *Route) addProblems(responses JSON) {
 	if strings.Contains(route.Path, "{") {
-		responses["404"] = problemResponse
+		responses["404"] = problemResponse()
 	}
 
 	if len(route.rules) > 0 {
-		responses["422"] = problemResponse
+		responses["422"] = problemResponse()
 	}
 
 	if route.paginated {
-		responses["400"] = problemResponse
+		responses["400"] = problemResponse()
 	}
 }
 
@@ -193,4 +197,14 @@ func mediaType(rules validation.Rules) string {
 	}
 
 	return "application/json"
+}
+
+// takesBody tells whether the input of a route of the method is its body: POST, PUT and PATCH.
+func takesBody(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		return true
+	}
+
+	return false
 }

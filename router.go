@@ -33,7 +33,8 @@ type Route struct {
 	rules           validation.Rules
 	input           reflect.Type
 	requiresSession bool
-	isTool          bool
+	toolName        string
+	app             *App
 	paginated       bool
 	example         any
 	segments        []segment
@@ -89,7 +90,7 @@ func (r *Router) Use(middlewares ...Middleware) {
 func (r *Router) add(method, path string, handler Handler) *Route {
 	full := fmt.Sprintf("/v%d%s/%s", r.version, r.prefix, strings.Trim(path, "/"))
 	route := &Route{
-		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler,
+		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler, app: r.app,
 		middlewares: slices.Clone(r.middlewares),
 	}
 	route.segments = compilePath(route.Path)

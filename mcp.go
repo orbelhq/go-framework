@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -22,17 +23,24 @@ const mcpPath = "/mcp"
 
 var notWord = regexp.MustCompile(`[^a-z0-9]+`)
 
-// MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions and
-// handler as an HTTP request.
+// MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions,
+// route middlewares and handler as an HTTP request. Its name is get_v1_users_id for GET /v1/users/{id}; it panics
+// when another tool already has that name, such as GET /v1/users/id, or when the route is already a tool.
 func (route *Route) MCP() *Route {
-	route.isTool = true
+	route.toolName = strings.ToLower(route.Method) + "_" + strings.Trim(notWord.ReplaceAllString(route.Path, "_"), "_")
+
+	if _, taken := route.app.toolsByName[route.toolName]; taken {
+		panic(fmt.Sprintf("orbel: the tool %s of %s %s is already a tool", route.toolName, route.Method, route.Path))
+	}
+
+	if route.app.toolsByName == nil {
+		route.app.toolsByName = map[string]*Route{}
+	}
+
+	route.app.toolsByName[route.toolName] = route
+	route.app.tools = append(route.app.tools, route)
 
 	return route
-}
-
-// toolName is get_v1_users_id for GET /v1/users/{id}.
-func (route *Route) toolName() string {
-	return strings.ToLower(route.Method) + "_" + strings.Trim(notWord.ReplaceAllString(route.Path, "_"), "_")
 }
 
 // serveMCP answers POST /mcp when a route is a tool; it tells whether it answered.
@@ -41,11 +49,11 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	if !slices.ContainsFunc(a.routes, func(route *Route) bool { return route.isTool }) {
+	if len(a.tools) == 0 {
 		return false
 	}
 
-	tools, err := a.tools(r)
+	tools, err := a.toolsFor(r)
 	if err != nil {
 		a.writeError(w, r, err)
 
@@ -108,63 +116,64 @@ func sameOrigin(origin, host string) bool {
 
 // tools are the routes marked with MCP() that the request may call: a route that requires a session is only
 // listed for a request that has one. The session is read once; a cache that fails answers 500.
-func (a *App) tools(r *http.Request) (routeTools, error) {
+func (a *App) toolsFor(r *http.Request) (routeTools, error) {
 	session, err := a.session(r)
 
 	if _, refused := errors.AsType[*problem.Error](err); err != nil && !refused {
 		return routeTools{}, err
 	}
 
-	tools := routeTools{app: a, request: r}
-
-	for _, route := range a.routes {
-		if route.isTool && (session != nil || !route.requiresSession) {
-			tools.routes = append(tools.routes, route)
-		}
-	}
-
-	return tools, nil
+	return routeTools{app: a, signedIn: session != nil, request: r}, nil
 }
 
 // routeTools are the routes marked with MCP(), called with the headers of the /mcp request.
 type routeTools struct {
-	app     *App
-	routes  []*Route
-	request *http.Request
+	app      *App
+	signedIn bool
+	request  *http.Request
+}
+
+// allows tells whether the request may call the tool of the route.
+func (t routeTools) allows(route *Route) bool {
+	return t.signedIn || !route.requiresSession
 }
 
 func (t routeTools) List() []mcp.Tool {
-	tools := make([]mcp.Tool, len(t.routes))
+	var tools []mcp.Tool
 
-	for i, route := range t.routes {
-		tools[i] = mcp.Tool{
-			Name: route.toolName(), Title: route.summary, Description: route.summary,
-			InputSchema: route.inputSchema(), Annotations: map[string]any{"readOnlyHint": route.Method == http.MethodGet},
+	for _, route := range t.app.tools {
+		if t.allows(route) {
+			tools = append(tools, mcp.Tool{
+				Name: route.toolName, Title: route.summary, Description: route.summary, InputSchema: route.inputSchema(),
+				Annotations: map[string]any{"readOnlyHint": route.Method == http.MethodGet},
+			})
 		}
 	}
 
 	return tools
 }
 
-func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, bool) {
-	for _, route := range t.routes {
-		if route.toolName() == name {
-			// The tool goes through the middlewares, as the HTTP request of its route would.
-			response := newResponseBuffer()
-			t.app.chain.ServeHTTP(response, t.toRequest(ctx, route, arguments))
-			result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
-
-			var data map[string]any
-
-			if json.Unmarshal(response.body.Bytes(), &data) == nil {
-				result["structuredContent"] = data
-			}
-
-			return result, true
-		}
+// Call runs the tool as the HTTP request of its path, through the middlewares of app.Use again: one that guards a
+// path, such as /v1/admin, sees the path of the tool, not /mcp, so that a tool never bypasses it. A Throttle of
+// app.Use therefore counts the /mcp request and the tool call.
+func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, error) {
+	route, ok := t.app.toolsByName[name]
+	if !ok || !t.allows(route) {
+		return mcp.Result{}, mcp.ErrUnknownTool
 	}
 
-	return nil, false
+	response := newResponseBuffer()
+	t.app.chain.ServeHTTP(response, t.toRequest(ctx, route, arguments))
+
+	result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
+
+	var data map[string]any
+
+	if json.Unmarshal(response.body.Bytes(), &data) == nil {
+		result.StructuredContent = data
+	}
+
+	return result, nil
 }
 
 // toRequest is the HTTP request of a tool call: the path parameters in the path, the other arguments in the query
