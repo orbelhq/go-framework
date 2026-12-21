@@ -155,15 +155,23 @@ func (t routeTools) List() []mcp.Tool {
 
 // Call runs the tool as the HTTP request of its path, through the middlewares of app.Use again: one that guards a
 // path, such as /v1/admin, sees the path of the tool, not /mcp, so that a tool never bypasses it. A Throttle of
-// app.Use therefore counts the /mcp request and the tool call.
+// app.Use therefore counts the /mcp request and the tool call. Path arguments that are missing, empty or that lead
+// to another route (an id that is not an integer, a value with a slash) are invalid arguments: a tool only ever
+// calls its own route.
 func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, error) {
 	route, ok := t.app.toolsByName[name]
 	if !ok || !t.allows(route) {
 		return mcp.Result{}, mcp.ErrUnknownTool
 	}
 
+	request := t.toRequest(ctx, route, arguments)
+
+	if matched, _, _ := t.app.match(route.Method, resolveVersion(request)); matched != route {
+		return mcp.Result{}, mcp.ErrInvalidArguments
+	}
+
 	response := newResponseBuffer()
-	t.app.chain.ServeHTTP(response, t.toRequest(ctx, route, arguments))
+	t.app.chain.ServeHTTP(response, request)
 
 	result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
 
@@ -183,13 +191,16 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 
 	for name, value := range arguments {
 		if route.hasParameter(name) {
-			params[name] = url.PathEscape(toText(value))
+			params[name] = toText(value)
 		} else {
 			rest[name] = value
 		}
 	}
 
-	target := &url.URL{Path: route.path(func(name string) string { return params[name] })}
+	target := &url.URL{
+		Path:    route.path(func(name string) string { return params[name] }),
+		RawPath: route.path(func(name string) string { return url.PathEscape(params[name]) }),
+	}
 	body := []byte{}
 
 	if route.Method == http.MethodGet {
@@ -209,7 +220,7 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 }
 
 func (route *Route) hasParameter(name string) bool {
-	return slices.ContainsFunc(route.segments, func(segment segment) bool { return segment.name == name })
+	return slices.ContainsFunc(route.parameters, func(parameter parameter) bool { return parameter.name == name })
 }
 
 // inputSchema is the JSON schema of the arguments: the path parameters and the fields of the rules.

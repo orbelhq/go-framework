@@ -111,18 +111,9 @@ func (route *Route) queryParameters() []JSON {
 func (route *Route) pathParameters() []JSON {
 	var parameters []JSON
 
-	for _, segment := range route.segments {
-		if segment.name == "" {
-			continue
-		}
-
-		schema := JSON{"type": "string"}
-
-		if segment.integer {
-			schema = JSON{"type": "integer"}
-		}
-
-		parameters = append(parameters, JSON{"name": segment.name, "in": "path", "required": true, "schema": schema})
+	for _, parameter := range route.parameters {
+		schema := JSON{"type": parameter.schemaType()}
+		parameters = append(parameters, JSON{"name": parameter.name, "in": "path", "required": true, "schema": schema})
 	}
 
 	return parameters

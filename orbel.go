@@ -29,7 +29,7 @@ type App struct {
 	sessions *Sessions
 
 	routes      []*Route
-	bySize      map[int][]*Route
+	tree        *node
 	entries     map[string]http.HandlerFunc
 	validator   validation.Validator
 	tools       []*Route
@@ -57,7 +57,7 @@ func New(cfg Config) (*App, error) {
 
 	app := &App{
 		config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
-		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{},
+		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
 	}
 	app.sessions = &Sessions{store: cfg.SessionStore, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
 

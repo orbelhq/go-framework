@@ -95,7 +95,6 @@ internal/validation/validation.go
 internal/validation/validation_test.go
 limits_test.go
 local_internal_test.go
-match.go
 mcp.go
 mcp_security_test.go
 mcp_test.go
