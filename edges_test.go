@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -49,9 +50,7 @@ func edges(cfg orbel.Config) (*orbel.App, error) {
 
 			return nil, taken
 		})
-		r.Get("/broken", func(*orbel.Request) (any, error) { return nil, errors.New("disk failure") })
-		r.Patch("/broken", func(*orbel.Request) (any, error) { return orbel.JSON{}, nil })
-		r.Delete("/sessions/current", func(*orbel.Request) (any, error) { return nil, nil })
+		r.Delete("/sessions/current", func(r *orbel.Request) (any, error) { return nil, r.CheckPrecondition(nil) })
 		r.Post("/coupons", func(r *orbel.Request) (any, error) {
 			return orbel.JSON{"code": orbel.Input[Coupon](r).Code}, nil
 		}).Input(Coupon{})
@@ -60,15 +59,21 @@ func edges(cfg orbel.Config) (*orbel.App, error) {
 	return app, nil
 }
 
-const internalError = `{"title":"Internal Server Error","status":500}` + "\n"
+func TestABodyThatJSONCannotEncodeIsALoggedInternalError(t *testing.T) {
+	var log bytes.Buffer
 
-func TestABodyThatJSONCannotEncodeAnswersAPlain500(t *testing.T) {
-	client := orbeltest.New(t, edges)
+	client := orbeltest.New(t, configured(edges, func(cfg *orbel.Config) {
+		cfg.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	}))
 
 	for _, path := range []string{"/v1/infinite", "/v1/infinite-problem"} {
-		if res := client.Get(path); res.Status != http.StatusInternalServerError || string(res.Body) != internalError {
-			t.Errorf("GET %s = %d %s, want a plain 500", path, res.Status, res.Body)
-		}
+		want(t, client.Get(path), http.StatusInternalServerError,
+			header("Content-Type", "application/problem+json"), body("title", "Internal Server Error"))
+	}
+
+	if logged := log.String(); !strings.Contains(logged, "msg=\"internal error\"") ||
+		!strings.Contains(logged, "msg=\"unencodable response\"") {
+		t.Errorf("log = %s, want both errors", logged)
 	}
 }
 
@@ -84,7 +89,6 @@ func TestIfMatchNeedsAResourceToCompare(t *testing.T) {
 			"If-Match does not name the current version of the resource: read it again, then send its ETag.",
 		),
 	)
-	want(t, client.Patch("/v1/broken", orbel.JSON{}, "If-Match", `"v1"`), http.StatusInternalServerError)
 }
 
 func TestAnAcceptVersionThatIsNotANumberIsIgnored(t *testing.T) {
@@ -171,7 +175,7 @@ type Price struct {
 func TestAnInputThatItsOwnTypeRefusesIsAnInternalError(t *testing.T) {
 	client := orbeltest.New(t, edges)
 
-	want(t, client.Post("/v1/coupons", orbel.JSON{"code": "winter"}), http.StatusCreated, body("data.code", "winter"))
+	want(t, client.Post("/v1/coupons", orbel.JSON{"code": "winter"}), http.StatusOK, body("data.code", "winter"))
 	want(t, client.Post("/v1/coupons", orbel.JSON{"code": "WINTER"}), http.StatusInternalServerError)
 }
 

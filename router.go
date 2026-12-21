@@ -4,15 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/orbelhq/go-framework/internal/validation"
 )
-
-var integerSegment = regexp.MustCompile(`^[0-9]+$`)
 
 // Handler answers a route: it returns what goes in {"data": ...}, or an error.
 type Handler func(r *Request) (any, error)
@@ -36,9 +35,12 @@ type Route struct {
 	input           reflect.Type
 	requiresSession bool
 	isTool          bool
+	paginated       bool
 	example         any
 	segments        []string
 	middlewares     []Middleware
+	build           sync.Once
+	chain           http.Handler
 }
 
 // Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
@@ -46,7 +48,7 @@ func (r *Router) Get(path string, handler Handler) *Route {
 	return r.add(http.MethodGet, path, handler)
 }
 
-// Post declares a POST route; what it returns answers 201 with a Location header.
+// Post declares a POST route; a handler that creates a resource returns orbel.Created, for 201 with its Location.
 func (r *Router) Post(path string, handler Handler) *Route {
 	return r.add(http.MethodPost, path, handler)
 }
@@ -93,6 +95,15 @@ func (r *Router) add(method, path string, handler Handler) *Route {
 	}
 	route.segments = strings.Split(route.Path, "/")
 	r.app.routes = append(r.app.routes, route)
+
+	return route
+}
+
+// Paginated declares that the route answers a page: it reads ?page= and ?per_page=, which the handler gets with
+// r.Page() and the OpenAPI document and the MCP tool declare. A page out of range answers 400. Another route never
+// reads them, so its input may have a field named page.
+func (route *Route) Paginated() *Route {
+	route.paginated = true
 
 	return route
 }
@@ -169,7 +180,7 @@ func (route *Route) match(segments []string) (map[string]string, bool) {
 		switch {
 		case !isParam && segment != segments[i]:
 			return nil, false
-		case isParam && isID(name) && !integerSegment.MatchString(segments[i]):
+		case isParam && isID(name) && !isInteger(segments[i]):
 			return nil, false
 		case isParam:
 			params[name] = segments[i]
@@ -184,6 +195,18 @@ func parameter(segment string) (string, bool) {
 	name, isParam := strings.CutPrefix(segment, "{")
 
 	return strings.TrimSuffix(name, "}"), isParam
+}
+
+// isInteger tells whether a segment is a whole number that fits an int: a larger one matches no route, instead of
+// reaching the handler as 0.
+func isInteger(segment string) bool {
+	if segment == "" || segment[0] < '0' || segment[0] > '9' {
+		return false
+	}
+
+	_, err := strconv.Atoi(segment)
+
+	return err == nil
 }
 
 // isID is true for the parameters that hold an id, which only match integers: {id} and {user_id}.
@@ -208,13 +231,13 @@ func allowedMethods(routes []*Route) []string {
 	return append(methods, http.MethodOptions)
 }
 
-// path is the path of the route with its parameters filled in.
-func (route *Route) path(params map[string]string) string {
+// path is the path of the route with the value of each parameter filled in.
+func (route *Route) path(value func(name string) string) string {
 	segments := make([]string, len(route.segments))
 
 	for i, segment := range route.segments {
 		if name, isParam := parameter(segment); isParam {
-			segment = params[name]
+			segment = value(name)
 		}
 
 		segments[i] = segment

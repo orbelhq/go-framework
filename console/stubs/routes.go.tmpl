@@ -12,6 +12,7 @@ func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 
 	r.Get("/{{.Path}}", {{.Variable}}.List).
 		Summary("List the {{.Plural}}").
+		Paginated().
 		Returns([]{{.Package}}.Response{ {{- .Package}}.Example})
 
 	r.Get("/{{.Path}}/{id}", {{.Variable}}.Get).

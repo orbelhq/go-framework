@@ -61,7 +61,7 @@ func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 	client := orbeltest.New(t, configured(avatars, uploadsIn(uploads)))
 	form := orbeltest.Form{"name": "Ada", "rank": 2, "avatar": orbeltest.File("ada.PNG", png)}
 	response := client.PostForm("/v1/avatars", form)
-	want(t, response, http.StatusCreated, body("data.name", "Ada"), body("data.rank", 2))
+	want(t, response, http.StatusOK, body("data.name", "Ada"), body("data.rank", 2))
 	path, _ := jsonPath(t, response, "data.path").(string)
 
 	if !strings.HasPrefix(path, "uploads/avatars/") || !strings.HasSuffix(path, ".png") || len(path) != 36 {
@@ -120,7 +120,7 @@ func TestARunnableExtensionIsNeverKept(t *testing.T) {
 			"/v1/documents",
 			orbeltest.Form{"file": orbeltest.File(name, []byte("<?php echo 1;"))},
 		)
-		want(t, response, http.StatusCreated)
+		want(t, response, http.StatusOK)
 
 		if path, _ := jsonPath(t, response, "data").(string); strings.Contains(path[len("uploads/documents/"):], ".") {
 			t.Errorf("%s stored as %s", name, path)
@@ -152,7 +152,7 @@ func TestEveryImageNameKeepsTheExtensionOfItsContent(t *testing.T) {
 		"ada.php", "ada.svg", "ada.html", "ada", "ada.verylongext", "ada.xml", "ada.shtml", "ada.jsp", "ada.aspx",
 	} {
 		response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
-		want(t, response, http.StatusCreated)
+		want(t, response, http.StatusOK)
 		path, _ := jsonPath(t, response, "data.path").(string)
 
 		if strings.Count(path, ".") != 1 || !strings.HasSuffix(path, ".png") {

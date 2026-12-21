@@ -81,7 +81,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, response)
+	a.writeJSON(w, r, http.StatusOK, response)
 }
 
 // readMessage reads the JSON-RPC message of POST /mcp. It must be sent as application/json, which a page of another
@@ -180,7 +180,7 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 		}
 	}
 
-	target := &url.URL{Path: route.path(params)}
+	target := &url.URL{Path: route.path(func(name string) string { return params[name] })}
 	body := []byte{}
 
 	if route.Method == http.MethodGet {
@@ -209,7 +209,7 @@ func (route *Route) inputSchema() map[string]any {
 	properties, _ := schema["properties"].(JSON)
 	required, _ := schema["required"].([]string)
 
-	if route.lists() {
+	if route.paginated {
 		for name, schema := range pageParameters() {
 			properties[name] = schema
 		}

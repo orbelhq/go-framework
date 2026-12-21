@@ -64,7 +64,7 @@ func userRoutes(r *orbel.Router, users *data.Store[User]) {
 		page, err := users.Paginate(r.Context(), r.Page(), orbel.Input[ListParams](r))
 
 		return data.MapPage(page, newResponse), err
-	}).Input(ListParams{})
+	}).Input(ListParams{}).Paginated()
 	r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
 		user, err := users.Get(r.Context(), r.ID())
 
@@ -72,17 +72,43 @@ func userRoutes(r *orbel.Router, users *data.Store[User]) {
 	}).Summary("Show a user")
 	r.Post("/users", func(r *orbel.Request) (any, error) {
 		user, err := users.Create(r.Context(), orbel.Input[CreateParams](r))
+		if err != nil {
+			return nil, err
+		}
 
-		return newResponse(user), err
+		return orbel.Created(r.Location(user.ID), newResponse(user)), nil
 	}).Input(CreateParams{})
+	userWrites(r, users)
+}
+
+// userWrites are the routes that change or delete a user, unless If-Match names another version of it.
+func userWrites(r *orbel.Router, users *data.Store[User]) {
 	r.Patch("/users/{id}", func(r *orbel.Request) (any, error) {
+		if err := unchanged(r, users); err != nil {
+			return nil, err
+		}
+
 		user, err := users.Update(r.Context(), r.ID(), orbel.Input[UpdateParams](r))
 
 		return newResponse(user), err
 	}).Input(UpdateParams{})
 	r.Delete("/users/{id}", func(r *orbel.Request) (any, error) {
+		if err := unchanged(r, users); err != nil {
+			return nil, err
+		}
+
 		return nil, users.Delete(r.Context(), r.ID())
 	})
+}
+
+// unchanged reads the user of the request and checks its If-Match and If-None-Match against it.
+func unchanged(r *orbel.Request, users *data.Store[User]) error {
+	user, err := users.Get(r.Context(), r.ID())
+	if err != nil {
+		return err
+	}
+
+	return r.CheckPrecondition(newResponse(user))
 }
 
 // failingRoutes are routes whose handler fails, each in its own way.

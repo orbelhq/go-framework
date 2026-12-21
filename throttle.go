@@ -73,7 +73,8 @@ func (l *limiter) wrap(next http.Handler) http.Handler {
 		setRateLimit(w.Header(), l.requests, count, reset)
 
 		if count > l.requests {
-			tooMany(w, r, reset)
+			w.Header().Set("Retry-After", reset)
+			l.app.writeProblem(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds."))
 
 			return
 		}
@@ -117,11 +118,6 @@ func setRateLimit(header http.Header, requests, count int, reset string) {
 	header.Set("RateLimit-Limit", strconv.Itoa(requests))
 	header.Set("RateLimit-Remaining", strconv.Itoa(max(requests-count, 0)))
 	header.Set("RateLimit-Reset", reset)
-}
-
-func tooMany(w http.ResponseWriter, r *http.Request, reset string) {
-	w.Header().Set("Retry-After", reset)
-	writeProblem(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds."))
 }
 
 // client is the key of the client in the counter: its IP address. An IPv6 client is counted by its /64 network,

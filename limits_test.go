@@ -53,11 +53,11 @@ func TestAVersionedPathIgnoresAcceptVersion(t *testing.T) {
 	want(t, orbeltest.New(t, api).Get("/v1/users", "Accept-Version", "2"), http.StatusOK)
 }
 
-func TestAPostWithoutIDHasNoLocation(t *testing.T) {
+func TestAPostThatReturnsAValueAnswers200WithoutLocation(t *testing.T) {
 	client := orbeltest.New(t, limits)
 
-	want(t, client.Post("/v1/pings", nil), http.StatusCreated, header("Location", ""))
-	want(t, client.Post("/v1/labels", orbel.JSON{}), http.StatusCreated, header("Location", ""))
+	want(t, client.Post("/v1/pings", nil), http.StatusOK, header("Location", ""))
+	want(t, client.Post("/v1/labels", orbel.JSON{}), http.StatusOK, header("Location", ""))
 }
 
 func TestAPathWithoutGetAllowsNoHead(t *testing.T) {

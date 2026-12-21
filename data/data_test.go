@@ -2,6 +2,7 @@ package data_test
 
 import (
 	"database/sql"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -178,4 +179,22 @@ func TestExistsFindsTheRowOfAnID(t *testing.T) {
 			t.Errorf("Exists(books, %d) = %v, %v, want %v", id, found, err, want)
 		}
 	}
+}
+
+func TestAStoreCannotChangeOrDeleteAMissingModel(t *testing.T) {
+	books := data.NewStore[Book](data.NewStorage(t.TempDir()))
+
+	if _, err := books.Update(t.Context(), 1, Book{Title: "Dune"}); !isNotFound(err) {
+		t.Errorf("Update of a missing book = %v, want a *NotFoundError", err)
+	}
+
+	if err := books.Delete(t.Context(), 1); !isNotFound(err) {
+		t.Errorf("Delete of a missing book = %v, want a *NotFoundError", err)
+	}
+}
+
+func isNotFound(err error) bool {
+	_, ok := errors.AsType[*data.NotFoundError](err)
+
+	return ok
 }

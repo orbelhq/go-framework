@@ -4,11 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/problem"
 )
 
@@ -65,19 +64,38 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzip bool) 
 	return true
 }
 
-// precondition answers 412 when the If-Match of a PUT, PATCH or DELETE does not name the current ETag of the
-// resource, read from the GET route of the same path, so that a client never overwrites a change it has not seen;
-// or when its If-None-Match names it, such as * on a resource that exists (RFC 9110 §13.1.2).
-func (a *App) precondition(w http.ResponseWriter, r *http.Request) error {
+// CheckPrecondition answers 412 when the If-Match of the request does not name the ETag of current, the resource
+// as a GET of the same path answers it, or when its If-None-Match does, such as * on a resource that exists
+// (RFC 9110 §13.1). A PUT, PATCH or DELETE handler calls it with the resource it just read, before it changes it,
+// so that a client never overwrites a change it has not seen:
+//
+//	user, err := h.users.Get(r.Context(), r.ID())
+//	if err != nil {
+//		return nil, err
+//	}
+//
+//	if err := r.CheckPrecondition(NewResponse(user)); err != nil {
+//		return nil, err
+//	}
+//
+// A route whose handler does not call it ignores If-Match and If-None-Match. A nil current is a resource that does
+// not exist.
+func (r *Request) CheckPrecondition(current any) error {
 	ifMatch, ifNoneMatch := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 
-	if ifMatch+ifNoneMatch == "" || reads(r.Method) || r.Method == http.MethodPost {
+	if ifMatch+ifNoneMatch == "" {
 		return nil
 	}
 
-	tag, err := a.currentTag(w, r)
-	if err != nil {
-		return err
+	tag := ""
+
+	if current != nil {
+		content, err := json.Marshal(envelope(current))
+		if err != nil {
+			return fmt.Errorf("orbel: the resource cannot be JSON: %w", err)
+		}
+
+		tag = entityTag(content)
 	}
 
 	return failedPrecondition(ifMatch, ifNoneMatch, tag)
@@ -97,50 +115,4 @@ func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
 	}
 
 	return nil
-}
-
-// currentTag is the ETag that GET answers on the path of the request, or "" when nothing is there.
-func (a *App) currentTag(w http.ResponseWriter, r *http.Request) (string, error) {
-	route, params, err := a.match(w, http.MethodGet, resolveVersion(r))
-	if route == nil || err != nil {
-		return "", nil
-	}
-
-	get := r.Clone(r.Context())
-	get.Method = http.MethodGet
-
-	for name, value := range params {
-		get.SetPathValue(name, value)
-	}
-
-	result, err := a.read(get, route)
-	if _, notFound := errors.AsType[*data.NotFoundError](err); notFound {
-		return "", nil
-	}
-
-	if err != nil {
-		return "", err
-	}
-
-	content, err := json.Marshal(body(result))
-
-	return entityTag(content), err
-}
-
-// read runs the GET route as a GET request would: with its session and its input, so that If-Match never shows
-// what the GET route keeps from the client.
-func (a *App) read(get *http.Request, route *Route) (any, error) {
-	session, err := a.authenticate(get, route)
-	if err != nil {
-		return nil, err
-	}
-
-	request, err := a.request(get, route)
-	if err != nil {
-		return nil, err
-	}
-
-	request.session = session
-
-	return route.handler(request)
 }

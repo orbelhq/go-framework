@@ -33,6 +33,14 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `r.Session().Data["user_id"]` becomes a struct read with `r.Session().Decode(&account)`; `Sessions.Start` takes
   that struct.
 - `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions().End(ctx, r.Session())`.
+- A `POST` handler that creates a resource returns `orbel.Created(r.Location(user.ID), NewResponse(user))`;
+  a plain value answers `200`. `make resource` writes it so.
+- `r.SetCookie(cookie)` becomes a result: `return (&orbel.Response{Data: token}).WithCookie(cookie), nil`, or
+  `new(orbel.Response).WithCookie(app.Sessions().Cookie(nil))` on logout (`204`).
+- A route that answers a page adds `.Paginated()`: `r.Get("/users", user.List).Paginated()`; without it,
+  `r.Page()` is the first page of 20 whatever the query says.
+- A `PATCH`, `PUT` or `DELETE` that must honour `If-Match` reads the resource and calls
+  `r.CheckPrecondition(NewResponse(user))` before it changes it (see the handler of `make resource`).
 - `app.Throttle` takes a name first: `app.Use(app.Throttle("api", 60, time.Minute))`,
   `.Use(app.Throttle("login", 5, time.Minute))`. Give each throttle its own snake_case name; its window is a whole
   number of seconds.

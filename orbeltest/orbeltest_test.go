@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/http"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -84,7 +85,7 @@ func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
 	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2", "C")
 	response.Decode(&echoed)
 
-	if response.Status != 201 || echoed.Data["a"] != "1" || echoed.Data["b"] != "2" {
+	if response.Status != http.StatusOK || echoed.Data["a"] != "1" || echoed.Data["b"] != "2" {
 		t.Errorf("response = %d %s, want both headers echoed", response.Status, response.Body)
 	}
 }

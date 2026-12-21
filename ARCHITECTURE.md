@@ -13,18 +13,22 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, one log line in debug (re
                                        foreign Origin (403); a tool call goes through the middlewares, and a tool
                                        that requires a session is only listed to a request that has one
   4. Accept-Version: 1              → /users becomes /v1/users
-  5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET;
-                                       Deprecation and Sunset for a deprecated version (deprecation.go)
+  5. match the route                → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; an {id} too
+                                       large for an int is no match; the route middlewares are built once, at its
+                                       first request; Deprecation and Sunset for a deprecated version
+                                       (deprecation.go)
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
   7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415); multipart/form-data
-                                       only on a route that takes a file (input.go)
+                                       only on a route that takes a file (input.go); ?page= and ?per_page= only on
+                                       a route declared Paginated() (400 out of range)
   8. validate it with route rules   → 422 with every failing field
-  9. If-Match of PUT, PATCH, DELETE → 412 when it does not name the ETag of the GET (conditional.go), read with
-                                       the session and the input of the GET route
- 10. call the handler               → (result, error)
- 11. write the result               → 204 for nil, 201 + Location for a POST, 200 otherwise, in {"data": ...};
-                                       a GET has an ETag and answers 304 to a matching If-None-Match;
-                                       a JSON or text body of 1 KB or more is gzipped by Accept-Encoding
+  9. call the handler               → (result, error); a write handler checks If-Match and If-None-Match against
+                                       the resource it read with r.CheckPrecondition (412, conditional.go)
+ 10. write the result (response.go) → a *Response as it says (orbel.Created: 201 + Location; a Set-Cookie makes
+                                       it no-store), 204 for nil, 200 otherwise, in {"data": ...}; a value that
+                                       JSON cannot encode is a logged 500; a 200 to a GET has an ETag and answers
+                                       304 to a matching If-None-Match; a JSON or text body of 1 KB or more is
+                                       gzipped by Accept-Encoding
 Any error                           → application/problem+json (response.go), Cache-Control: no-store on a 401
 ```
 
