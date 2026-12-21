@@ -86,3 +86,16 @@ func TestAValueThatDoesNotFitItsFieldIsATypeMismatch(t *testing.T) {
 		}
 	}
 }
+
+func TestABinderSkipsTheFieldsThatJSONLeavesOut(t *testing.T) {
+	type form struct {
+		Name   string `json:"name"`
+		Secret string `json:"-"`
+	}
+
+	binder := newBinder(reflect.TypeFor[form]())
+
+	if !reflect.DeepEqual(binder.fields, []boundField{{index: 0, name: "name"}}) {
+		t.Errorf("fields = %+v, want only name", binder.fields)
+	}
+}

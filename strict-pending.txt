@@ -2,7 +2,6 @@
 # scripts/lint.sh and the test of internal/strictlint fail on any issue in a file not listed here. The list only
 # shrinks: remove a file once it passes, never add one (scripts/guard.sh fails when a line is added).
 
-bind.go
 bind_internal_test.go
 cache/cache.go
 cache/cache_internal_test.go
@@ -58,7 +57,6 @@ fuzz_test.go
 gzip.go
 handler.go
 helpers_test.go
-input.go
 internal/atomicfile/atomicfile.go
 internal/atomicfile/atomicfile_internal_test.go
 internal/atomicfile/limit_unix_internal_test.go
@@ -91,7 +89,6 @@ problem/problem.go
 problem/problem_test.go
 proxy.go
 proxy_internal_test.go
-request.go
 requestid.go
 requestid_test.go
 response.go
@@ -118,6 +115,5 @@ store/sql_types_test.go
 store/store_test.go
 throttle_internal_test.go
 throttle_test.go
-typed.go
 typed_test.go
 upload_test.go

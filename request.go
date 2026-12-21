@@ -49,11 +49,10 @@ func (r *Request) Page() store.PageRequest {
 // readPage reads ?page= and ?per_page= of a paginated route, and answers 400 for a page out of range.
 func readPage(r *http.Request) (store.PageRequest, error) {
 	query := r.URL.Query()
-	number, numberOK := positive(query.Get("page"), 1)
-	size, sizeOK := positive(query.Get("per_page"), store.DefaultPageSize)
+	number := positive(query.Get("page"), 1)
+	size := positive(query.Get("per_page"), store.DefaultPageSize)
 
-	// A page past math.MaxInt / per_page would overflow its offset.
-	if !numberOK || !sizeOK || size > store.MaxPageSize || number > math.MaxInt/size {
+	if outOfRange(number, size) {
 		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", store.MaxPageSize)
 
 		return store.PageRequest{}, problem.New(http.StatusBadRequest, detail)
@@ -62,13 +61,22 @@ func readPage(r *http.Request) (store.PageRequest, error) {
 	return store.PageRequest{Number: number, Size: size}, nil
 }
 
-// positive reads a whole number of at least 1, or the fallback for an empty value; false when it is not one.
-func positive(value string, fallback int) (int, bool) {
+// outOfRange tells whether the page cannot be read: a number below 1, per_page beyond the maximum, or a page past
+// math.MaxInt / per_page, whose offset would overflow.
+func outOfRange(number, size int) bool {
+	return min(number, size) < 1 || size > store.MaxPageSize || number > math.MaxInt/size
+}
+
+// positive reads a whole number, the fallback for an empty value, and 0 for a value that is not a whole number.
+func positive(value string, fallback int) int {
 	if value == "" {
-		return fallback, true
+		return fallback
 	}
 
 	number, err := strconv.Atoi(value)
+	if err != nil {
+		return 0
+	}
 
-	return number, err == nil && number >= 1
+	return number
 }
