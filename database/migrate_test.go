@@ -19,7 +19,7 @@ func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T
 	db, dir := open(t), t.TempDir()
 	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
-	if applied, err := database.Migrate(t.Context(), db, "postgres", dir); err != nil || len(applied) != 1 {
+	if applied, err := database.Migrate(t.Context(), db, database.Postgres, dir); err != nil || len(applied) != 1 {
 		t.Errorf("Migrate = %v, %v, want 0001_create_users.sql", applied, err)
 	}
 }
@@ -29,13 +29,14 @@ func TestOnMySQLAFailingMigrationTellsWhatIsAlreadyCommitted(t *testing.T) {
 	db, dir := open(t), t.TempDir()
 	write(t, dir, "0001_broken.sql", "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n")
 
-	_, err := database.Migrate(t.Context(), db, "mysql", dir)
+	_, err := database.Migrate(t.Context(), db, database.MySQL, dir)
 	if message := fmt.Sprint(err); !strings.HasPrefix(message, "0001_broken.sql: ") ||
 		!strings.Contains(message, "MySQL committed") {
 		t.Errorf("Migrate = %v, want the file and what MySQL committed", err)
 	}
 
-	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil || strings.Contains(err.Error(), "MySQL") {
+	_, err = database.Migrate(t.Context(), db, database.SQLite, dir)
+	if err == nil || strings.Contains(err.Error(), "MySQL") {
 		t.Errorf("Migrate on SQLite = %v, want the error alone", err)
 	}
 }
@@ -48,7 +49,7 @@ func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if applied, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil || len(applied) != 0 {
+	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err == nil || len(applied) != 0 {
 		t.Errorf("Migrate = %v, %v, want the link refused", applied, err)
 	}
 }
@@ -95,7 +96,7 @@ func TestMigrateReportsATransactionItCannotBegin(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
-	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); !errors.Is(err, errNoTransactions) {
+	if _, err := database.Migrate(t.Context(), db, database.SQLite, dir); !errors.Is(err, errNoTransactions) {
 		t.Errorf("Migrate = %v, want %v", err, errNoTransactions)
 	}
 }
@@ -124,7 +125,7 @@ func TestAMigrationThatDropsTheMigrationsTableIsRolledBack(t *testing.T) {
 	db, dir := open(t), t.TempDir()
 	write(t, dir, "0001_drop_migrations.sql", "CREATE TABLE users (id INTEGER); DROP TABLE migrations;")
 
-	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil {
+	if _, err := database.Migrate(t.Context(), db, database.SQLite, dir); err == nil {
 		t.Fatal("Migrate recorded a migration without its table")
 	}
 

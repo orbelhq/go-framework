@@ -16,7 +16,7 @@ import (
 // sqlTable is a table of a SQL database, with an integer primary key "id".
 type sqlTable struct {
 	db      *sql.DB
-	dialect string
+	dialect Dialect
 	name    string
 }
 
@@ -45,8 +45,8 @@ func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 	return t.query(ctx, "SELECT * FROM "+t.name+" WHERE id IN ("+in+")", args...)
 }
 
-func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
-	where, args, err := t.conditions(query)
+func (t sqlTable) Paginate(ctx context.Context, page Page, q query) (Paginated[record], error) {
+	where, args, err := t.conditions(q.where)
 	if err != nil {
 		return Paginated[record]{}, err
 	}
@@ -59,7 +59,7 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 		return Paginated[record]{}, err
 	}
 
-	order, err := t.orderBy(query["sort"])
+	order, err := t.orderBy(q.sort)
 	if err != nil {
 		return Paginated[record]{}, err
 	}
@@ -74,7 +74,7 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any)
 }
 
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
-	columns, args, err := t.columnsOf(without(values, "id"))
+	columns, args, err := t.columnsOf(withoutID(values))
 	if err != nil {
 		return nil, err
 	}
@@ -83,14 +83,14 @@ func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	statement := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.name, strings.Join(columns, ", "), marks)
 	id, err := t.insert(ctx, statement, args)
 	if err != nil {
-		return nil, writeError(err)
+		return nil, t.writeError(err)
 	}
 
 	return t.Find(ctx, id)
 }
 
 func (t sqlTable) Update(ctx context.Context, id int, values record) (record, error) {
-	columns, args, err := t.columnsOf(without(values, "id"))
+	columns, args, err := t.columnsOf(withoutID(values))
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func (t sqlTable) Update(ctx context.Context, id int, values record) (record, er
 	statement := "UPDATE " + t.name + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
 
 	if _, err := t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...); err != nil {
-		return nil, writeError(err)
+		return nil, t.writeError(err)
 	}
 
 	return t.Find(ctx, id)
@@ -121,8 +121,8 @@ func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 
 // insert runs the INSERT and returns the new id: RETURNING id, or the last insert id on MySQL.
 func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int, error) {
-	if t.dialect == "mysql" {
-		result, err := t.db.ExecContext(ctx, statement, args...)
+	if !t.dialect.ReturnsID() {
+		result, err := t.db.ExecContext(ctx, t.placeholders(statement), args...)
 		if err != nil {
 			return 0, err
 		}
@@ -199,9 +199,9 @@ func scanned(value any) any {
 	return value
 }
 
-// conditions is the WHERE of the query: every field but sort must equal its value.
-func (t sqlTable) conditions(query map[string]any) (string, []any, error) {
-	columns, args, err := t.columnsOf(without(query, "sort"))
+// conditions is the WHERE of the query: every field must equal its value.
+func (t sqlTable) conditions(where record) (string, []any, error) {
+	columns, args, err := t.columnsOf(where)
 	if err != nil || len(columns) == 0 {
 		return "", nil, err
 	}
@@ -209,9 +209,8 @@ func (t sqlTable) conditions(query map[string]any) (string, []any, error) {
 	return " WHERE " + strings.Join(columns, " = ? AND ") + " = ?", args, nil
 }
 
-func (t sqlTable) orderBy(sort any) (string, error) {
-	name, _ := sort.(string)
-	column, descending := strings.CutPrefix(name, "-")
+func (t sqlTable) orderBy(sort string) (string, error) {
+	column, descending := strings.CutPrefix(sort, "-")
 
 	if column == "" {
 		column = "id"

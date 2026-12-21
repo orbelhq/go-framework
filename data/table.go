@@ -28,9 +28,8 @@ type rowTable interface {
 	Find(ctx context.Context, id int) (record, error)
 	// FindMany returns the rows of the ids that exist, in no particular order.
 	FindMany(ctx context.Context, ids []int) ([]record, error)
-	// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
-	// "-name" for descending, "id" by default.
-	Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error)
+	// Paginate returns one page of the rows of the query.
+	Paginate(ctx context.Context, page Page, q query) (Paginated[record], error)
 	// Insert stores a new row and returns it with its id.
 	Insert(ctx context.Context, values record) (record, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
@@ -73,9 +72,8 @@ func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 	return found, err
 }
 
-// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
-// "-name" for descending, "id" by default.
-func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
+// Paginate returns one page of the rows of the query.
+func (t jsonTable) Paginate(ctx context.Context, page Page, q query) (Paginated[record], error) {
 	t.lock.Lock()
 	rows, err := t.read(ctx)
 	t.lock.Unlock()
@@ -84,16 +82,15 @@ func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any
 		return Paginated[record]{}, err
 	}
 
-	sort, _ := query["sort"].(string)
 	matching := []record{}
 
 	for id, row := range rows {
-		if row = withID(id, row); row != nil && matches(row, query) {
+		if row = withID(id, row); row != nil && matches(row, q.where) {
 			matching = append(matching, row)
 		}
 	}
 
-	sortRows(matching, cmp.Or(sort, "id"))
+	sortRows(matching, cmp.Or(q.sort, "id"))
 	start := min(page.Offset(), len(matching))
 	end := min(start+page.Size, len(matching))
 
@@ -116,7 +113,7 @@ func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 		id = max(id, existing+1)
 	}
 
-	rows[id] = without(values, "id")
+	rows[id] = withoutID(values)
 
 	return withID(id, rows[id]), t.write(rows)
 }
@@ -131,7 +128,7 @@ func (t jsonTable) Update(ctx context.Context, id int, values record) (record, e
 		return nil, err
 	}
 
-	maps.Copy(rows[id], without(values, "id"))
+	maps.Copy(rows[id], withoutID(values))
 
 	return withID(id, rows[id]), t.write(rows)
 }
@@ -206,11 +203,11 @@ func withID(id int, row record) record {
 	return copied
 }
 
-func without(values record, field string) record {
+func withoutID(values record) record {
 	copied := record{}
 
 	for name, value := range values {
-		if name != field {
+		if name != "id" {
 			copied[name] = value
 		}
 	}
@@ -218,9 +215,9 @@ func without(values record, field string) record {
 	return copied
 }
 
-func matches(row, query record) bool {
-	for field, value := range query {
-		if field != "sort" && !reflect.DeepEqual(jsonValue(row[field]), jsonValue(value)) {
+func matches(row, where record) bool {
+	for field, value := range where {
+		if !reflect.DeepEqual(jsonValue(row[field]), jsonValue(value)) {
 			return false
 		}
 	}

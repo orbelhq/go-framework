@@ -7,40 +7,22 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/orbelhq/go-framework/database"
+
 	_ "modernc.org/sqlite"
 )
 
 func TestPostgreSQLNumbersThePlaceholders(t *testing.T) {
 	statement := "UPDATE users SET name = ? WHERE id = ?"
 
-	if got := (sqlTable{dialect: "postgres"}).placeholders(statement); got != "UPDATE users SET name = $1 WHERE id = $2" {
+	numbered := "UPDATE users SET name = $1 WHERE id = $2"
+
+	if got := (sqlTable{dialect: database.Postgres}).placeholders(statement); got != numbered {
 		t.Errorf("postgres = %q", got)
 	}
 
-	if got := (sqlTable{dialect: "mysql"}).placeholders(statement); got != statement {
+	if got := (sqlTable{dialect: database.MySQL}).placeholders(statement); got != statement {
 		t.Errorf("mysql = %q", got)
-	}
-}
-
-type postgresError string
-
-func (e postgresError) Error() string    { return "postgres error" }
-func (e postgresError) SQLState() string { return string(e) }
-
-type sqliteError int
-
-func (e sqliteError) Error() string { return "sqlite error" }
-func (e sqliteError) Code() int     { return int(e) }
-
-func TestEachDriverTellsAConstraintViolationItsOwnWay(t *testing.T) {
-	for err, conflict := range map[error]bool{
-		postgresError("23505"): true, postgresError("42P01"): false, sqliteError(2067): true, sqliteError(1): false,
-		errors.New("Error 1062 (23000): Duplicate entry 'a' for key 'email'"): true,
-		errors.New("Error 1146 (42S02): Table 'shop.nope' doesn't exist"):     false,
-	} {
-		if got := violatesConstraint(err); got != conflict {
-			t.Errorf("violatesConstraint(%v) = %v, want %v", err, got, conflict)
-		}
 	}
 }
 
@@ -70,7 +52,7 @@ func TestScanRowsReportsAValueItCannotScan(t *testing.T) {
 	db := sql.OpenDB(shiftingConnector{})
 	t.Cleanup(func() { _ = db.Close() })
 
-	if _, err := (sqlTable{db: db, dialect: "sqlite"}).query(t.Context(), "SELECT"); err == nil {
+	if _, err := (sqlTable{db: db, dialect: database.SQLite}).query(t.Context(), "SELECT"); err == nil {
 		t.Error("query scanned a row of more columns than it announced")
 	}
 }

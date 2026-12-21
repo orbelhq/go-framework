@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/database"
 )
 
 type Event struct {
@@ -37,7 +38,7 @@ type changeEvent struct {
 }
 
 // events opens a new SQLite database holding the table events, with a UNIQUE title.
-func events(t *testing.T, dialect string) *data.Store[Event] {
+func events(t *testing.T, dialect data.Dialect) *data.Store[Event] {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.db"))
@@ -58,7 +59,7 @@ func events(t *testing.T, dialect string) *data.Store[Event] {
 }
 
 func TestASQLTableKeepsListsObjectsAndBooleans(t *testing.T) {
-	store := events(t, "sqlite")
+	store := events(t, database.SQLite)
 	seat, yes := "A1", true
 	values := newEvent{"Jazz", true, []string{"live", "night"}, map[string]string{"city": "Dakar"}, &seat, &yes}
 
@@ -79,7 +80,7 @@ func TestASQLTableKeepsListsObjectsAndBooleans(t *testing.T) {
 }
 
 func TestANullableFieldIsClearedKeptOrSet(t *testing.T) {
-	store := events(t, "sqlite")
+	store := events(t, database.SQLite)
 	seat := "A1"
 
 	if _, err := store.Create(t.Context(), newEvent{Title: "Jazz", Seat: &seat}); err != nil {
@@ -109,7 +110,7 @@ func TestANullableFieldIsClearedKeptOrSet(t *testing.T) {
 }
 
 func TestAWriteThatAConstraintRefusesIsAConflict(t *testing.T) {
-	store := events(t, "sqlite")
+	store := events(t, database.SQLite)
 
 	for _, title := range []string{"Jazz", "Blues"} {
 		if _, err := store.Create(t.Context(), newEvent{Title: title}); err != nil {
@@ -128,7 +129,7 @@ func TestAWriteThatAConstraintRefusesIsAConflict(t *testing.T) {
 
 func TestOnPostgreSQLAnIDTooLargeForItsColumnFindsNothing(t *testing.T) {
 	// SQLite stands in for PostgreSQL: it reads CAST(? AS BIGINT) and RETURNING id too.
-	store := events(t, "postgres")
+	store := events(t, database.Postgres)
 
 	if _, err := store.Create(t.Context(), newEvent{Title: "Jazz"}); err != nil {
 		t.Fatal(err)

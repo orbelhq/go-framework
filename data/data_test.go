@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/database"
 	_ "modernc.org/sqlite"
 )
 
@@ -21,7 +22,6 @@ type Book struct {
 type bookFilter struct {
 	Title string  `json:"title,omitempty"`
 	Price float64 `json:"price,omitempty"`
-	Sort  string  `json:"sort,omitempty"`
 }
 
 var first = data.Page{Number: 1, Size: 10}
@@ -61,7 +61,7 @@ func TestAStoreFiltersByADecimalAndSortsTiesByID(t *testing.T) {
 		}
 	}
 
-	page, err := books.Paginate(t.Context(), first, bookFilter{Price: 9.5, Sort: "price"})
+	page, err := books.Paginate(t.Context(), first, bookFilter{Price: 9.5}, data.SortBy("price"))
 	if err != nil || len(page.Items) != 2 || page.Items[0].Title != "Dune" || page.Items[1].Title != "Emma" {
 		t.Errorf("Paginate(price 9.5) = %+v, %v, want Dune then Emma", page.Items, err)
 	}
@@ -114,7 +114,7 @@ func TestAStoreReportsTheErrorOfItsTable(t *testing.T) {
 
 	defer func() { _ = db.Close() }()
 
-	books := data.NewStore[Book](data.NewSQLStorage(db, "sqlite"))
+	books := data.NewStore[Book](data.NewSQLStorage(db, database.SQLite))
 
 	if _, err := books.Paginate(t.Context(), first, nil); err == nil {
 		t.Error("Paginate read a table that does not exist")
@@ -197,4 +197,40 @@ func isNotFound(err error) bool {
 	_, ok := errors.AsType[*data.NotFoundError](err)
 
 	return ok
+}
+
+func TestAFieldHiddenFromJSONCannotBeSortedBy(t *testing.T) {
+	type Account struct {
+		ID    int    `json:"id"`
+		Token string `json:"-"`
+	}
+
+	accounts := data.NewStore[Account](data.NewStorage(t.TempDir()))
+
+	if _, err := accounts.Paginate(t.Context(), first, nil, data.SortBy("Token")); err == nil {
+		t.Error("a sort on a field hidden from JSON passed")
+	}
+}
+
+func TestAStoreRefusesAFieldItsModelDoesNotHave(t *testing.T) {
+	type search struct {
+		Author string `json:"author"`
+	}
+
+	for name, store := range map[string]*data.Store[Book]{
+		"json": data.NewStore[Book](data.NewStorage(t.TempDir())),
+		"sql":  data.NewStore[Book](data.NewSQLStorage(sqlite(t), database.SQLite)),
+	} {
+		if _, err := store.Paginate(t.Context(), first, search{Author: "Herbert"}); err == nil {
+			t.Errorf("%s: a filter on a missing field passed", name)
+		}
+
+		if _, err := store.Paginate(t.Context(), first, nil, data.SortBy("-rank")); err == nil {
+			t.Errorf("%s: a sort on a missing field passed", name)
+		}
+
+		if _, err := store.Paginate(t.Context(), first, nil, data.SortBy("-id")); err != nil {
+			t.Errorf("%s: a sort by id = %v", name, err)
+		}
+	}
 }

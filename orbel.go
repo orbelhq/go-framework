@@ -21,7 +21,7 @@ const Version = "0.11.1"
 type App struct {
 	config   Config
 	db       *sql.DB
-	dialect  string
+	dialect  database.Dialect
 	storage  *data.Storage
 	cache    *cache.Cache
 	sessions *Sessions
@@ -93,8 +93,9 @@ func (a *App) DB() *sql.DB {
 	return a.db
 }
 
-// Dialect returns the SQL dialect of the database: sqlite, postgres or mysql, or "" without one.
-func (a *App) Dialect() string {
+// Dialect returns the SQL dialect of the database: database.SQLite, database.Postgres or database.MySQL, or nil
+// without one.
+func (a *App) Dialect() database.Dialect {
 	return a.dialect
 }
 
