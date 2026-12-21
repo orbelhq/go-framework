@@ -18,6 +18,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Routing walks a tree of segments: O(segments) per request whatever the number of routes, without a regular
+  expression on the path. A fixed segment wins over a parameter and an integer parameter over a text one, whatever
+  the order of declaration (`/tags/me` was shadowed by an earlier `/tags/{slug}`); a text parameter no longer matches
+  an empty segment (`/tags//posts`).
+- An MCP tool call only reaches the route of its tool: a missing, empty or mismatched path argument (an id that is
+  not an integer, a value with a slash) answers `-32602 Invalid arguments` instead of calling another route. The
+  handler reads the path argument as it was sent (`a b`), no longer percent-encoded (`a%20b`).
+- `Accept-Version` chooses a version only when it is digits, with an optional `v`: `+1` is ignored.
 - The OpenAPI schema of a response comes from the Go type of the example given to `Returns`, not from its values: a
   nil pointer is the nullable type it points to, an empty slice keeps its items, a price of `10.0` is a number, a
   field omitted when empty is in the schema (and not required), `time.Time` is a `date-time`.

@@ -40,6 +40,7 @@ type Route struct {
 	paginated       bool
 	example         any
 	segments        []segment
+	parameters      []parameter
 	middlewares     []Middleware
 	build           sync.Once
 	chain           http.Handler
@@ -71,6 +72,7 @@ func (r *Router) add(method, path string, serve handler) *Route {
 		middlewares: slices.Clone(r.middlewares),
 	}
 	route.segments = compilePath(route.Path)
+	route.parameters = parametersOf(route.segments)
 	r.app.addRoute(route)
 
 	return route

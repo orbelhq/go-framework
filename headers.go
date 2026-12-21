@@ -14,7 +14,7 @@ func setDefaultHeaders(header http.Header, r *http.Request) {
 	header.Set("Referrer-Policy", "no-referrer")
 	header.Set("Cache-Control", cacheControl(r))
 
-	if !versionPrefix.MatchString(r.URL.Path) {
+	if !hasVersionPrefix(r.URL.Path) {
 		header.Add("Vary", "Accept-Version")
 	}
 }

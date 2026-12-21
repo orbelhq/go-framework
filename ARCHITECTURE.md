@@ -13,9 +13,10 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id (requestid.go), one log li
                                        foreign Origin (403); a tool call goes through the middlewares, and a tool
                                        that requires a session is only listed to a request that has one
   4. Accept-Version: 1              → /users becomes /v1/users
-  5. match the route (match.go)     → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; paths are
-                                       split once when declared and indexed by their number of segments; an {id}
-                                       too large for an int is no match; the route middlewares are built once, at
+  5. match the route (match.go,     → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; paths are
+     tree.go)                          split once when declared into a tree of segments walked in O(segments):
+                                       fixed segment, then integer, then non-empty text; an {id} too large for an
+                                       int is no match; the route middlewares are built once, at
                                        its first request; Deprecation and Sunset for a deprecated version
                                        (deprecation.go)
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
@@ -38,7 +39,7 @@ Any error                           → application/problem+json (response.go), 
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `config.go`, `serve.go`, `router.go`, `match.go`, `request.go`, `handler.go`, `input.go`, `bind.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `cors.go`, `requestid.go`, `accesslog.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `headers.go`, `gzip.go`, `method.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input bound to its struct by reflection, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
+| `orbel` | `orbel.go`, `config.go`, `serve.go`, `router.go`, `match.go`, `tree.go`, `request.go`, `handler.go`, `input.go`, `bind.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `cors.go`, `requestid.go`, `accesslog.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `headers.go`, `gzip.go`, `method.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input bound to its struct by reflection, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |

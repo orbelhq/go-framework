@@ -11,8 +11,12 @@ import (
 
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
 
-// ErrUnknownTool is the error of Tools.Call for a tool it does not have.
-var ErrUnknownTool = errors.New("mcp: unknown tool")
+// ErrUnknownTool is the error of Tools.Call for a tool it does not have, ErrInvalidArguments for arguments that the
+// tool refuses before it runs. Both answer -32602.
+var (
+	ErrUnknownTool      = errors.New("mcp: unknown tool")
+	ErrInvalidArguments = errors.New("mcp: invalid arguments")
+)
 
 // Tool describes a tool to the agent.
 type Tool struct {
@@ -103,6 +107,8 @@ func (s Server) Respond(ctx context.Context, content []byte) *Response {
 		return &Response{JSONRPC: "2.0", ID: request.ID, Result: result}
 	case errors.Is(err, errMethodNotFound):
 		return errorResponse(request.ID, -32601, "Method not found: "+request.Method)
+	case errors.Is(err, ErrInvalidArguments):
+		return errorResponse(request.ID, -32602, "Invalid arguments")
 	default:
 		return errorResponse(request.ID, -32602, "Unknown tool")
 	}
