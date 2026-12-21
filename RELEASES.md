@@ -1,7 +1,7 @@
 # Release and support policy
 
 Orbel follows [Semantic Versioning 2.0](https://semver.org). The core (`github.com/orbelhq/go-framework`) and the
-skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 0.12 requires the core v0.12.
+skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 1.0 requires the core v1.0.
 
 ## Version numbers
 
@@ -21,9 +21,9 @@ Every release is a Git tag `vX.Y.Z` with its GitHub release; the Go module proxy
 
 | Branch | Role | Receives |
 | --- | --- | --- |
-| `1.x` (default from 1.0) | The current version: every 1.x release is tagged from it | Features, fixes, deprecations |
+| `1.x` (default) | The current version: every 1.x release is tagged from it | Features, fixes, deprecations |
 | `main` | The next major version (`2.x-dev`) | Breaking changes planned for the next major |
-| `0.x` | The 0.x versions, default until 1.0, then no longer supported | Nothing after 1.0 |
+| `0.x` | The 0.x versions, no longer supported | Nothing |
 
 The previous major branch keeps receiving bug and security fixes for its support period, and every fix is carried
 to the newer branches and `main` without a merge commit, so the history stays linear.
@@ -32,8 +32,8 @@ to the newer branches and `main` without a merge commit, so the history stays li
 
 | Line | Bug fixes | Security fixes |
 | --- | --- | --- |
-| 0.x | Until 1.0 | Until 1.0 |
-| 1.x | 18 months after 1.0 | 2 years after 1.0 |
+| 0.x | No longer supported | No longer supported |
+| 1.x (released 2026-12-21) | Until 2028-06-21 | Until 2028-12-21 |
 | Each next major | 18 months | 2 years |
 
 The supported Go versions of a release are those tested in its CI matrix (1.26 and 1.27 today).
@@ -44,7 +44,7 @@ The supported Go versions of a release are those tested in its CI matrix (1.26 a
 2. The deprecated name keeps working; its doc comment starts a paragraph with `Deprecated:` and names the
    replacement, which `go vet`, gopls and pkg.go.dev show.
 3. The deprecation is listed in `CHANGELOG.md` and in the `UPGRADE.md` of the next major.
-4. It is removed in the next major (in the next minor while Orbel is in 0.x).
+4. It is removed in the next major.
 
 ## Changelog and upgrade notes
 

@@ -4,7 +4,8 @@
 
 | Version | Security fixes |
 | --- | --- |
-| 0.x (latest minor) | Yes, until 1.0 |
+| 1.x | Until 2028-12-21 |
+| 0.x | No |
 
 See [RELEASES.md](RELEASES.md) for the full support policy.
 
