@@ -13,6 +13,7 @@ import (
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 // Version is the version of Orbel.
@@ -30,6 +31,7 @@ type App struct {
 	routes      []*Route
 	bySize      map[int][]*Route
 	entries     map[string]http.HandlerFunc
+	validator   validation.Validator
 	tools       []*Route
 	toolsByName map[string]*Route
 	middlewares []Middleware
@@ -66,6 +68,8 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 
+	app.validator = validation.Validator{Unique: app.storage.Unique, Exists: app.storage.Exists}
+
 	return app, nil
 }
 
@@ -75,7 +79,7 @@ func (a *App) useDatabase() error {
 		return nil
 	}
 
-	db, dialect, err := database.Open(a.config.DatabaseURL)
+	db, dialect, err := database.Open(context.Background(), a.config.DatabaseURL)
 	if err != nil {
 		return err
 	}

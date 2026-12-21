@@ -35,7 +35,7 @@ func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 		return []record{}, nil
 	}
 
-	in := strings.Repeat(", "+t.idParameter(), len(ids))[2:]
+	in := parameterList(t.idParameter(), len(ids))
 	args := make([]any, len(ids))
 
 	for i, id := range ids {
@@ -79,7 +79,7 @@ func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 		return nil, err
 	}
 
-	marks := strings.TrimSuffix(strings.Repeat("?, ", len(columns)), ", ")
+	marks := parameterList("?", len(columns))
 	statement := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", t.name, strings.Join(columns, ", "), marks)
 	id, err := t.insert(ctx, statement, args)
 	if err != nil {

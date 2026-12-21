@@ -23,9 +23,9 @@ var stubFiles embed.FS
 var stubs = template.Must(template.ParseFS(stubFiles, "stubs/*.tmpl"))
 
 var (
-	modelName  = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
-	wordStart  = regexp.MustCompile(`([a-z0-9])([A-Z])`)
-	initialism = map[string]string{"id": "ID", "url": "URL", "api": "API", "uuid": "UUID", "http": "HTTP", "ip": "IP"}
+	modelName     = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
+	camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	initialism    = map[string]string{"id": "ID", "url": "URL", "api": "API", "uuid": "UUID", "http": "HTTP", "ip": "IP"}
 	// fieldTypes gives the Go type of each type of make resource, and an example value.
 	fieldTypes = map[string][2]string{
 		"string": {"string", `"Ada"`}, "int": {"int", "1"}, "float": {"float64", "1.5"}, "bool": {"bool", "true"},
@@ -145,7 +145,7 @@ func newDomain(name string, fields []field) (domain, error) {
 		return domain{}, fmt.Errorf("give a model in PascalCase and its fields, not %q", name)
 	}
 
-	snake := strings.ToLower(wordStart.ReplaceAllString(name, "${1}_${2}"))
+	snake := strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}"))
 	d := domain{
 		Name: name, Package: strings.ReplaceAll(noun.Plural(snake), "_", ""), Table: noun.Plural(snake),
 		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),

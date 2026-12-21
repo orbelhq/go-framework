@@ -54,9 +54,32 @@ func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
 	}
 }
 
-func TestStatusReportsAFolderNameThatIsNotAPattern(t *testing.T) {
-	if _, err := database.Status(t.Context(), open(t), "["); err == nil {
-		t.Error("Status globbed a malformed pattern")
+func TestStatusReportsAFolderItCannotOpen(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "migrations")
+	write(t, filepath.Dir(folder), "migrations", "")
+
+	if _, err := database.Status(t.Context(), open(t), folder); err == nil {
+		t.Error("Status listed a file as a folder")
+	}
+
+	if _, err := database.NewMigration(folder, "create_users"); err == nil {
+		t.Error("NewMigration wrote in a file")
+	}
+}
+
+func TestStatusReportsADatabaseThatFails(t *testing.T) {
+	db := open(t)
+	_ = db.Close()
+
+	if _, err := database.Status(t.Context(), db, t.TempDir()); err == nil {
+		t.Error("Status read a closed database")
+	}
+}
+
+func TestStatusOfAMissingFolderIsEmpty(t *testing.T) {
+	if status, err := database.Status(t.Context(), open(t), filepath.Join(t.TempDir(), "none")); err != nil ||
+		len(status) != 0 {
+		t.Errorf("Status = %v, %v, want nothing", status, err)
 	}
 }
 
@@ -131,5 +154,22 @@ func TestAMigrationThatDropsTheMigrationsTableIsRolledBack(t *testing.T) {
 
 	if _, err := db.ExecContext(t.Context(), "SELECT id FROM users"); err == nil {
 		t.Error("the migration was kept")
+	}
+}
+
+func TestNewMigrationReportsAFolderItCannotList(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root lists any folder")
+	}
+
+	dir := t.TempDir()
+
+	// Once write-only, the folder cannot be listed.
+	if err := os.Chmod(dir, 0o200); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := database.NewMigration(dir, "create_users"); err == nil {
+		t.Error("NewMigration numbered a migration in a folder it cannot list")
 	}
 }

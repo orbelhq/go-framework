@@ -1,6 +1,9 @@
 package data
 
-import "context"
+import (
+	"context"
+	"maps"
+)
 
 // Seeder fills tables with fake rows, for orbel db seed.
 type Seeder struct {
@@ -48,7 +51,7 @@ func insert(ctx context.Context, table rowTable, values any) error {
 	return err
 }
 
-// Counts gives the number of rows inserted in each table.
+// Counts gives the number of rows inserted in each table, as a copy.
 func (s *Seeder) Counts() map[string]int {
-	return s.counts
+	return maps.Clone(s.counts)
 }

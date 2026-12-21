@@ -14,6 +14,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `array` that takes an object.
 - A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
   API when it starts.
+- `orbel.New` and `database.Open` check that the database of `DATABASE_URL` answers: a wrong URL or a database
+  that is down stops the API when it starts, instead of failing at the first request.
+- An image upload that cannot be read (its temporary file is gone, the disk fails) is a logged `500`, instead of a
+  `422` that says the file is not an image.
+- `oneof` compares a number as it is written: `1000000` matches `oneof=1000000`, where it read `1e+06` before.
+- `orbel migrate status` reports an error of the migrations table instead of a partial list with it, and
+  `orbel make migration` reports a folder it cannot list instead of numbering from 1.
+- `Seeder.Counts` returns a copy, and `data.Pick` of no value returns the zero value instead of panicking.
 - Two tools of the same name (`GET /v1/users/{id}` and `GET /v1/users/id` are both `get_v1_users_id`), or `MCP()`
   called twice on a route, panic when declared, instead of a tool that could never be called.
 - A preflight answer names `Access-Control-Request-Method` and `Access-Control-Request-Headers` in `Vary`, as it

@@ -1,7 +1,7 @@
 package validation
 
 import (
-	"errors"
+	"fmt"
 	"io"
 	"math"
 	"mime/multipart"
@@ -9,31 +9,29 @@ import (
 	"slices"
 )
 
-var images = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
+var imageTypes = []string{"image/jpeg", "image/png", "image/gif", "image/webp"}
 
 // isImage tells whether the upload is a JPEG, PNG, GIF or WebP image, by its content, never by the type the
-// client sent.
-func isImage(value any) bool {
+// client sent. The error is that of an upload that cannot be read, such as its temporary file on a failing disk.
+func isImage(value any) (bool, error) {
 	file, ok := value.(*multipart.FileHeader)
 
 	if !ok {
-		return false
+		return false, nil
 	}
 
 	content, err := file.Open()
 	if err != nil {
-		return false
+		return false, fmt.Errorf("validation: the upload %s cannot be opened: %w", file.Filename, err)
 	}
 
+	// The file was just opened: a read that fails gives fewer bytes, which are no image. Closing a read-only file
+	// loses nothing.
 	head := make([]byte, 512)
-	n, err := io.ReadFull(content, head)
-	closed := content.Close()
+	n, _ := io.ReadFull(content, head)
+	_ = content.Close()
 
-	if (err != nil && !errors.Is(err, io.ErrUnexpectedEOF)) || closed != nil {
-		return false
-	}
-
-	return slices.Contains(images, http.DetectContentType(head[:n]))
+	return slices.Contains(imageTypes, http.DetectContentType(head[:n])), nil
 }
 
 // kilobytes is the size of an upload that min and max compare.

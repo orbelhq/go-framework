@@ -68,6 +68,8 @@ func TestMakeMigrationAnswersInJSON(t *testing.T) {
 
 func TestMigrationErrorsExitWithTheirCode(t *testing.T) {
 	t.Chdir(t.TempDir())
+	// The migrations folder is a file: the migrations cannot be listed.
+	file(t, "database/migrations", "")
 
 	for _, test := range []struct {
 		database string
@@ -78,8 +80,8 @@ func TestMigrationErrorsExitWithTheirCode(t *testing.T) {
 		{"", []string{"migrate", "status"}, 1},
 		{"", []string{"make", "migration"}, 2},
 		{"", []string{"make", "migration", "Bad Name"}, 1},
-		{"sqlite:missing/database.sqlite", []string{"migrate"}, 1},
-		{"sqlite:missing/database.sqlite", []string{"migrate", "status"}, 1},
+		{"sqlite:database.sqlite", []string{"migrate"}, 1},
+		{"sqlite:database.sqlite", []string{"migrate", "status"}, 1},
 	} {
 		t.Setenv("DATABASE_URL", test.database)
 

@@ -31,10 +31,11 @@ var (
 )
 
 // messages are the messages of a value that is not null and not empty, without unique and exists, which read the
-// storage.
-func (f Field) messages(value any) []string {
-	if message := f.kindMessage(value); message != "" {
-		return []string{message}
+// storage. The error is that of an upload that cannot be read.
+func (f Field) messages(value any) ([]string, error) {
+	message, err := f.kindMessage(value)
+	if err != nil || message != "" {
+		return nonEmpty(message), err
 	}
 
 	var messages []string
@@ -43,11 +44,29 @@ func (f Field) messages(value any) []string {
 		messages = append(messages, formatMessages[f.Format])
 	}
 
-	if len(f.OneOf) > 0 && !slices.Contains(f.OneOf, fmt.Sprint(value)) {
+	if len(f.OneOf) > 0 && !slices.Contains(f.OneOf, oneOfText(value)) {
 		messages = append(messages, "must be one of: "+strings.Join(f.OneOf, ", "))
 	}
 
-	return append(messages, f.sizeMessages(value)...)
+	return append(messages, f.sizeMessages(value)...), nil
+}
+
+// nonEmpty is the message as a list, empty for "".
+func nonEmpty(message string) []string {
+	if message == "" {
+		return nil
+	}
+
+	return []string{message}
+}
+
+// oneOfText writes a value as the values of oneof are written: 1000000, not 1e+06.
+func oneOfText(value any) string {
+	if number, ok := value.(float64); ok {
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+
+	return fmt.Sprint(value)
 }
 
 // kindChecks tell whether a value is of each kind. Any has none: it takes every value.
@@ -59,16 +78,25 @@ var kindChecks = map[Kind]func(value any) bool{
 	Array:   func(value any) bool { _, ok := value.([]any); return ok },
 	Object:  func(value any) bool { _, ok := value.(map[string]any); return ok },
 	File:    isFile,
-	Image:   isImage,
 }
 
-// kindMessage is the message of a value that is not of the kind of the field, "" otherwise.
-func (f Field) kindMessage(value any) string {
-	if check, ok := kindChecks[f.Kind]; ok && !check(value) {
-		return kindMessages[f.Kind]
+// kindMessage is the message of a value that is not of the kind of the field, "" otherwise. An image is read to
+// know its kind: the error is that of an upload that cannot be read.
+func (f Field) kindMessage(value any) (string, error) {
+	if f.Kind == Image {
+		image, err := isImage(value)
+		if err != nil || image {
+			return "", err
+		}
+
+		return kindMessages[Image], nil
 	}
 
-	return ""
+	if check, ok := kindChecks[f.Kind]; ok && !check(value) {
+		return kindMessages[f.Kind], nil
+	}
+
+	return "", nil
 }
 
 // sizeMessages are the messages of min and max.
