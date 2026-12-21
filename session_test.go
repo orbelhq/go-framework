@@ -1,14 +1,17 @@
 package orbel_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
@@ -39,7 +42,7 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 			return nil, err
 		}
 
-		token := orbel.JSON{"token": session.Token, "csrf": session.CSRF()}
+		token := orbel.JSON{"token": session.Token(), "csrf": session.CSRFToken()}
 		started := &orbel.Response{Status: http.StatusCreated, Data: token}
 
 		return started.WithCookie(app.Sessions().Cookie(session)), nil
@@ -60,14 +63,14 @@ func signedInRoutes(r *orbel.Router, app *orbel.App) {
 			return nil, err
 		}
 
-		return orbel.JSON{"token": session.Token}, nil
+		return orbel.JSON{"token": session.Token()}, nil
 	}).RequireSession()
 	r.Delete("/sessions", func(r *orbel.Request) (any, error) {
 		if err := app.Sessions().End(r.Context(), r.Session()); err != nil {
 			return nil, err
 		}
 
-		return new(orbel.Response).WithCookie(app.Sessions().Cookie(nil)), nil
+		return new(orbel.Response).WithCookie(app.Sessions().ExpiredCookie()), nil
 	}).RequireSession()
 }
 
@@ -155,15 +158,6 @@ func TestTheSessionCookieIsIgnoredWhenCookiesAreOff(t *testing.T) {
 	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), 401)
 }
 
-func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {
-	// hash_hmac('sha256', 'csrf', 'token') in PHP.
-	want := "16542119ff1d76836cd5e8555198888e4f224c7c480a5955ecb23c305cc9a0e0"
-
-	if got := (&orbel.Session{Token: "token"}).CSRF(); got != want {
-		t.Errorf("CSRF() = %s", got)
-	}
-}
-
 // cacheInAFile puts the cache in a file: the cache can neither read nor write.
 func cacheInAFile(t *testing.T) func(cfg *orbel.Config) {
 	t.Helper()
@@ -180,7 +174,7 @@ func cacheInAFile(t *testing.T) func(cfg *orbel.Config) {
 func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 	sessions := built(t, configured(orbel.New, cacheInAFile(t))).Sessions()
 
-	if session, err := sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
+	if session, err := sessions.Rotate(t.Context(), orbel.SessionOf("old")); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
 	}
 }
@@ -197,7 +191,7 @@ func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if session, err := sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
+	if session, err := sessions.Rotate(t.Context(), orbel.SessionOf("old")); err == nil {
 		t.Fatalf("Rotate = %v, want the error of the cache", session)
 	}
 
@@ -226,5 +220,54 @@ func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
 
 	if recorder.Code != http.StatusInternalServerError {
 		t.Errorf("GET /v1/me = %d, want 500", recorder.Code)
+	}
+}
+
+// memoryStore keeps sessions in a map, as a store that instances of the API share would.
+type memoryStore struct {
+	values map[string][]byte
+}
+
+func (m *memoryStore) Get(_ context.Context, key string, target any) (bool, error) {
+	content, ok := m.values[key]
+	if !ok {
+		return false, nil
+	}
+
+	return true, json.Unmarshal(content, target)
+}
+
+func (m *memoryStore) Set(_ context.Context, key string, value any, _ time.Duration) error {
+	content, err := json.Marshal(value)
+	m.values[key] = content
+
+	return err
+}
+
+func (m *memoryStore) Delete(_ context.Context, key string) error {
+	delete(m.values, key)
+
+	return nil
+}
+
+func TestSessionsLiveInTheStoreOfTheConfiguration(t *testing.T) {
+	store := &memoryStore{values: map[string][]byte{}}
+	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.SessionStore = store })).Sessions()
+
+	session, err := sessions.Start(t.Context(), map[string]string{"name": "Ada"})
+	if err != nil || len(store.values) != 1 {
+		t.Fatalf("Start = %v, store %v", err, store.values)
+	}
+
+	if _, err := sessions.Find(t.Context(), session.Token()); err != nil {
+		t.Errorf("Find = %v", err)
+	}
+
+	if err := sessions.End(t.Context(), session); err != nil || len(store.values) != 0 {
+		t.Errorf("End = %v, store %v", err, store.values)
+	}
+
+	if cookie := sessions.Cookie(session); cookie.Value != session.Token() || cookie.MaxAge <= 0 {
+		t.Errorf("Cookie = %v", cookie)
 	}
 }

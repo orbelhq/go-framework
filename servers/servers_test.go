@@ -153,7 +153,7 @@ func TestTheStoreKeepsEveryType(t *testing.T) {
 		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
 	}
 
-	if _, err := items.Get(t.Context(), 1<<40); err == nil {
+	if _, err := items.Find(t.Context(), 1<<40); err == nil {
 		t.Error("Get found an id larger than its column")
 	}
 }
@@ -190,7 +190,7 @@ func TestASortedListBreaksTiesByID(t *testing.T) {
 	var ids []int
 
 	for number := 1; number <= 3; number++ {
-		page, err := items.Paginate(t.Context(), data.Page{Number: number, Size: 2}, nil, data.SortBy("-rank"))
+		page, err := items.Paginate(t.Context(), data.PageRequest{Number: number, Size: 2}, nil, data.SortBy("-rank"))
 		if err != nil {
 			t.Fatal(err)
 		}

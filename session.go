@@ -13,24 +13,28 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/problem"
 )
 
 // ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.
 var ErrNoSession = errors.New("orbel: no session for this token")
 
-// SessionCookie is the name of the session cookie. The __Host- prefix binds it to this host, over HTTPS and on every
-// path: no subdomain can set it.
-const SessionCookie = "__Host-orbel_session"
+// SessionCookieName is the name of the session cookie. The __Host- prefix binds it to this host, over HTTPS and on
+// every path: no subdomain can set it.
+const SessionCookieName = "__Host-orbel_session"
 
-const csrf = "X-CSRF-Token"
+const csrfHeader = "X-CSRF-Token"
 
 // Session is a signed-in client: its opaque token, sent as Authorization: Bearer <token>, and its data, the JSON of
 // the value given to Sessions.Start.
 type Session struct {
-	Token string
+	token string
 	data  json.RawMessage
+}
+
+// Token is the token of the session, to give to the client once: it sends it as Authorization: Bearer <token>.
+func (s *Session) Token() string {
+	return s.token
 }
 
 // Decode reads the data of the session into v, a pointer to the struct given to Sessions.Start:
@@ -41,35 +45,50 @@ func (s *Session) Decode(v any) error {
 	return json.Unmarshal(s.data, v)
 }
 
-// CSRF is the token a browser sends in X-CSRF-Token with the session cookie, on every request that changes
+// CSRFToken is the token a browser sends in X-CSRFToken-Token with the session cookie, on every request that changes
 // something: an HMAC-SHA256 of the session token.
-func (s *Session) CSRF() string {
-	mac := hmac.New(sha256.New, []byte(s.Token))
+func (s *Session) CSRFToken() string {
+	mac := hmac.New(sha256.New, []byte(s.token))
 	mac.Write([]byte("csrf"))
 
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// Sessions starts, finds and ends sessions. Only a hash of each token is stored, in the cache, for
-// SESSION_LIFETIME seconds (7200 by default). With SESSION_COOKIE=true, the session cookie works too.
+// SessionStore keeps the sessions under the hash of their token, for their lifetime. The cache of the API is one,
+// in files of CachePath, for one instance; for several instances behind a load balancer, set Config.SessionStore to
+// a store they share, such as Redis.
+type SessionStore interface {
+	// Get reads the value of key into target, a pointer, and tells whether the key holds a value that has not
+	// expired.
+	Get(ctx context.Context, key string, target any) (bool, error)
+	// Set keeps the JSON of value under key for ttl.
+	Set(ctx context.Context, key string, value any, ttl time.Duration) error
+	// Delete removes key, if it is there.
+	Delete(ctx context.Context, key string) error
+}
+
+// Sessions starts, finds and ends sessions. Only a hash of each token is stored, in Config.SessionStore or else
+// the cache, for SESSION_LIFETIME seconds (7200 by default). With SESSION_COOKIE=true, the session cookie works too.
 type Sessions struct {
-	cache    *cache.Cache
+	store    SessionStore
 	lifetime time.Duration
 	cookies  bool
 }
 
-// Cookie is the cookie that gives the session to a browser (HttpOnly, Secure, SameSite=Lax); for a nil session,
-// the cookie that removes it, on logout.
+// Cookie is the cookie that gives the session to a browser (HttpOnly, Secure, SameSite=Lax), for as long as the
+// session lasts.
 func (s *Sessions) Cookie(session *Session) *http.Cookie {
-	cookie := &http.Cookie{
-		Name: SessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
+	return &http.Cookie{
+		Name: SessionCookieName, Value: session.token, Path: "/", MaxAge: int(s.lifetime.Seconds()), HttpOnly: true,
+		Secure: true, SameSite: http.SameSiteLaxMode,
 	}
+}
 
-	if session != nil {
-		cookie.Value, cookie.MaxAge = session.Token, int(s.lifetime.Seconds())
+// ExpiredCookie is the cookie that removes the session cookie from a browser, on logout.
+func (s *Sessions) ExpiredCookie() *http.Cookie {
+	return &http.Cookie{
+		Name: SessionCookieName, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode,
 	}
-
-	return cookie
 }
 
 // Start starts a session for the data, such as auth.Account{ID: 7}, and returns it: give its token to the client
@@ -80,16 +99,16 @@ func (s *Sessions) Start(ctx context.Context, data any) (*Session, error) {
 		return nil, fmt.Errorf("orbel: the data of a session must be JSON: %w", err)
 	}
 
-	session := &Session{Token: newToken(), data: content}
+	session := &Session{token: newToken(), data: content}
 
-	return session, s.cache.Set(ctx, sessionKey(session.Token), session.data, s.lifetime)
+	return session, s.store.Set(ctx, sessionKey(session.token), session.data, s.lifetime)
 }
 
 // Find returns the session of a token, or ErrNoSession when the token is unknown or expired.
 func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 	var data json.RawMessage
 
-	found, err := s.cache.Get(ctx, sessionKey(token), &data)
+	found, err := s.store.Get(ctx, sessionKey(token), &data)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +117,7 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 		return nil, ErrNoSession
 	}
 
-	return &Session{Token: token, data: data}, nil
+	return &Session{token: token, data: data}, nil
 }
 
 // Rotate gives the session a new token and ends the old one, for example after a login or a change of password:
@@ -119,7 +138,7 @@ func (s *Sessions) Rotate(ctx context.Context, session *Session) (*Session, erro
 
 // End ends a session, for example on logout: its token stops working.
 func (s *Sessions) End(ctx context.Context, session *Session) error {
-	return s.cache.Delete(ctx, sessionKey(session.Token))
+	return s.store.Delete(ctx, sessionKey(session.token))
 }
 
 func sessionKey(token string) string {
@@ -170,8 +189,8 @@ func (a *App) session(r *http.Request) (*Session, error) {
 		return nil, err
 	}
 
-	if byCookie && !isSafeMethod(r.Method) && !hmac.Equal([]byte(session.CSRF()), []byte(r.Header.Get(csrf))) {
-		return nil, problem.New(http.StatusForbidden, "The "+csrf+" header is missing or does not match the session.")
+	if byCookie && !isSafeMethod(r.Method) && !hmac.Equal([]byte(session.CSRFToken()), []byte(r.Header.Get(csrfHeader))) {
+		return nil, problem.New(http.StatusForbidden, "The "+csrfHeader+" header is missing or does not match the session.")
 	}
 
 	return session, nil
@@ -184,7 +203,7 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 		return fields[1], false
 	}
 
-	cookie, err := r.Cookie(SessionCookie)
+	cookie, err := r.Cookie(SessionCookieName)
 	if err != nil || !a.sessions.cookies || cookie.Value == "" {
 		return "", false
 	}

@@ -101,7 +101,7 @@ func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
 	table := data.NewStorage(t.TempDir()).Table("users")
 	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
 	_, _ = table.Insert(t.Context(), data.Row{})
-	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, data.Query(nil, "name"))
+	page, _ := table.Paginate(t.Context(), data.PageRequest{Number: 1, Size: 10}, data.Query(nil, "name"))
 
 	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
 		t.Errorf("items = %v", page.Items)

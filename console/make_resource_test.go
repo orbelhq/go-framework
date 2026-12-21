@@ -83,7 +83,7 @@ func TestMakeResourceNamesAVariableAfterAKeyword(t *testing.T) {
 		t.Errorf("without routes/ = %d %s", code, out)
 	}
 
-	hasText(t, map[string][]string{"internal/types/handler.go": {"item, err := h.types.Get(r.Context()"}})
+	hasText(t, map[string][]string{"internal/types/handler.go": {"item, err := h.types.Find(r.Context()"}})
 }
 
 func TestAModelStartingWithUTakesA(t *testing.T) {

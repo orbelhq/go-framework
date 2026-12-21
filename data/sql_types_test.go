@@ -135,7 +135,7 @@ func TestOnPostgreSQLAnIDTooLargeForItsColumnFindsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := store.Get(t.Context(), math.MaxInt); err == nil || errors.Is(err, data.ErrConflict) {
+	if _, err := store.Find(t.Context(), math.MaxInt); err == nil || errors.Is(err, data.ErrConflict) {
 		t.Errorf("Get of a huge id = %v, want a NotFoundError", err)
 	}
 

@@ -29,7 +29,7 @@ type rowTable interface {
 	// FindMany returns the rows of the ids that exist, in no particular order.
 	FindMany(ctx context.Context, ids []int) ([]record, error)
 	// Paginate returns one page of the rows of the query.
-	Paginate(ctx context.Context, page Page, q query) (Paginated[record], error)
+	Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error)
 	// Insert stores a new row and returns it with its id.
 	Insert(ctx context.Context, values record) (record, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
@@ -73,13 +73,13 @@ func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 }
 
 // Paginate returns one page of the rows of the query.
-func (t jsonTable) Paginate(ctx context.Context, page Page, q query) (Paginated[record], error) {
+func (t jsonTable) Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error) {
 	t.lock.Lock()
 	rows, err := t.read(ctx)
 	t.lock.Unlock()
 
 	if err != nil {
-		return Paginated[record]{}, err
+		return Page[record]{}, err
 	}
 
 	matching := []record{}
@@ -94,7 +94,7 @@ func (t jsonTable) Paginate(ctx context.Context, page Page, q query) (Paginated[
 	start := min(page.Offset(), len(matching))
 	end := min(start+page.Size, len(matching))
 
-	return Paginated[record]{Items: matching[start:end], Total: len(matching), Page: page}, nil
+	return Page[record]{Items: matching[start:end], Total: len(matching), Request: page}, nil
 }
 
 // Insert stores a new row and returns it with its id.

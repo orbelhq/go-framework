@@ -76,7 +76,7 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 		t.Errorf("db seed -json = %s", out.String())
 	}
 
-	page, _ := data.NewStore[user](app.Storage()).Paginate(t.Context(), data.Page{Number: 1, Size: 10}, nil)
+	page, _ := data.NewStore[user](app.Storage()).Paginate(t.Context(), data.PageRequest{Number: 1, Size: 10}, nil)
 	if page.Total != 6 {
 		t.Errorf("total = %d", page.Total)
 	}

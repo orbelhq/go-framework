@@ -20,7 +20,7 @@ func setDefaultHeaders(header http.Header, r *http.Request) {
 }
 
 func cacheControl(r *http.Request) string {
-	if r.Header.Get("Authorization") != "" || hasCookie(r, SessionCookie) {
+	if r.Header.Get("Authorization") != "" || hasCookie(r, SessionCookieName) {
 		return "private, no-cache"
 	}
 
