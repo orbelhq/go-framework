@@ -30,15 +30,32 @@ func file(t *testing.T, name, content string) {
 func TestRunExitsWithOneWhenTheAPICannotBeBuilt(t *testing.T) {
 	failing := func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") }
 
-	if code := console.Run(failing, []string{"list"}); code != 1 {
+	if code := console.Run(failing, []string{"about"}); code != 1 {
 		t.Errorf("Run = %d, want 1", code)
+	}
+}
+
+func TestACommandWithoutTheAPIRunsWhenItCannotBeBuilt(t *testing.T) {
+	failing := func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") }
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stdout := os.Stdout
+	os.Stdout = null
+
+	t.Cleanup(func() { os.Stdout = stdout; _ = null.Close() })
+
+	if code := console.Run(failing, []string{"list"}); code != 0 {
+		t.Errorf("Run list = %d, want 0", code)
 	}
 }
 
 func TestRunExitsWithOneOnAWrongSetting(t *testing.T) {
 	t.Setenv("APP_DEBUG", "ture")
 
-	if code := console.Run(app, []string{"list"}); code != 1 {
+	if code := console.Run(app, []string{"about"}); code != 1 {
 		t.Errorf("Run = %d, want 1", code)
 	}
 }

@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
-	"strings"
 
 	orbel "github.com/orbelhq/go-framework"
 )
@@ -33,13 +31,9 @@ func (l listed) text() string {
 }
 
 func runList(context.Context, *cli) (result, error) {
-	sorted := slices.SortedFunc(slices.Values(commands()), func(a, b command) int {
-		return strings.Compare(a.name, b.name)
-	})
-
 	list := listed{Version: orbel.Version}
 
-	for _, command := range sorted {
+	for _, command := range commands() {
 		list.Commands = append(list.Commands, described{Name: command.name, Description: command.description})
 	}
 

@@ -12,9 +12,6 @@ import (
 	"github.com/orbelhq/go-framework/internal/mcp"
 )
 
-// devTools are the commands that orbel mcp gives to the AI agents that write the project.
-var devTools = []string{"routes", "openapi", "check"}
-
 // runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.
 func runMCP(ctx context.Context, c *cli) (result, error) {
 	server := mcp.Server{Version: orbel.Version, Tools: consoleTools{c}}
@@ -44,7 +41,7 @@ func (t consoleTools) List() []mcp.Tool {
 	var tools []mcp.Tool
 
 	for _, command := range commands() {
-		if slices.Contains(devTools, command.name) {
+		if command.tool {
 			tools = append(tools, mcp.Tool{
 				Name: command.name, Description: command.description,
 				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
@@ -56,14 +53,16 @@ func (t consoleTools) List() []mcp.Tool {
 }
 
 func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, error) {
-	if !slices.Contains(devTools, name) {
+	if !slices.ContainsFunc(commands(), func(command command) bool { return command.tool && command.name == name }) {
 		return mcp.Result{}, mcp.ErrUnknownTool
 	}
 
 	var out bytes.Buffer
 
 	args := append(strings.Fields(name), "-json")
-	code := newCLI(t.console.app, args, &out, io.Discard, t.console.runner).Run(ctx)
+	tool := newCLI(t.console.app, args, &out, io.Discard, t.console.runner)
+	tool.build = t.console.build
+	code := tool.run(ctx)
 
 	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil
 }

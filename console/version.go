@@ -17,7 +17,6 @@ const apiFile = "routes/api.go"
 
 var (
 	versionFile = regexp.MustCompile(`^v([0-9]+)\.go$`)
-	sunsetDate  = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
 // changed is the result of a command that changes the code of the project: the files it wrote, the first created
@@ -192,11 +191,12 @@ func (c *cli) sunsetDate() (time.Time, error) {
 		return time.Time{}, nil
 	}
 
-	if !sunsetDate.MatchString(c.sunset) {
-		return time.Time{}, errors.New("give the sunset date as YYYY-MM-DD: -sunset=2027-07-01")
+	sunset, err := time.Parse(time.DateOnly, c.sunset)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("give the sunset date as YYYY-MM-DD: -sunset=2027-07-01 (%w)", err)
 	}
 
-	return time.Parse(time.DateOnly, c.sunset)
+	return sunset, nil
 }
 
 // writeDeprecation writes app.Deprecate(n, since, sunset) in routes/api.go, after app.Version(n, ...), in place of an
