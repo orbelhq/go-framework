@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"net/http"
 	"strings"
 
@@ -25,13 +26,48 @@ func gzipTag(tag string) string {
 	return strings.TrimSuffix(tag, `"`) + `-gzip"`
 }
 
-// matchesTag tells whether an If-Match header names tag, or its gzip tag, or is "*". The comparison is strong
-// (RFC 9110 §8.8.3.2): a weak W/ tag never matches.
-func matchesTag(header, tag string) bool {
-	for candidate := range strings.SplitSeq(header, ",") {
-		candidate = strings.TrimSpace(candidate)
+// entityTags reads the list of an If-Match or If-None-Match header (RFC 9110 §8.8.3): each tag with its quotes, and
+// whether it is weak (W/). A comma inside the quotes of a tag is part of it; "*" is a tag of its own.
+func entityTags(header string) iter.Seq2[string, bool] {
+	return func(yield func(string, bool) bool) {
+		for rest := header; rest != ""; {
+			rest = strings.TrimLeft(rest, " \t,")
+			weak := strings.HasPrefix(rest, "W/")
+			rest = strings.TrimPrefix(rest, "W/")
 
-		if candidate == "*" || candidate == tag || candidate == gzipTag(tag) {
+			var tag string
+
+			tag, rest = nextTag(rest)
+
+			if tag != "" && !yield(tag, weak) {
+				return
+			}
+		}
+	}
+}
+
+// nextTag cuts the first tag of a list: "*", or a quoted tag; the text up to the next comma is no tag.
+func nextTag(list string) (tag, rest string) {
+	if after, ok := strings.CutPrefix(list, "*"); ok {
+		return "*", after
+	}
+
+	if strings.HasPrefix(list, `"`) {
+		if end := strings.IndexByte(list[1:], '"'); end >= 0 {
+			return list[:end+2], list[end+2:]
+		}
+	}
+
+	_, rest, _ = strings.Cut(list, ",")
+
+	return "", rest
+}
+
+// matchesTag tells whether an If-Match or If-None-Match header names tag, or its gzip tag, or is "*". A strong
+// comparison (If-Match, RFC 9110 §8.8.3.2) never matches a weak W/ tag; a weak one (If-None-Match) ignores W/.
+func matchesTag(header, tag string, strong bool) bool {
+	for candidate, weak := range entityTags(header) {
+		if (!strong || !weak) && (candidate == "*" || candidate == tag || candidate == gzipTag(tag)) {
 			return true
 		}
 	}
@@ -41,20 +77,18 @@ func matchesTag(header, tag string) bool {
 
 // notModified sets the ETag of the body of a GET, the gzip one when the body is gzipped, and answers 304 without
 // the body when If-None-Match names it. If-None-Match compares weakly (RFC 9110 §13.1.2): W/ is ignored.
-func notModified(w http.ResponseWriter, r *http.Request, tag string, gzip bool) bool {
-	if !reads(r.Method) {
+func notModified(w http.ResponseWriter, r *http.Request, tag string, gzipped bool) bool {
+	if !isReadMethod(r.Method) {
 		return false
 	}
 
 	w.Header().Set("ETag", tag)
 
-	if gzip {
+	if gzipped {
 		w.Header().Set("ETag", gzipTag(tag))
 	}
 
-	weak := strings.ReplaceAll(r.Header.Get("If-None-Match"), "W/", "")
-
-	if !matchesTag(weak, tag) {
+	if !matchesTag(r.Header.Get("If-None-Match"), tag, false) {
 		return false
 	}
 
@@ -105,11 +139,11 @@ func (r *Request) CheckPrecondition(current any) error {
 // "" when the path has no resource.
 func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
 	switch {
-	case ifMatch != "" && (tag == "" || !matchesTag(ifMatch, tag)):
+	case ifMatch != "" && (tag == "" || !matchesTag(ifMatch, tag, true)):
 		// One message whether the resource changed or does not exist: a 412 never tells which ids exist.
 		return problem.New(http.StatusPreconditionFailed,
 			"If-Match does not name the current version of the resource: read it again, then send its ETag.")
-	case ifNoneMatch != "" && tag != "" && matchesTag(strings.ReplaceAll(ifNoneMatch, "W/", ""), tag):
+	case ifNoneMatch != "" && tag != "" && matchesTag(ifNoneMatch, tag, false):
 		return problem.New(http.StatusPreconditionFailed,
 			"If-None-Match matches the current resource: it was not changed.")
 	}

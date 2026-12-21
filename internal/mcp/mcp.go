@@ -5,9 +5,14 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 )
 
 var protocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+
+// ErrUnknownTool is the error of Tools.Call for a tool it does not have.
+var ErrUnknownTool = errors.New("mcp: unknown tool")
 
 // Tool describes a tool to the agent.
 type Tool struct {
@@ -18,18 +23,28 @@ type Tool struct {
 	Annotations map[string]any `json:"annotations,omitempty"`
 }
 
-// Result is the result of a tool call: Text(...), with structuredContent when it is JSON.
-type Result = map[string]any
+// Content is one block of the content of a result: text.
+type Content struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
 
-// Tools lists and calls the tools of a server. Call returns false for an unknown tool.
+// Result is the result of a tool call, with its JSON as structuredContent when it is a JSON object.
+type Result struct {
+	Content           []Content `json:"content"`
+	IsError           bool      `json:"isError"`
+	StructuredContent any       `json:"structuredContent,omitzero"`
+}
+
+// Tools lists and calls the tools of a server. Call returns ErrUnknownTool for a tool it does not have.
 type Tools interface {
 	List() []Tool
-	Call(ctx context.Context, name string, arguments map[string]any) (Result, bool)
+	Call(ctx context.Context, name string, arguments map[string]any) (Result, error)
 }
 
 // Text is the result of a tool that answers text.
 func Text(text string, isError bool) Result {
-	return Result{"content": []map[string]string{{"type": "text", "text": text}}, "isError": isError}
+	return Result{Content: []Content{{Type: "text", Text: text}}, IsError: isError}
 }
 
 // Server answers the messages of an agent with its tools.
@@ -49,57 +64,73 @@ type message struct {
 	} `json:"params"`
 }
 
+// Response is the JSON-RPC answer to a message: its result, or its error.
+type Response struct {
+	JSONRPC string           `json:"jsonrpc"`
+	ID      *json.RawMessage `json:"id"`
+	Result  any              `json:"result,omitzero"`
+	Error   *Error           `json:"error,omitzero"`
+}
+
+// Error is the error of a JSON-RPC answer.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
 // Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer. Text that is not
 // JSON is a parse error (-32700), a message without "jsonrpc": "2.0" and a method an invalid request (-32600).
-func (s Server) Respond(ctx context.Context, content []byte) map[string]any {
+func (s Server) Respond(ctx context.Context, content []byte) *Response {
 	var request message
 
-	if !json.Valid(content) {
-		return failure(nil, -32700, "Parse error")
+	err := json.Unmarshal(content, &request)
+	if _, malformed := errors.AsType[*json.SyntaxError](err); malformed {
+		return errorResponse(nil, -32700, "Parse error")
 	}
 
-	if err := json.Unmarshal(content, &request); err != nil || request.JSONRPC != "2.0" || request.Method == "" {
-		return failure(nil, -32600, "Invalid request")
+	if err != nil || request.JSONRPC != "2.0" || request.Method == "" {
+		return errorResponse(nil, -32600, "Invalid request")
 	}
 
 	if request.ID == nil {
 		return nil
 	}
 
-	result, ok := s.result(ctx, request)
+	result, err := s.result(ctx, request)
 
 	switch {
-	case ok:
-		return map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result}
-	case request.Method == "tools/call":
-		return failure(request.ID, -32602, "Unknown tool")
+	case err == nil:
+		return &Response{JSONRPC: "2.0", ID: request.ID, Result: result}
+	case errors.Is(err, errMethodNotFound):
+		return errorResponse(request.ID, -32601, "Method not found: "+request.Method)
 	default:
-		return failure(request.ID, -32601, "Method not found: "+request.Method)
+		return errorResponse(request.ID, -32602, "Unknown tool")
 	}
 }
 
-func (s Server) result(ctx context.Context, request message) (any, bool) {
+// errMethodNotFound is the error of a method that the server does not answer.
+var errMethodNotFound = errors.New("mcp: method not found")
+
+func (s Server) result(ctx context.Context, request message) (any, error) {
 	switch request.Method {
 	case "initialize":
-		return s.initialize(request.Params.ProtocolVersion), true
+		return s.initialize(request.Params.ProtocolVersion), nil
 	case "ping":
-		return map[string]any{}, true
+		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": s.Tools.List()}, true
+		return map[string]any{"tools": s.Tools.List()}, nil
 	case "tools/call":
 		return s.Tools.Call(ctx, request.Params.Name, request.Params.Arguments)
 	}
 
-	return nil, false
+	return nil, errMethodNotFound
 }
 
 func (s Server) initialize(requested string) map[string]any {
 	version := protocolVersions[0]
 
-	for _, supported := range protocolVersions {
-		if supported == requested {
-			version = requested
-		}
+	if slices.Contains(protocolVersions, requested) {
+		version = requested
 	}
 
 	return map[string]any{
@@ -109,6 +140,6 @@ func (s Server) initialize(requested string) map[string]any {
 	}
 }
 
-func failure(id *json.RawMessage, code int, text string) map[string]any {
-	return map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": text}}
+func errorResponse(id *json.RawMessage, code int, text string) *Response {
+	return &Response{JSONRPC: "2.0", ID: id, Error: &Error{Code: code, Message: text}}
 }

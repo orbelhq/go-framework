@@ -117,3 +117,18 @@ func TestTheEntryPointsAnswerOnlyGetAndHead(t *testing.T) {
 	want(t, client.Post("/health", nil), http.StatusNotFound)
 	want(t, client.Get("/docs"), http.StatusNotFound)
 }
+
+func TestTwoToolsOfTheSameNamePanicWhenDeclared(t *testing.T) {
+	app := built(t, api)
+
+	defer func() {
+		if recover() == nil {
+			t.Error("the second tool did not panic")
+		}
+	}()
+
+	app.Version(9, func(r *orbel.Router, _ *orbel.App) {
+		r.Get("/users/{id}", ok).MCP()
+		r.Get("/users/id", ok).MCP()
+	})
+}

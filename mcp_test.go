@@ -137,7 +137,7 @@ func TestTextThatIsNotJSONIsAParseError(t *testing.T) {
 
 	built(t, tools).ServeHTTP(recorder, request)
 
-	want := `{"error":{"code":-32700,"message":"Parse error"},"id":null,"jsonrpc":"2.0"}`
+	want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`
 	if recorder.Body.String() != want {
 		t.Errorf("POST /mcp {oops = %s, want %s", recorder.Body, want)
 	}

@@ -55,9 +55,9 @@ func (t consoleTools) List() []mcp.Tool {
 	return tools
 }
 
-func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, bool) {
+func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, error) {
 	if !slices.Contains(devTools, name) {
-		return nil, false
+		return mcp.Result{}, mcp.ErrUnknownTool
 	}
 
 	var out bytes.Buffer
@@ -65,5 +65,5 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 	args := append(strings.Fields(name), "-json")
 	code := newCLI(t.console.app, args, &out, io.Discard, t.console.runner).Run(ctx)
 
-	return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
+	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil
 }

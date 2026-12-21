@@ -30,6 +30,8 @@ type App struct {
 	routes      []*Route
 	bySize      map[int][]*Route
 	entries     map[string]http.HandlerFunc
+	tools       []*Route
+	toolsByName map[string]*Route
 	middlewares []Middleware
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder) error

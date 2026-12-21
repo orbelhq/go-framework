@@ -198,13 +198,13 @@ func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
 
 	w.Header().Set("Content-Type", "application/json")
 	status := cmp.Or(response.Status, http.StatusOK)
-	gzip := gzipFor(w.Header(), r, len(content))
+	gzipped := negotiateGzip(w.Header(), r, len(content))
 
-	if status == http.StatusOK && notModified(w, r, entityTag(content), gzip) {
+	if status == http.StatusOK && notModified(w, r, entityTag(content), gzipped) {
 		return nil
 	}
 
-	if gzip {
+	if gzipped {
 		content = compress(w.Header(), content)
 	}
 
