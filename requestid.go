@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"net/http"
+	"strings"
 )
 
 type requestIDKey struct{}
@@ -33,22 +34,11 @@ func withRequestID(w http.ResponseWriter, r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
 }
 
+// requestIDAlphabet are the bytes of a request id that a client may give.
+const requestIDAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+
 // isValidRequestID tells whether a client may give the request id: up to 64 letters, digits, dots, underscores or
 // dashes, so that it can go into a log line or a header as it is.
 func isValidRequestID(id string) bool {
-	if id == "" || len(id) > 64 {
-		return false
-	}
-
-	for _, c := range []byte(id) {
-		if !isIDByte(c) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func isIDByte(c byte) bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '.' || c == '_' || c == '-'
+	return id != "" && len(id) <= 64 && strings.Trim(id, requestIDAlphabet) == ""
 }

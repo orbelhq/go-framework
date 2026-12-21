@@ -11,29 +11,46 @@ import (
 // trustedProxies reads TRUSTED_PROXIES, the addresses or ranges of the proxies in front of the API:
 // TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10. Empty, X-Forwarded-For is never read.
 func trustedProxies(value string) ([]netip.Prefix, error) {
-	var proxies []netip.Prefix
+	entries := listEntries(value)
 
-	for entry := range strings.SplitSeq(value, ",") {
-		entry = strings.TrimSpace(entry)
+	var (
+		proxies []netip.Prefix
+		err     error
+	)
 
-		if entry == "" {
-			continue
-		}
+	for i := 0; i < len(entries) && err == nil; i++ {
+		var proxy netip.Prefix
 
-		prefix, err := netip.ParsePrefix(entry)
-		if err != nil {
-			address, addressErr := netip.ParseAddr(entry)
-			if addressErr != nil {
-				return nil, fmt.Errorf("orbel: TRUSTED_PROXIES holds %q, not an address or a range", entry)
-			}
-
-			prefix = netip.PrefixFrom(address, address.BitLen())
-		}
-
-		proxies = append(proxies, prefix.Masked())
+		proxy, err = parseProxy(entries[i])
+		proxies = append(proxies, proxy)
 	}
 
-	return proxies, nil
+	return proxies, err
+}
+
+// listEntries are the entries of a comma-separated list, trimmed, without the empty ones.
+func listEntries(value string) []string {
+	entries := strings.Split(value, ",")
+
+	for i, entry := range entries {
+		entries[i] = strings.TrimSpace(entry)
+	}
+
+	return slices.DeleteFunc(entries, func(entry string) bool { return entry == "" })
+}
+
+// parseProxy reads a range, 10.0.0.0/8, or an address, 192.168.1.10, as the range of that address alone.
+func parseProxy(entry string) (netip.Prefix, error) {
+	if prefix, err := netip.ParsePrefix(entry); err == nil {
+		return prefix.Masked(), nil
+	}
+
+	address, err := netip.ParseAddr(entry)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("orbel: TRUSTED_PROXIES holds %q, not an address or a range", entry)
+	}
+
+	return netip.PrefixFrom(address, address.BitLen()), nil
 }
 
 // clientIP is the address of the client: the address of the connection, or, when it comes from a trusted proxy,
@@ -45,21 +62,25 @@ func (a *App) clientIP(r *http.Request) netip.Addr {
 		return client
 	}
 
-	forwarded := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	return a.forwardedClient(client, strings.Join(r.Header.Values("X-Forwarded-For"), ","))
+}
 
-	for _, entry := range slices.Backward(forwarded) {
-		address, err := netip.ParseAddr(strings.TrimSpace(entry))
-		if err != nil {
-			return client
-		}
-
-		client = address.Unmap()
-		if !a.isTrustedProxy(client) {
-			return client
-		}
+// forwardedClient walks X-Forwarded-For from its end through the trusted proxies: the first address that is not
+// one, or the last address read before an entry that is no address.
+func (a *App) forwardedClient(client netip.Addr, forwarded string) netip.Addr {
+	for hop, rest, ok := lastHop(forwarded); ok && a.isTrustedProxy(client); hop, rest, ok = lastHop(rest) {
+		client = hop
 	}
 
 	return client
+}
+
+// lastHop cuts the last address of a forwarded list; false when its last entry is no address.
+func lastHop(list string) (netip.Addr, string, bool) {
+	cut := strings.LastIndexByte(list, ',')
+	address, err := netip.ParseAddr(strings.TrimSpace(list[cut+1:]))
+
+	return address.Unmap(), list[:max(cut, 0)], err == nil
 }
 
 // remoteIP reads the address of the connection, "192.0.2.1:4000" or "192.0.2.1": the zero Addr for a connection

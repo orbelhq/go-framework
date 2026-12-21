@@ -42,33 +42,45 @@ func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 	found := false
 
 	err := c.inFolder(ctx, func(folder *os.Root) error {
-		stored, ok, err := readEntry(folder, name(key))
-		if !ok || err != nil || stored.expired(time.Now()) {
-			return err
-		}
+		var err error
 
-		found = true
+		found, err = readValue(folder, name(key), target)
 
-		return json.Unmarshal(stored.Value, target)
+		return err
 	})
 
 	return found, err
 }
 
+// readValue reads the value of the entry in the file into target: false when it is missing, damaged or expired.
+func readValue(folder *os.Root, file string, target any) (bool, error) {
+	stored, ok, err := readEntry(folder, file)
+	if !ok || stored.expired(time.Now()) {
+		return false, err
+	}
+
+	return true, json.Unmarshal(stored.Value, target)
+}
+
 // readEntry reads the entry of a file: false for a file that is missing or damaged.
 func readEntry(folder *os.Root, file string) (entry, bool, error) {
 	content, err := folder.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return entry{}, false, nil
-	}
-
 	if err != nil {
-		return entry{}, false, err
+		return entry{}, false, ignoreMissing(err)
 	}
 
 	var stored entry
 
 	return stored, json.Unmarshal(content, &stored) == nil, nil
+}
+
+// ignoreMissing is the error, nil for a file or a folder that does not exist.
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return err
 }
 
 // Set stores the value of key for ttl, or forever when ttl is 0.
@@ -77,21 +89,34 @@ func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duratio
 		return err
 	}
 
-	encoded, err := json.Marshal(value)
+	content, err := encodeEntry(value, ttl)
 	if err != nil {
 		return err
 	}
 
-	stored := entry{Value: encoded}
+	return atomicfile.Write(c.dir, name(key), content)
+}
 
-	if ttl > 0 {
-		stored.Expires = time.Now().Add(ttl)
+// encodeEntry is the file of an entry: the value, and when it expires.
+func encodeEntry(value any, ttl time.Duration) ([]byte, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
 	}
 
 	// An entry of a time and a valid JSON value always encodes.
-	content, _ := json.Marshal(stored)
+	content, _ := json.Marshal(entry{Value: encoded, Expires: expiry(ttl)})
 
-	return atomicfile.Write(c.dir, name(key), content)
+	return content, nil
+}
+
+// expiry is when an entry stored now for ttl expires: never for a ttl of 0.
+func expiry(ttl time.Duration) time.Time {
+	if ttl <= 0 {
+		return time.Time{}
+	}
+
+	return time.Now().Add(ttl)
 }
 
 // Delete removes key; a missing key is not an error.
@@ -120,22 +145,23 @@ func (c *Cache) Prune(ctx context.Context) error {
 // inFolder calls use with the folder of the cache, unless the request is canceled. A folder that does not exist yet
 // holds no entry: use is not called.
 func (c *Cache) inFolder(ctx context.Context, use func(folder *os.Root) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	folder, err := os.OpenRoot(c.dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-
+	folder, err := openFolder(ctx, c.dir)
 	if err != nil {
-		return err
+		return ignoreMissing(err)
 	}
 
 	defer func() { _ = folder.Close() }()
 
 	return use(folder)
+}
+
+// openFolder opens the folder, unless the request is canceled.
+func openFolder(ctx context.Context, dir string) (*os.Root, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return os.OpenRoot(dir)
 }
 
 // removeEntries removes the files of the cache that selects picks, until the request is canceled. A file that
@@ -146,23 +172,29 @@ func removeEntries(ctx context.Context, folder *os.Root, selects func(folder *os
 		return err
 	}
 
+	return removeFiles(ctx, folder, files, selects)
+}
+
+// removeFiles removes the files that selects picks, until the request is canceled, and joins their errors.
+func removeFiles(
+	ctx context.Context, folder *os.Root, files []fs.DirEntry, selects func(folder *os.Root, name string) bool,
+) error {
 	var failed []error
 
-	for _, file := range files {
-		if err := ctx.Err(); err != nil {
-			return errors.Join(append(failed, err)...)
-		}
-
-		if !entryName.MatchString(file.Name()) || !selects(folder, file.Name()) {
-			continue
-		}
-
-		if err := removeFile(folder, file.Name()); err != nil {
-			failed = append(failed, err)
-		}
+	for i := 0; i < len(files) && ctx.Err() == nil; i++ {
+		failed = append(failed, removeSelected(folder, files[i].Name(), selects))
 	}
 
-	return errors.Join(failed...)
+	return errors.Join(append(failed, ctx.Err())...)
+}
+
+// removeSelected removes the file when it is an entry of the cache that selects picks.
+func removeSelected(folder *os.Root, file string, selects func(folder *os.Root, name string) bool) error {
+	if !entryName.MatchString(file) || !selects(folder, file) {
+		return nil
+	}
+
+	return removeFile(folder, file)
 }
 
 // every selects every entry of the cache.
@@ -184,11 +216,7 @@ func (e entry) expired(now time.Time) bool {
 
 // removeFile removes a file of the cache; a file already gone is not an error.
 func removeFile(folder *os.Root, name string) error {
-	if err := folder.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-
-	return nil
+	return ignoreMissing(folder.Remove(name))
 }
 
 // Remember returns the cached value of key, or computes it with the context, stores it for ttl and returns it:
@@ -204,7 +232,14 @@ func Remember[T any](
 		return value, err
 	}
 
-	value, err = compute(ctx)
+	return computeAndSet(ctx, c, key, ttl, compute)
+}
+
+// computeAndSet computes the value of key and stores it for ttl.
+func computeAndSet[T any](
+	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func(ctx context.Context) (T, error),
+) (T, error) {
+	value, err := compute(ctx)
 	if err != nil {
 		return value, err
 	}

@@ -15,7 +15,7 @@ func TestEntityTagsReadsAListOfTags(t *testing.T) {
 	}
 
 	for header, want := range cases {
-		got := maps.Collect(entityTags(header))
+		got := tagsOf(header)
 
 		if !maps.Equal(got, want) {
 			t.Errorf("entityTags(%q) = %v, want %v", header, got, want)
@@ -23,10 +23,15 @@ func TestEntityTagsReadsAListOfTags(t *testing.T) {
 	}
 }
 
-func TestEntityTagsStopsWhenAsked(t *testing.T) {
-	for range entityTags(`"a", "b"`) {
-		break
+// tagsOf maps each tag of the header to whether it is weak.
+func tagsOf(header string) map[string]bool {
+	tags := map[string]bool{}
+
+	for _, tag := range entityTags(header) {
+		tags[tag.value] = tag.weak
 	}
+
+	return tags
 }
 
 func TestATagMatchesStronglyOrWeakly(t *testing.T) {
@@ -58,5 +63,11 @@ func TestAcceptsGzipReadsTheWeights(t *testing.T) {
 		if got := acceptsGzip(header); got != want {
 			t.Errorf("acceptsGzip(%q) = %v, want %v", header, got, want)
 		}
+	}
+}
+
+func TestIfNoneMatchAnyTakesAResourceThatDoesNotExist(t *testing.T) {
+	if err := failedPrecondition("", "*", ""); err != nil {
+		t.Errorf("failedPrecondition(If-None-Match: *, no resource) = %v, want none", err)
 	}
 }

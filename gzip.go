@@ -48,32 +48,63 @@ func compressibleBody(header http.Header, size int) bool {
 		compressible.MatchString(header.Get("Content-Type"))
 }
 
+// codingWeights are the weights that an Accept-Encoding header gives gzip and "*", -1 when it does not name them.
+type codingWeights struct {
+	gzip     float64
+	wildcard float64
+}
+
 // acceptsGzip tells whether an Accept-Encoding header gives gzip a weight above zero: by its name, or by "*" when
 // gzip is not listed. "br, gzip;q=0.8" takes gzip, "*, gzip;q=0" does not.
 func acceptsGzip(header string) bool {
-	gzipWeight, anyWeight := -1.0, -1.0
+	weights := codingWeights{gzip: -1, wildcard: -1}
 
 	for coding := range strings.SplitSeq(header, ",") {
-		name, params, _ := strings.Cut(coding, ";")
-		weight := 1.0
-
-		if q, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
-			weight, _ = strconv.ParseFloat(q, 64)
-		}
-
-		switch name = strings.TrimSpace(name); {
-		case strings.EqualFold(name, "gzip"), strings.EqualFold(name, "x-gzip"):
-			gzipWeight = max(gzipWeight, weight)
-		case name == "*":
-			anyWeight = weight
-		}
+		weights.add(coding)
 	}
 
-	if gzipWeight >= 0 {
-		return gzipWeight > 0
+	return weights.takeGzip()
+}
+
+// add reads one coding of the header, "gzip;q=0.8".
+func (w *codingWeights) add(coding string) {
+	name, weight := parseCoding(coding)
+
+	if isGzipName(name) {
+		w.gzip = max(w.gzip, weight)
 	}
 
-	return anyWeight > 0
+	if name == "*" {
+		w.wildcard = weight
+	}
+}
+
+// takeGzip tells whether gzip has a weight above zero, by its name or else by "*".
+func (w codingWeights) takeGzip() bool {
+	if w.gzip >= 0 {
+		return w.gzip > 0
+	}
+
+	return w.wildcard > 0
+}
+
+// parseCoding is the name and the weight of a coding: 1 without q=, 0 for a weight that is not a number.
+func parseCoding(coding string) (string, float64) {
+	name, params, _ := strings.Cut(coding, ";")
+
+	q, hasWeight := strings.CutPrefix(strings.TrimSpace(params), "q=")
+	if !hasWeight {
+		return strings.TrimSpace(name), 1
+	}
+
+	weight, _ := strconv.ParseFloat(q, 64)
+
+	return strings.TrimSpace(name), weight
+}
+
+// isGzipName tells whether a coding names gzip, or its old name x-gzip.
+func isGzipName(name string) bool {
+	return strings.EqualFold(name, "gzip") || strings.EqualFold(name, "x-gzip")
 }
 
 // compress is the gzip of the body, and marks the response with Content-Encoding.

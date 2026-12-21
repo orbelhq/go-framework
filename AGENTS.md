@@ -26,7 +26,7 @@ with its cause, never as passed.
 | Statements in a function | 8 | golangci-lint `funlen` |
 | Lines of a function | 20 | golangci-lint `funlen` |
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 1 | `internal/strictlint` |
-| Parameters of a constructor (`New`, `Newf`, `NewX`, `newX`) | 2 | `internal/strictlint` |
+| Parameters of a constructor (`New`, `NewX`, `newX`) | 2 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
 | Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |

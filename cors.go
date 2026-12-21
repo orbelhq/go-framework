@@ -58,31 +58,52 @@ func newCORS(origins []string, credentials bool) corsPolicy {
 
 func (p corsPolicy) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		preflight := r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
-		p.vary(w.Header(), preflight)
-		origin := p.match(r.Header.Get("Origin"))
-
-		if origin == "" {
-			next.ServeHTTP(w, r)
-
-			return
-		}
-
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-
-		if p.credentials {
-			w.Header().Set("Access-Control-Allow-Credentials", "true")
-		}
-
-		if preflight {
-			answerPreflight(w, r)
-
-			return
-		}
-
-		w.Header().Set("Access-Control-Expose-Headers", exposedHeaders)
-		next.ServeHTTP(w, r)
+		p.serve(w, r, next)
 	})
+}
+
+// serve answers a preflight of an allowed origin, and adds the CORS headers to any other request it passes on.
+func (p corsPolicy) serve(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	preflight := isPreflight(r)
+	p.vary(w.Header(), preflight)
+	allowed := p.allow(w.Header(), r.Header.Get("Origin"))
+
+	if allowed && preflight {
+		answerPreflight(w, r)
+
+		return
+	}
+
+	exposeHeaders(w.Header(), allowed)
+	next.ServeHTTP(w, r)
+}
+
+// isPreflight tells whether the request is a CORS preflight: OPTIONS with Access-Control-Request-Method.
+func isPreflight(r *http.Request) bool {
+	return r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != ""
+}
+
+// allow sets the headers that allow the origin, and tells whether it is allowed.
+func (p corsPolicy) allow(header http.Header, origin string) bool {
+	allowed := p.match(origin)
+	if allowed == "" {
+		return false
+	}
+
+	header.Set("Access-Control-Allow-Origin", allowed)
+
+	if p.credentials {
+		header.Set("Access-Control-Allow-Credentials", "true")
+	}
+
+	return true
+}
+
+// exposeHeaders names the headers that a script of an allowed origin may read.
+func exposeHeaders(header http.Header, allowed bool) {
+	if allowed {
+		header.Set("Access-Control-Expose-Headers", exposedHeaders)
+	}
 }
 
 // vary names the request headers the response depends on: Origin, with a list of origins, and the headers that a
@@ -99,18 +120,22 @@ func (p corsPolicy) vary(header http.Header, preflight bool) {
 
 // match is the value of Access-Control-Allow-Origin for the Origin of the request, or "" when it is not allowed.
 func (p corsPolicy) match(origin string) string {
-	switch {
-	case origin == "":
+	if !p.allows(origin) {
 		return ""
-	case p.anyOrigin:
+	}
+
+	if p.anyOrigin {
 		return "*"
 	}
 
-	if _, ok := p.origins[origin]; ok {
-		return origin
-	}
+	return origin
+}
 
-	return ""
+// allows tells whether the policy allows the origin: any origin, or one of its list; never a request without one.
+func (p corsPolicy) allows(origin string) bool {
+	_, listed := p.origins[origin]
+
+	return origin != "" && (p.anyOrigin || listed)
 }
 
 func answerPreflight(w http.ResponseWriter, r *http.Request) {
