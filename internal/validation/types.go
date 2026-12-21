@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"cmp"
 	"fmt"
 	"mime/multipart"
 	"reflect"
@@ -30,22 +31,12 @@ var (
 // It panics on a value that is not a struct, a field type it cannot read, a rule of a kind that is not the type of
 // the field, or an unknown rule: the inputs are written in the code, so a typo stops the API when it starts.
 func RulesOf(input any) Rules {
-	t := reflect.TypeOf(input)
-
-	if t == nil || t.Kind() != reflect.Struct {
-		panic(fmt.Sprintf("validation: the input of a route is a struct, not %T", input))
-	}
+	t := structOf(input)
 
 	var rules Rules
 
 	for field := range t.Fields() {
-		name := JSONName(field)
-
-		if name == "" {
-			continue
-		}
-
-		rules = append(rules, compile(t, field, name))
+		rules = slices.Concat(rules, compileNamed(t, field))
 	}
 
 	slices.SortFunc(rules, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
@@ -53,37 +44,83 @@ func RulesOf(input any) Rules {
 	return rules
 }
 
+// structOf is the type of a struct input; it panics on another value.
+func structOf(input any) reflect.Type {
+	t := reflect.TypeOf(input)
+	if t == nil || t.Kind() != reflect.Struct {
+		panic(fmt.Sprintf("validation: the input of a route is a struct, not %T", input))
+	}
+
+	return t
+}
+
+// compileNamed is the compiled field, none for a field that JSON skips.
+func compileNamed(input reflect.Type, field reflect.StructField) []Field {
+	name := JSONName(field)
+	if name == "" {
+		return nil
+	}
+
+	return []Field{compile(input, field, name)}
+}
+
 // compile reads one field: its kind from its Go type, the rest from its tag.
 func compile(input reflect.Type, field reflect.StructField, name string) Field {
 	compiled := Parse(name, field.Tag.Get("validate"))
-	t := field.Type
-
-	if valueType, isNullable := NullableOf(t); isNullable {
-		t = valueType
-		compiled.Nullable = true
-	}
-
-	kind := kindOf(t)
-
-	if kind == File && compiled.Kind == Image {
-		return compiled
-	}
-
-	if kind == Any {
-		panic(fmt.Sprintf("validation: %s.%s is a %s, which an input cannot hold", input.Name(), field.Name, field.Type))
-	}
-
-	if compiled.Kind != Any && compiled.Kind != kind {
-		panic(fmt.Sprintf("validation: %s.%s is a %s: the rule %s does not fit it", input.Name(), field.Name,
-			field.Type, compiled.Kind.Rule()))
-	}
-
-	compiled.Kind = kind
+	_, isNullable := NullableOf(field.Type)
+	compiled.Nullable = compiled.Nullable || isNullable
+	compiled.Kind = kindFor(input, field, compiled.Kind)
 
 	return compiled
 }
 
-// kindOf is the kind of a Go type; Any for a type an input cannot hold.
+// kindFor is the kind of the field: that of its Go type, or image for a file with the rule image. It panics on a
+// type an input cannot hold, and on a kind rule that is not the kind of the type.
+func kindFor(input reflect.Type, field reflect.StructField, rule Kind) Kind {
+	kind := kindOf(valueTypeOf(field.Type))
+	if kind == File && rule == Image {
+		return Image
+	}
+
+	panicOnUnreadable(input, field, kind)
+	panicOnWrongRule(input, field, kind, rule)
+
+	return kind
+}
+
+// valueTypeOf is T for a nullable.Value[T], the type itself otherwise.
+func valueTypeOf(t reflect.Type) reflect.Type {
+	valueType, isNullable := NullableOf(t)
+	if isNullable {
+		return valueType
+	}
+
+	return t
+}
+
+// panicOnUnreadable panics on a field whose type an input cannot hold.
+func panicOnUnreadable(input reflect.Type, field reflect.StructField, kind Kind) {
+	if kind == Any {
+		panic(fmt.Sprintf("validation: %s.%s is a %s, which an input cannot hold", input.Name(), field.Name, field.Type))
+	}
+}
+
+// panicOnWrongRule panics on a kind rule that is not the kind of the type of the field.
+func panicOnWrongRule(input reflect.Type, field reflect.StructField, kind, rule Kind) {
+	if rule != Any && rule != kind {
+		panic(fmt.Sprintf("validation: %s.%s is a %s: the rule %s does not fit it", input.Name(), field.Name,
+			field.Type, rule.Rule()))
+	}
+}
+
+// kindsOfGo are the kinds of the Go kinds that an input holds.
+var kindsOfGo = map[reflect.Kind]Kind{
+	reflect.String: String, reflect.Bool: Boolean, reflect.Slice: Array, reflect.Map: Object,
+	reflect.Int: Integer, reflect.Int8: Integer, reflect.Int16: Integer, reflect.Int32: Integer, reflect.Int64: Integer,
+	reflect.Float32: Number, reflect.Float64: Number,
+}
+
+// kindOf is the kind of a Go type, through a pointer; Any for a type an input cannot hold.
 func kindOf(t reflect.Type) Kind {
 	if t == fileType {
 		return File
@@ -93,44 +130,29 @@ func kindOf(t reflect.Type) Kind {
 		t = t.Elem()
 	}
 
-	switch t.Kind() {
-	case reflect.String:
-		return String
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return Integer
-	case reflect.Float32, reflect.Float64:
-		return Number
-	case reflect.Bool:
-		return Boolean
-	case reflect.Slice:
-		return Array
-	case reflect.Map:
-		return Object
-	}
-
-	return Any
+	return kindsOfGo[t.Kind()]
 }
 
 // NullableOf tells whether t is a nullable.Value[T], and gives T.
 func NullableOf(t reflect.Type) (reflect.Type, bool) {
-	if t.Kind() != reflect.Struct || t.PkgPath() != nullablePath || !strings.HasPrefix(t.Name(), "Value[") {
+	if !isNullableValue(t) {
 		return nil, false
 	}
 
 	return t.Field(0).Type.Elem(), true
 }
 
+// isNullableValue tells whether t is an instance of nullable.Value.
+func isNullableValue(t reflect.Type) bool {
+	return t.Kind() == reflect.Struct && t.PkgPath() == nullablePath && strings.HasPrefix(t.Name(), "Value[")
+}
+
 // JSONName is the name of the field in JSON, as encoding/json reads it; "" for a field it skips.
 func JSONName(field reflect.StructField) string {
 	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-
 	if !field.IsExported() || name == "-" {
 		return ""
 	}
 
-	if name == "" {
-		return field.Name
-	}
-
-	return name
+	return cmp.Or(name, field.Name)
 }
