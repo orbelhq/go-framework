@@ -1,59 +1,100 @@
 # AGENTS.md — Orbel Go core
 
-This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework`, root package
-`orbel`). Application code never lives here: it lives in a project started from `orbelhq/go`.
+The single source of rules for every agent and every human. `CLAUDE.md`, `.github/copilot-instructions.md` and
+`.cursor/rules/project.mdc` only point here.
 
-## Commands
+This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework`, root package `orbel`).
+Application code never lives here: it lives in a project started from the skeleton `orbelhq/go`.
+
+## Verify
 
 | Task | Command |
 | --- | --- |
+| Everything, before declaring a task done | `make check` |
 | Format | `gofmt -w .` |
-| Verify | `test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run && go test ./...` |
-| Coverage | `go test -coverpkg=./... -coverprofile=coverage.out ./... && go tool cover -func=coverage.out` |
+| Install the git hooks (pre-commit: fast checks; pre-push: `make check`) | `make hooks` |
 
-A task is finished only when every verification passes.
+`make check` runs `style vet guard lint modern vuln test cover`; CI runs the same targets. golangci-lint v2.16 must
+be installed. A task is finished only when `make check` passes; a step you could not run is reported as not run,
+with its cause, never as passed.
 
-## Layout
+## Limits (blocking)
 
-[ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow, each package and where to add a validation rule,
-an error or a command. Read it before a change and update it when a package or an extension point changes.
+| Rule | Limit | Checked by |
+| --- | --- | --- |
+| Cyclomatic complexity of a function | 3 | golangci-lint `cyclop` |
+| Statements in a function | 8 | golangci-lint `funlen` |
+| Lines of a function | 20 | golangci-lint `funlen` |
+| Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 1 | `internal/strictlint` |
+| Parameters of a constructor (`New`, `Newf`, `NewX`, `newX`) | 2 | `internal/strictlint` |
+| Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
+| Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
+| Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
 
-## Rules
+The limits hold for tests too. `strict-pending.txt` lists the files written before these limits: `make lint` and the
+test of `internal/strictlint` fail on any issue in a file it does not list. Remove a file from the list once it
+passes; never add one. An `else if` continues its `if` and does not nest.
+
+## Never (blocking: `make guard`)
+
+- Add `//nolint`, `#nosec`, `//lint:ignore` or `revive:disable`, an exclusion to `.golangci.yml`, or raise a limit.
+- Add a line to `strict-pending.txt`, or a `t.Skip` (only a test that needs a non-root user skips as root).
+- Write code whose only purpose is to quiet a linter (such as a `filepath.Clean` before a read): fix the cause.
+
+## Never (review)
+
+These cannot be checked by a tool; the reviewer refuses the pull request.
+
+- Claim a file, symbol, API, CVE, metric or command you did not observe in the repository or a real tool output.
+- Weaken, delete or mock away a test so that it passes, or remove a security or quality requirement to simplify.
+- Keep dead code, an unreachable branch, an unused export or commented-out code (`deadcode -test ./...` finds some).
+- Add a speculative abstraction, a factory, an empty layer, an interface with one implementation, or a feature that
+  the task did not ask for.
+
+## Architecture
 
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
-  only, to test the SQL storage on a real database; the project imports the driver it uses.
+  only; `servers/` is a module of its own for the tests against PostgreSQL and MySQL.
 - No global mutable state: everything hangs off `*orbel.App`.
-- `cache`, `config`, `data`, `database`, `internal/mcp` and `internal/validation` depend only on `problem`, the
-  helpers of `internal/` (`atomicfile`, `jsonconv`, `noun`) and the standard library;
-  the root package `orbel` ties them together, and `console` and `orbeltest` build on it.
-- golangci-lint (`.golangci.yml`) enforces the limits: functions ≤ 30 lines, files ≤ 300 lines, ≤ 4 parameters,
-  cyclomatic complexity ≤ 10, cognitive complexity ≤ 15, nesting ≤ 3, lines ≤ 120 characters, no duplicated block,
-  gosec, depguard (no `net/http/httptest` outside the tests and `orbeltest`), errorlint, noctx, modernize,
-  usestdlibvars, on both modules (the root and `servers/`). Never add `//nolint`, `#nosec` or an exclusion to
-  `.golangci.yml`, and never write code whose only purpose is to quiet a linter (such as a `filepath.Clean` before a
-  read): fix what the finding points at.
-- `go fix -diff ./...` prints nothing: the code uses the current forms of Go.
+- Each package is a module whose exported names are its façade. `cache`, `config`, `data`, `database`,
+  `internal/mcp` and `internal/validation` depend only on `problem`, `internal/` helpers (`atomicfile`, `jsonconv`,
+  `noun`) and the standard library; the root package `orbel` ties them together; `console` and `orbeltest` build on
+  it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read it before a
+  change and update it when a package or an extension point changes.
+- Export only what a project uses; the rest goes under `internal/`. A break before 1.0 is listed in
+  [UPGRADE.md](UPGRADE.md); from 1.0 an exported name cannot change before 2.0 ([RELEASES.md](RELEASES.md)).
+
+## Code
+
+- Go idioms first: errors are values, checked where they happen and returned at once, never carried forward. Split
+  a function by what it decides (a table, a predicate, a step with a name), never into one-call wrappers.
 - A blank line before every `if`, loop, `return` and `defer` that follows another statement, except the `if` that
-  checks what the statement just above it returned (`if err != nil`, `if !ok`, `if errors.Is(err, ...)`,
-  `if value == ""`): it sits right under that statement. An error is checked where it happens and returned at once;
-  a function never carries an error forward to check it later.
-- Every statement is covered (`Coverage` job), with real behaviour tests and no exclusion. Code that no test can
-  reach is dead or badly shaped: remove it or reshape it. A system failure is reached through what the code already
-  takes (a `net.Listener`, a `context.Context`, a `*sql.DB`, a folder that is a file), never through a hook added
-  for the tests. A test that needs a non-root user skips as root; CI runs as non-root.
-- The `Mutation` workflow runs Gremlins every Monday and lists the mutants the tests let live
-  (`go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2 unleash .`). A living mutant means a test that does
-  not check the result: assert it. The workflow informs and blocks no pull request.
-- Every behaviour change has a test.
-- The wire contract is shared and owned by no core: statuses, headers, the problem+json and {data, meta} shapes
-  and the security defaults follow the RFCs; a divergence there is a bug in whichever core breaks the standard.
-- Everything else is native: API design, names, CLI, validation syntax, error handling, runtime model, `detail`
-  wording and debug output follow the conventions of Go.
-- Never port from another core or cite it as a reference: design each feature from the standard and the idioms of
-  Go, and test it against the standard.
-- An error that reaches the client is a `*problem.Error` and renders as RFC 9457.
-- Code, comments and messages in English. Commits follow Conventional Commits.
-- A pull request holds exactly one commit: squash before pushing for review (the `Single commit` check enforces it).
-- Fixes and features go to the default branch `0.x`; breaking changes to `main` once 1.0 is out.
-- Export only what a project uses; the rest goes under `internal/`. From 1.0 an exported name cannot change
-  before 2.0 ([RELEASES.md](RELEASES.md)); a break before 1.0 is listed in [UPGRADE.md](UPGRADE.md).
+  checks what the statement just above it returned (`if err != nil`, `if !ok`): it sits right under it.
+- Names say the role: `pending`, `sessionToken`, `routesByShape`, never a vague word.
+- Comments: a doc comment on every exported name, in one or two sentences that say what the code cannot. No comment
+  that repeats the code.
+- Critical paths (routing, parsing, binding, middleware, serialization) keep the best complexity: no allocation per
+  request that a precomputation removes, no quadratic loop. State the complexity in the doc comment when it matters.
+- Security by default: limits on every size read from a client, no client value in a path, a query or a header
+  without validation, errors that reach the client are a `*problem.Error` (RFC 9457) and never leak internals.
+- `go fix -diff ./...` prints nothing: the code uses the current forms of Go.
+- Every statement is covered (`make cover`) by behaviour tests, without exclusion. Unreachable code is dead or badly
+  shaped: remove or reshape it. A system failure is reached through what the code already takes (a `net.Listener`,
+  a `context.Context`, a `*sql.DB`, a folder that is a file), never through a hook added for tests.
+- The `Mutation` workflow (Gremlins, Mondays) lists living mutants: a living mutant is a test that checks nothing.
+
+## Contract
+
+- The wire contract is shared by every core and owned by none: statuses, headers, the problem+json and
+  `{data, meta}` shapes and the security defaults follow the RFCs.
+- Everything else is native Go: API, names, CLI, validation syntax, error handling. Never port code from another core
+  or cite it as a reference.
+- Code, comments and messages in English. Commits follow Conventional Commits; a pull request holds exactly one
+  commit (the `Single commit` check). Fixes and features go to `0.x`; breaking changes to `main` once 1.0 is out.
+
+## Before you hand back
+
+1. Reread your diff: over-engineering, dead code, useless comments, vague names.
+2. Run `make check` and read its whole output.
+3. Fix each failure at its cause, without disabling a rule or changing a test to pass.
+4. Report facts: what you verified, what failed, and what you could not run, with the reason.
