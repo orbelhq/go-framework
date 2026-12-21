@@ -45,7 +45,7 @@ func (s *Session) Decode(v any) error {
 	return json.Unmarshal(s.content, v)
 }
 
-// CSRFToken is the token a browser sends in X-CSRFToken-Token with the session cookie, on every request that changes
+// CSRFToken is the token a browser sends in X-CSRF-Token with the session cookie, on every request that changes
 // something: an HMAC-SHA256 of the session token.
 func (s *Session) CSRFToken() string {
 	mac := hmac.New(sha256.New, []byte(s.token))

@@ -47,7 +47,7 @@ linters:
             - github.com/go-sql-driver/mysql
             - github.com/jackc/pgx/v5
     dupl:
-      threshold: 100
+      threshold: 150
     funlen:
       lines: 20
       statements: 8

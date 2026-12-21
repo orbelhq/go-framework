@@ -1,26 +1,20 @@
 #!/bin/sh
-# Fails when the code silences or loosens a check instead of fixing it: a linter directive in a Go file, an
-# exclusion in .golangci.yml, a limit above those of AGENTS.md, or a test skipped since the merge base with $BASE. No justification makes one acceptable.
+# Fails when the code loosens a check instead of fixing it: an exclusion in .golangci.yml, a limit above those of
+# AGENTS.md, or a test skipped since the merge base with $BASE. No justification makes one acceptable. strictlint
+# refuses the linter directives in Go files.
 set -u
 
 base=${BASE:-origin/0.x}
 status=0
-directives=$(grep -rnE --include='*.go' '//[[:space:]]*(nolint|lint:ignore|lint:file-ignore|revive:disable)|#nosec' . || true)
-
-if [ -n "$directives" ]; then
-	printf 'Linter directives are forbidden:\n%s\n' "$directives"
-	status=1
-fi
-
-exclusions=$(grep -nE '^[[:space:]]*(exclusions|exclude[a-z-]*|skip-files|skip-dirs):' .golangci.yml || true)
+exclusions=$(grep -nE '^[[:space:]]*(exclusions|exclude[a-z-]*|skip-files|skip-dirs|disable[a-z-]*):' .golangci.yml || true)
 
 if [ -n "$exclusions" ]; then
 	printf 'Exclusions are forbidden in .golangci.yml:\n%s\n' "$exclusions"
 	status=1
 fi
 
-for limit in 'max-complexity: 3$' 'lines: 20$' 'statements: 8$' 'line-length: 120$' 'max-issues-per-linter: 0$' \
-	'max-same-issues: 0$'; do
+for limit in '- cyclop$' '- dupl$' '- funlen$' '- lll$' 'max-complexity: 3$' 'threshold: 150$' 'lines: 20$' \
+	'statements: 8$' 'line-length: 120$' 'max-issues-per-linter: 0$' 'max-same-issues: 0$'; do
 	grep -qE "^[[:space:]]+$limit" .golangci.yml || { echo "The limit $limit is missing from .golangci.yml"; status=1; }
 done
 

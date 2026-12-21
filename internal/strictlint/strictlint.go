@@ -1,5 +1,6 @@
 // Package strictlint checks the rules of AGENTS.md that golangci-lint does not: blocks nested at most one deep,
-// range loops and function literals included; constructors with at most two parameters; no vague name.
+// range loops and function literals included; constructors with at most two parameters; no vague name; no comment
+// that silences a linter.
 package strictlint
 
 import (
@@ -9,6 +10,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -24,11 +26,14 @@ func (f Finding) String() string {
 	return fmt.Sprintf("%s: %s (%s)", f.Position, f.Message, f.Rule)
 }
 
-// CheckFile returns the findings of a parsed file, in the order of the source.
+// CheckFile returns the findings of a parsed file, in the order of the source. Only a file parsed with
+// parser.ParseComments holds the comments that silence a linter.
 func CheckFile(files *token.FileSet, file *ast.File) []Finding {
 	walk := &walker{files: files}
 	walk.checkName(file.Name)
 	ast.Inspect(file, walk.visit)
+	walk.checkDirectives(file)
+	slices.SortStableFunc(walk.findings, byPosition)
 
 	return walk.findings
 }
@@ -67,7 +72,7 @@ func (d *dirWalker) checkGoFile(path string) error {
 		return nil
 	}
 
-	file, err := parser.ParseFile(d.files, path, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(d.files, path, nil, parser.SkipObjectResolution|parser.ParseComments)
 
 	if err != nil {
 		return err

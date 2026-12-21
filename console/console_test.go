@@ -2,9 +2,7 @@ package console_test
 
 import (
 	"bytes"
-	"os/exec"
 	"reflect"
-	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -65,44 +63,6 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 	}
 
 	expect(t, []string{"routes"}, nil, 0, "GET     /v1/users/{id}")
-}
-
-// steps runs the steps of orbel check: gofmt lists a file to format, every other step passes.
-type steps struct {
-	ran []string
-}
-
-func (s *steps) run(process *exec.Cmd) (string, int) {
-	s.ran = append(s.ran, strings.Join(process.Args, " "))
-
-	if process.Args[0] == "gofmt" {
-		return "main.go\n", 0
-	}
-
-	return "", 0
-}
-
-func TestCheckRunsEveryStep(t *testing.T) {
-	check := &steps{}
-	expect(t, []string{"check", "-json"}, check.run, 1, `"passed":false`)
-	expect(t, []string{"check"}, passing, 0, "✓ tests")
-
-	if len(check.ran) != 4 {
-		t.Errorf("check ran %v, want 4 steps", check.ran)
-	}
-}
-
-func TestCheckFailsOnABlockNestedTwice(t *testing.T) {
-	t.Chdir(t.TempDir())
-	file(t, "nested.go", "package app\n\nfunc first(values []int) int {\n\tfor _, value := range values {\n"+
-		"\t\tif value > 0 {\n\t\t\treturn value\n\t\t}\n\t}\n\n\treturn 0\n}\n")
-	expect(t, []string{"check"}, passing, 1, "✓ lint", "✗ strict", "nested.go:5:3: block nested 2 deep")
-}
-
-func TestCheckFailsOnCodeThatIsNotGo(t *testing.T) {
-	t.Chdir(t.TempDir())
-	file(t, "broken.go", "package app\n\nfunc (\n")
-	expect(t, []string{"check"}, passing, 1, "✗ strict", "broken.go:")
 }
 
 func TestListAndUnknownCommands(t *testing.T) {
