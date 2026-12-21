@@ -12,8 +12,9 @@ git clone https://github.com/<you>/go-framework.git && cd go-framework
 git remote add upstream https://github.com/orbelhq/go-framework.git
 git switch -c fix/route-slug upstream/0.x   # one branch per change, from the default branch
 
-# 2. Work, then check
-test -z "$(gofmt -l .)" && go vet ./... && golangci-lint run && go test ./...
+# 2. Install the git hooks once, work, then check
+make hooks
+make check
 
 # 3. One commit, then open the pull request against 0.x
 git commit -s -m "fix(router): accept dashes in slug parameters"
@@ -32,7 +33,8 @@ Keep your branch up to date with `git fetch upstream && git rebase upstream/0.x`
 
 ## Definition of done
 
-- Every verification of [AGENTS.md](AGENTS.md) passes, with no `//nolint`.
+- `make check` passes: every rule of [AGENTS.md](AGENTS.md), with no `//nolint` and no file added to
+  `strict-pending.txt`.
 - Tests cover the change, and every statement stays covered.
 - `CHANGELOG.md` is updated under `Unreleased`.
 - One commit, following [Conventional Commits](https://www.conventionalcommits.org/).

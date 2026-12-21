@@ -24,8 +24,10 @@ linters:
     - unparam
     - usestdlibvars
   settings:
+    # The limits of AGENTS.md, tests included. strictlint (internal/strictlint) checks the nesting, the
+    # constructors and the names, which no linter here checks as strictly.
     cyclop:
-      max-complexity: 10
+      max-complexity: 3
     depguard:
       rules:
         # The code of the core uses the standard library only.
@@ -47,8 +49,8 @@ linters:
     dupl:
       threshold: 100
     funlen:
-      lines: 30
-      statements: -1
+      lines: 20
+      statements: 8
       ignore-comments: true
     gocognit:
       min-complexity: 15
@@ -69,3 +71,9 @@ linters:
 formatters:
   enable:
     - gofmt
+
+# Every issue is listed: none hides behind a count.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

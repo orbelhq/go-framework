@@ -31,14 +31,9 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
-      - name: Code style
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Tests
-        run: go test -race ./...
+      # The same targets as `make check` on a laptop; the tests include the strictlint gate (internal/strictlint).
+      - name: Style, vet and tests
+        run: make style vet test
 
   servers:
     name: Database servers
@@ -98,26 +93,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
 
-      # Size, complexity, duplication, line length and gosec rules: see .golangci.yml.
       - uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
         with:
           version: v2.16.0
+          install-only: true
 
-      # servers/ is a module of its own: ./... of the root does not reach it. The same .golangci.yml applies.
-      - uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
-        with:
-          version: v2.16.0
-          working-directory: servers
+      # The limits of AGENTS.md on both modules (the root and servers/), outside the files of strict-pending.txt.
+      - name: Lint
+        run: make lint
+
+      # No linter directive, no exclusion, no loosened limit, no file added to strict-pending.txt, no new skip.
+      - name: Guard
+        env:
+          BASE: origin/${{ github.base_ref || github.ref_name }}
+        run: make guard
 
       - name: The code uses the current forms of Go
-        run: |
-          test -z "$(go fix -diff ./...)" || { go fix -diff ./...; exit 1; }
-          cd servers && test -z "$(go fix -diff ./...)" || { go fix -diff ./...; exit 1; }
+        run: make modern
 
   coverage:
     name: Coverage
@@ -134,10 +132,7 @@ jobs:
 
       # A block counts as run when the test of any package runs it; the job lists every block that none runs.
       - name: Every statement is covered
-        run: |
-          go test -coverpkg=./... -coverprofile=coverage.out ./...
-          go tool cover -func=coverage.out | tail -n 1
-          awk 'NR > 1 { runs[$1] += $3 } END { for (block in runs) if (runs[block] == 0) { print "Not covered: " block; missed = 1 } exit missed }' coverage.out
+        run: make cover
 
   security:
     name: Security
@@ -152,12 +147,8 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: No known vulnerability in the code, the dependencies or Go
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
-
-      - name: No known vulnerability in the database drivers of the server tests
-        working-directory: servers
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: No known vulnerability in the code, the dependencies, Go or the database drivers of servers/
+        run: make vuln
 
       # The oldest Go that go.mod allows must have no known vulnerability either.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
