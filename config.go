@@ -52,6 +52,8 @@ type Config struct {
 	Logger *slog.Logger
 	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
 	RateCounter RateCounter
+	// SessionStore keeps the sessions; nil keeps them in the cache of the API, files of CachePath.
+	SessionStore SessionStore
 }
 
 // LoadConfig reads the configuration from the .env file at path, which may be missing, and from the environment,

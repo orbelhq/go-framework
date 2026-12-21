@@ -18,7 +18,7 @@ type Request struct {
 
 	route   *Route
 	input   any
-	page    data.Page
+	page    data.PageRequest
 	session *Session
 }
 
@@ -42,7 +42,7 @@ func (r *Request) Int(name string) int {
 }
 
 // Page is the page asked by ?page=2&per_page=20 on a route declared Paginated: 20 items by default, 100 at most.
-func (r *Request) Page() data.Page {
+func (r *Request) Page() data.PageRequest {
 	return r.page
 }
 
@@ -62,19 +62,19 @@ func Input[T any](r *Request) T {
 }
 
 // readPage reads ?page= and ?per_page= of a paginated route, and answers 400 for a page out of range.
-func readPage(r *http.Request) (data.Page, error) {
+func readPage(r *http.Request) (data.PageRequest, error) {
 	query := r.URL.Query()
 	number, numberOK := positive(query.Get("page"), 1)
-	size, sizeOK := positive(query.Get("per_page"), data.DefaultSize)
+	size, sizeOK := positive(query.Get("per_page"), data.DefaultPageSize)
 
 	// A page past math.MaxInt / per_page would overflow its offset.
-	if !numberOK || !sizeOK || size > data.MaxSize || number > math.MaxInt/size {
-		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxSize)
+	if !numberOK || !sizeOK || size > data.MaxPageSize || number > math.MaxInt/size {
+		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxPageSize)
 
-		return data.Page{}, problem.New(http.StatusBadRequest, detail)
+		return data.PageRequest{}, problem.New(http.StatusBadRequest, detail)
 	}
 
-	return data.Page{Number: number, Size: size}, nil
+	return data.PageRequest{Number: number, Size: size}, nil
 }
 
 // positive reads a whole number of at least 1, or the fallback for an empty value; false when it is not one.

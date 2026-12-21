@@ -59,7 +59,11 @@ func New(cfg Config) (*App, error) {
 		config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
 		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{},
 	}
-	app.sessions = &Sessions{cache: app.cache, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
+	app.sessions = &Sessions{store: cfg.SessionStore, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
+
+	if app.sessions.store == nil {
+		app.sessions.store = app.cache
+	}
 	app.chain = http.HandlerFunc(app.serveRoute)
 	app.entries = app.builtins()
 	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}

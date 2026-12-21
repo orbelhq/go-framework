@@ -70,10 +70,10 @@ func kinds(model reflect.Type) map[string]reflect.Kind {
 // Paginate returns one page of the models equal to every field of the filter, a struct read through its json tags,
 // in the order of SortBy: users.Paginate(ctx, r.Page(), Filter{Name: "Ada"}, data.SortBy("-id")). A field of the
 // filter or of SortBy that the model does not have is an error, whatever the storage.
-func (s *Store[T]) Paginate(ctx context.Context, page Page, filter any, options ...Option) (Paginated[T], error) {
+func (s *Store[T]) Paginate(ctx context.Context, page PageRequest, filter any, options ...Option) (Page[T], error) {
 	where, err := rowOf(filter)
 	if err != nil {
-		return Paginated[T]{}, err
+		return Page[T]{}, err
 	}
 
 	q := query{where: where}
@@ -83,27 +83,27 @@ func (s *Store[T]) Paginate(ctx context.Context, page Page, filter any, options 
 	}
 
 	if err := s.check(q); err != nil {
-		return Paginated[T]{}, err
+		return Page[T]{}, err
 	}
 
 	rows, err := s.table.Paginate(ctx, page, q)
 	if err != nil {
-		return Paginated[T]{}, err
+		return Page[T]{}, err
 	}
 
-	models := Paginated[T]{Items: make([]T, len(rows.Items)), Total: rows.Total, Page: page}
+	models := Page[T]{Items: make([]T, len(rows.Items)), Total: rows.Total, Request: page}
 
 	for i, row := range rows.Items {
 		if models.Items[i], err = s.hydrate(row); err != nil {
-			return Paginated[T]{}, err
+			return Page[T]{}, err
 		}
 	}
 
 	return models, nil
 }
 
-// Get returns the model, or a *NotFoundError when it does not exist.
-func (s *Store[T]) Get(ctx context.Context, id int) (T, error) {
+// Find returns the model, or a *NotFoundError when it does not exist.
+func (s *Store[T]) Find(ctx context.Context, id int) (T, error) {
 	row, err := s.table.Find(ctx, id)
 	if err != nil {
 		return *new(T), err
@@ -136,7 +136,7 @@ func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
 // First returns the first model equal to every field of the filter, in the order of SortBy, and whether there is
 // one: the user of an email, to sign in.
 func (s *Store[T]) First(ctx context.Context, filter any, options ...Option) (T, bool, error) {
-	page, err := s.Paginate(ctx, Page{Number: 1, Size: 1}, filter, options...)
+	page, err := s.Paginate(ctx, PageRequest{Number: 1, Size: 1}, filter, options...)
 	if err != nil || len(page.Items) == 0 {
 		return *new(T), false, err
 	}

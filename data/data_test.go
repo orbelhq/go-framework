@@ -24,7 +24,7 @@ type bookFilter struct {
 	Price float64 `json:"price,omitempty"`
 }
 
-var first = data.Page{Number: 1, Size: 10}
+var first = data.PageRequest{Number: 1, Size: 10}
 
 // sqlite opens a new SQLite database holding the table books, with a BLOB column cover.
 func sqlite(t *testing.T) *sql.DB {
@@ -120,7 +120,7 @@ func TestAStoreReportsTheErrorOfItsTable(t *testing.T) {
 		t.Error("Paginate read a table that does not exist")
 	}
 
-	if _, err := books.Get(t.Context(), 1); err == nil {
+	if _, err := books.Find(t.Context(), 1); err == nil {
 		t.Error("Get read a table that does not exist")
 	}
 

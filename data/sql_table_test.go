@@ -95,13 +95,13 @@ func TestTheSQLStorageRejectsAnUnknownColumn(t *testing.T) {
 		t.Error("an invalid column was inserted")
 	}
 
-	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, data.Query(nil, "-1")); err == nil {
+	if _, err := table.Paginate(t.Context(), data.PageRequest{Number: 1, Size: 1}, data.Query(nil, "-1")); err == nil {
 		t.Error("an invalid column was sorted")
 	}
 
 	badName := data.Query(data.Row{"bad name": 1}, "")
 
-	if _, err := table.Paginate(t.Context(), data.Page{Number: 1, Size: 1}, badName); err == nil {
+	if _, err := table.Paginate(t.Context(), data.PageRequest{Number: 1, Size: 1}, badName); err == nil {
 		t.Error("an invalid column was filtered")
 	}
 

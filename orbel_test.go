@@ -72,7 +72,7 @@ func userRoutes(r *orbel.Router, users *data.Store[User]) {
 		return data.MapPage(page, newResponse), err
 	}).Input(ListParams{}).Paginated()
 	r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
-		user, err := users.Get(r.Context(), r.ID())
+		user, err := users.Find(r.Context(), r.ID())
 
 		return newResponse(user), err
 	}).Summary("Show a user")
@@ -109,7 +109,7 @@ func userWrites(r *orbel.Router, users *data.Store[User]) {
 
 // unchanged reads the user of the request and checks its If-Match and If-None-Match against it.
 func unchanged(r *orbel.Request, users *data.Store[User]) error {
-	user, err := users.Get(r.Context(), r.ID())
+	user, err := users.Find(r.Context(), r.ID())
 	if err != nil {
 		return err
 	}

@@ -45,10 +45,10 @@ func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
 	return t.query(ctx, "SELECT * FROM "+t.name+" WHERE id IN ("+in+")", args...)
 }
 
-func (t sqlTable) Paginate(ctx context.Context, page Page, q query) (Paginated[record], error) {
+func (t sqlTable) Paginate(ctx context.Context, page PageRequest, q query) (Page[record], error) {
 	where, args, err := t.conditions(q.where)
 	if err != nil {
-		return Paginated[record]{}, err
+		return Page[record]{}, err
 	}
 
 	var total int
@@ -56,21 +56,21 @@ func (t sqlTable) Paginate(ctx context.Context, page Page, q query) (Paginated[r
 	count := t.placeholders("SELECT COUNT(*) FROM " + t.name + where)
 
 	if err := t.db.QueryRowContext(ctx, count, args...).Scan(&total); err != nil {
-		return Paginated[record]{}, err
+		return Page[record]{}, err
 	}
 
 	order, err := t.orderBy(q.sort)
 	if err != nil {
-		return Paginated[record]{}, err
+		return Page[record]{}, err
 	}
 
 	statement := "SELECT * FROM " + t.name + where + order + " LIMIT ? OFFSET ?"
 	rows, err := t.query(ctx, statement, append(args, page.Size, page.Offset())...)
 	if err != nil {
-		return Paginated[record]{}, err
+		return Page[record]{}, err
 	}
 
-	return Paginated[record]{Items: rows, Total: total, Page: page}, nil
+	return Page[record]{Items: rows, Total: total, Request: page}, nil
 }
 
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {

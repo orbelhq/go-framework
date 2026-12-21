@@ -63,7 +63,7 @@ func TestFakeValuesDoNotChangeFromOneVersionToTheNext(t *testing.T) {
 }
 
 func TestAPageStartsAfterThePreviousOnes(t *testing.T) {
-	if offset := (data.Page{Number: 3, Size: 20}).Offset(); offset != 40 {
+	if offset := (data.PageRequest{Number: 3, Size: 20}).Offset(); offset != 40 {
 		t.Errorf("Offset of page 3 = %d, want 40", offset)
 	}
 }

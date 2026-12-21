@@ -26,7 +26,7 @@ func (route *Route) Returns(example any) *Route {
 func pageParameters() map[string]JSON {
 	return map[string]JSON{
 		"page":     {"type": "integer", "minimum": 1, "default": 1},
-		"per_page": {"type": "integer", "minimum": 1, "maximum": data.MaxSize, "default": data.DefaultSize},
+		"per_page": {"type": "integer", "minimum": 1, "maximum": data.MaxPageSize, "default": data.DefaultPageSize},
 	}
 }
 

@@ -234,7 +234,7 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 
 // newRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
 func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	request := &Request{Request: r, route: route, page: data.Page{Number: 1, Size: data.DefaultSize}}
+	request := &Request{Request: r, route: route, page: data.PageRequest{Number: 1, Size: data.DefaultPageSize}}
 	raw, err := readInput(w, r, route.rules)
 	if err != nil {
 		return nil, err

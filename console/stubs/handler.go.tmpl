@@ -24,7 +24,7 @@ func (h *Handler) List(r *orbel.Request) (any, error) {
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
 func (h *Handler) Get(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Get(r.Context(), r.ID())
+	{{.Variable}}, err := h.{{.Package}}.Find(r.Context(), r.ID())
 
 	return NewResponse({{.Variable}}), err
 }
@@ -61,7 +61,7 @@ func (h *Handler) Delete(r *orbel.Request) (any, error) {
 
 // unchanged answers 412 when the If-Match of the request does not name the {{.Singular}} as GET answers it now.
 func (h *Handler) unchanged(r *orbel.Request) error {
-	{{.Variable}}, err := h.{{.Package}}.Get(r.Context(), r.ID())
+	{{.Variable}}, err := h.{{.Package}}.Find(r.Context(), r.ID())
 	if err != nil {
 		return err
 	}

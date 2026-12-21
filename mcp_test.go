@@ -37,7 +37,7 @@ func tools(cfg orbel.Config) (*orbel.App, error) {
 			return data.MapPage(page, newResponse), err
 		}).Summary("List the users").Input(Filter{}).Returns([]UserResponse{{ID: 1, Name: "Ada"}}).Paginated().MCP()
 		r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
-			user, err := users.Get(r.Context(), r.ID())
+			user, err := users.Find(r.Context(), r.ID())
 
 			return newResponse(user), err
 		}).MCP()

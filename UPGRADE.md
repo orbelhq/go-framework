@@ -40,7 +40,12 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - A `POST` handler that creates a resource returns `orbel.Created(r.Location(user.ID), NewResponse(user))`;
   a plain value answers `200`. `make resource` writes it so.
 - `r.SetCookie(cookie)` becomes a result: `return (&orbel.Response{Data: token}).WithCookie(cookie), nil`, or
-  `new(orbel.Response).WithCookie(app.Sessions().Cookie(nil))` on logout (`204`).
+  `new(orbel.Response).WithCookie(app.Sessions().ExpiredCookie())` on logout (`204`).
+- `session.Token` is a method: `session.Token()`. `session.CSRF()` is `session.CSRFToken()`,
+  `orbel.SessionCookie` is `orbel.SessionCookieName`, and `Sessions.Cookie(nil)` is `Sessions.ExpiredCookie()`.
+- In `data`: `data.Paginated[T]` is `data.Page[T]`, whose `Page` field is `Request`; the page asked,
+  `data.Page`, is `data.PageRequest` (`r.Page()` returns it); `data.DefaultSize` and `data.MaxSize` are
+  `data.DefaultPageSize` and `data.MaxPageSize`; `store.Get(ctx, id)` is `store.Find(ctx, id)`.
 - A route that answers a page adds `.Paginated()`: `r.Get("/users", user.List).Paginated()`; without it,
   `r.Page()` is the first page of 20 whatever the query says.
 - A `PATCH`, `PUT` or `DELETE` that must honour `If-Match` reads the resource and calls

@@ -74,7 +74,7 @@ func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error
 
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
-	rows, err := s.open(table).Paginate(ctx, Page{Number: 1, Size: 2}, query{where: record{column: value}})
+	rows, err := s.open(table).Paginate(ctx, PageRequest{Number: 1, Size: 2}, query{where: record{column: value}})
 	if err != nil {
 		return false, err
 	}

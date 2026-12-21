@@ -123,6 +123,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `data.Paginated[T]` is `data.Page[T]`, the page asked is `data.PageRequest`, the sizes are
+  `data.DefaultPageSize` and `data.MaxPageSize`, and `Store.Get` is `Store.Find`, beside `FindMany` and `First`.
+- `Session.Token` is a method, `Session.CSRF` is `CSRFToken`, `SessionCookie` is `SessionCookieName`, and the
+  cookie that removes the session is `Sessions.ExpiredCookie()` instead of `Sessions.Cookie(nil)`.
+- `Config.SessionStore` keeps the sessions in a store that several instances share, such as Redis; nil keeps them
+  in the cache of the API, as before.
+
 - The rules of an input are compiled once, when the route is declared, into one typed field each: a request reads
   them without parsing a tag, and the OpenAPI document, the MCP tools and `make api` read their JSON Schema from one
   place. `orbel routes` lists the rules of a field kind first, in a fixed order: `string,email,required,max=80`.
