@@ -92,6 +92,19 @@ func TestCheckRunsEveryStep(t *testing.T) {
 	}
 }
 
+func TestCheckFailsOnABlockNestedTwice(t *testing.T) {
+	t.Chdir(t.TempDir())
+	file(t, "nested.go", "package app\n\nfunc first(values []int) int {\n\tfor _, value := range values {\n"+
+		"\t\tif value > 0 {\n\t\t\treturn value\n\t\t}\n\t}\n\n\treturn 0\n}\n")
+	expect(t, []string{"check"}, passing, 1, "✓ lint", "✗ strict", "nested.go:5:3: block nested 2 deep")
+}
+
+func TestCheckFailsOnCodeThatIsNotGo(t *testing.T) {
+	t.Chdir(t.TempDir())
+	file(t, "broken.go", "package app\n\nfunc (\n")
+	expect(t, []string{"check"}, passing, 1, "✗ strict", "broken.go:")
+}
+
 func TestListAndUnknownCommands(t *testing.T) {
 	expect(t, nil, nil, 0, "routes")
 	expect(t, []string{"list", "-json"}, nil, 0, `^{"version":"`, `"commands":[{"name":`)

@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/strictlint"
 )
 
 // processRunner runs a process and returns its combined output and exit code. The context of the command stops it.
@@ -47,10 +49,12 @@ func streamRunner(process *exec.Cmd) (string, int) {
 	return "", process.ProcessState.ExitCode()
 }
 
-// A step of orbel check. gofmt -l lists the files to format and still exits with 0: its output fails it.
+// A step of orbel check: a process, or a check run in this process. gofmt -l lists the files to format and still
+// exits with 0: its output fails it.
 type step struct {
 	name         string
 	process      *exec.Cmd
+	inProcess    func() (output string, code int)
 	failOnOutput bool
 }
 
@@ -60,6 +64,7 @@ func checkSteps(ctx context.Context) []step {
 		{name: "style", process: exec.CommandContext(ctx, "gofmt", "-l", "."), failOnOutput: true},
 		{name: "vet", process: exec.CommandContext(ctx, "go", "vet", "./...")},
 		{name: "lint", process: exec.CommandContext(ctx, "golangci-lint", "run")},
+		{name: "strict", inProcess: strictFindings},
 		{name: "tests", process: exec.CommandContext(ctx, "go", "test", "-race", "./...")},
 	}
 }
@@ -128,12 +133,37 @@ func (all checkedAll) outcome(err error) (result, error) {
 	return all, nil
 }
 
-// check runs the process of the step.
+// check runs the step.
 func (c *cli) check(step step) checked {
-	output, code := c.runner(step.process)
+	output, code := c.outcomeOf(step)
 	passed := code == 0 && (!step.failOnOutput || strings.TrimSpace(output) == "")
 
 	return checked{Name: step.name, Passed: passed, ExitCode: code, Output: output}
+}
+
+// outcomeOf runs the step: its process with the runner of the command, or its check in this process.
+func (c *cli) outcomeOf(step step) (string, int) {
+	if step.inProcess != nil {
+		return step.inProcess()
+	}
+
+	return c.runner(step.process)
+}
+
+// strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested
+// once at most, constructors of 2 parameters at most, no vague name. Each finding is a line; any fails the step.
+func strictFindings() (string, int) {
+	findings, err := strictlint.CheckDir(".")
+	if err != nil {
+		return err.Error(), 1
+	}
+
+	var report strings.Builder
+	for _, finding := range findings {
+		report.WriteString(finding.String() + "\n")
+	}
+
+	return report.String(), min(len(findings), 1)
 }
 
 // text is the line of a step, and its output when it failed.

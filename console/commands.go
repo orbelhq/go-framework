@@ -39,7 +39,7 @@ func projectCommands() []command {
 	return []command{
 		{name: "about", description: "Show the versions and settings of the project", run: runAbout,
 			needsApp: true},
-		{name: "check", description: "Run code style, vet, lint and tests; the work is done when this passes",
+		{name: "check", description: "Run style, vet, lint, strict rules and tests; the work is done when this passes",
 			run: runCheck, tool: true},
 		{name: "down", description: "Stop and remove the Docker services of the project (docker compose down)",
 			run: runDown},
