@@ -14,7 +14,7 @@ import (
 func open(t *testing.T) *sql.DB {
 	t.Helper()
 	db, dialect, err := database.Open("sqlite:" + filepath.Join(t.TempDir(), "database.sqlite"))
-	if err != nil || dialect != "sqlite" {
+	if err != nil || dialect != database.SQLite {
 		t.Fatalf("Open = %q, %v", dialect, err)
 	}
 
@@ -34,16 +34,16 @@ func TestMigrateAppliesEachFileOnce(t *testing.T) {
 	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 	write(t, dir, "0002_create_posts.sql", "CREATE TABLE posts (id INTEGER PRIMARY KEY);")
 
-	if applied, err := database.Migrate(t.Context(), db, "sqlite", dir); err != nil || len(applied) != 2 {
+	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err != nil || len(applied) != 2 {
 		t.Fatalf("Migrate = %v, %v", applied, err)
 	}
 
-	if applied, err := database.Migrate(t.Context(), db, "sqlite", dir); err != nil || len(applied) != 0 {
+	if applied, err := database.Migrate(t.Context(), db, database.SQLite, dir); err != nil || len(applied) != 0 {
 		t.Errorf("second Migrate = %v, %v", applied, err)
 	}
 
 	write(t, dir, "0003_broken.sql", "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
-	applied, err := database.Migrate(t.Context(), db, "sqlite", dir)
+	applied, err := database.Migrate(t.Context(), db, database.SQLite, dir)
 	if err == nil || !strings.HasPrefix(err.Error(), "0003_broken.sql: ") || len(applied) != 0 {
 		t.Errorf("broken Migrate = %v, %v", applied, err)
 	}

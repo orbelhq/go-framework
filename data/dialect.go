@@ -1,18 +1,25 @@
 package data
 
-import (
-	"strconv"
-	"strings"
-)
+import "strings"
 
-// quote quotes a snake_case column name for the dialect, so that a column may bear a reserved word, such as rank or
-// order: `rank` on MySQL, "rank" elsewhere.
+// Dialect is the SQL that differs between the databases, as database.Open gives it: database.SQLite,
+// database.Postgres or database.MySQL.
+type Dialect interface {
+	// Placeholder is the parameter n of a statement, counted from 1: ? or $1.
+	Placeholder(n int) string
+	// Quote quotes an identifier, so that a column may bear a reserved word, such as rank or order.
+	Quote(identifier string) string
+	// IDParameter is the parameter of an id, given as a placeholder.
+	IDParameter(placeholder string) string
+	// ReturnsID tells whether INSERT ... RETURNING id gives the id of a new row, rather than the last insert id.
+	ReturnsID() bool
+	// IsConstraintViolation tells whether a write failed on a constraint: UNIQUE, foreign key or NOT NULL.
+	IsConstraintViolation(err error) bool
+}
+
+// quote quotes a snake_case column name for the dialect.
 func (t sqlTable) quote(column string) string {
-	if t.dialect == "mysql" {
-		return "`" + column + "`"
-	}
-
-	return `"` + column + `"`
+	return t.dialect.Quote(column)
 }
 
 // idIs is the condition on the id of a row.
@@ -20,31 +27,31 @@ func (t sqlTable) idIs() string {
 	return "id = " + t.idParameter()
 }
 
-// idParameter is the parameter of an id. PostgreSQL reads it as a BIGINT, so that an id too large for an INTEGER
-// column, such as /users/9999999999, finds no row instead of failing.
+// idParameter is the parameter of an id, written ? until placeholders numbers it.
 func (t sqlTable) idParameter() string {
-	if t.dialect == "postgres" {
-		return "CAST(? AS BIGINT)"
-	}
-
-	return "?"
+	return t.dialect.IDParameter("?")
 }
 
-// placeholders turns each ? into $1, $2... on PostgreSQL.
+// placeholders turns each ? into the placeholder of the dialect: $1, $2... on PostgreSQL.
 func (t sqlTable) placeholders(statement string) string {
-	if t.dialect != "postgres" {
-		return statement
-	}
-
 	var out strings.Builder
 
 	for i, part := range strings.Split(statement, "?") {
 		if i > 0 {
-			out.WriteString("$" + strconv.Itoa(i))
+			out.WriteString(t.dialect.Placeholder(i))
 		}
 
 		out.WriteString(part)
 	}
 
 	return out.String()
+}
+
+// writeError is the error of a failed write: ErrConflict when a constraint refused it.
+func (t sqlTable) writeError(err error) error {
+	if t.dialect.IsConstraintViolation(err) {
+		return conflict(err)
+	}
+
+	return err
 }

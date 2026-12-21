@@ -40,8 +40,8 @@ Any error                           → application/problem+json (response.go), 
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |
-| `data` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
-| `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
+| `data` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `query.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]` with its filters and `SortBy`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
+| `database` | `database.go`, `dialect.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL); applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `internal/atomicfile` | `atomicfile.go` | Writes a file whole through a flushed temporary file and a rename, for the cache and the JSON tables |

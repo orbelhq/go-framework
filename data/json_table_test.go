@@ -21,7 +21,7 @@ func TestAJSONTableReportsAFileItCannotUse(t *testing.T) {
 
 	books := data.NewStorage(dir).Table("books")
 
-	if _, err := books.Paginate(t.Context(), first, nil); err == nil {
+	if _, err := books.Paginate(t.Context(), first, data.Query(nil, "")); err == nil {
 		t.Error("Paginate read a folder")
 	}
 
@@ -83,7 +83,7 @@ func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
 	}
 
 	for sort, want := range map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}} {
-		page, err := table.Paginate(t.Context(), first, map[string]any{"sort": sort})
+		page, err := table.Paginate(t.Context(), first, data.Query(nil, sort))
 		ids := []int{}
 
 		for _, row := range page.Items {
@@ -101,7 +101,7 @@ func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
 	table := data.NewStorage(t.TempDir()).Table("users")
 	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
 	_, _ = table.Insert(t.Context(), data.Row{})
-	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, map[string]any{"sort": "name"})
+	page, _ := table.Paginate(t.Context(), data.Page{Number: 1, Size: 10}, data.Query(nil, "name"))
 
 	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
 		t.Errorf("items = %v", page.Items)

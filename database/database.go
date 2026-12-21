@@ -12,8 +12,11 @@ import (
 	"strings"
 )
 
-// drivers gives the database/sql driver of each dialect, the scheme of DATABASE_URL.
-var drivers = map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": "mysql"}
+// schemes gives the dialect of each scheme of DATABASE_URL.
+var schemes = map[string]Dialect{"sqlite": SQLite, "postgres": Postgres, "postgresql": Postgres, "mysql": MySQL}
+
+// drivers gives the database/sql driver of each dialect.
+var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysql"}
 
 // Open connects to the database of a URL, as DATABASE_URL gives it, and returns it with its dialect:
 //
@@ -22,39 +25,33 @@ var drivers = map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": 
 //	mysql://user:password@localhost:3306/shop
 //
 // On MySQL a query runs one statement: a query built from user input by mistake can never stack a second one.
-func Open(databaseURL string) (*sql.DB, string, error) {
+func Open(databaseURL string) (*sql.DB, Dialect, error) {
 	return open(databaseURL, false)
 }
 
 // OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
 // does. Close it once the migrations are applied.
-func OpenForMigrations(databaseURL string) (*sql.DB, string, error) {
+func OpenForMigrations(databaseURL string) (*sql.DB, Dialect, error) {
 	return open(databaseURL, true)
 }
 
-func open(databaseURL string, statements bool) (*sql.DB, string, error) {
+func open(databaseURL string, statements bool) (*sql.DB, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
-		return nil, "", fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
+		return nil, nil, fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
 	}
 
-	dialect := address.Scheme
-
-	if dialect == "postgresql" {
-		dialect = "postgres"
-	}
-
-	driver, ok := drivers[dialect]
+	dialect, ok := schemes[address.Scheme]
 
 	if !ok {
 		const known = "sqlite:, postgres:// or mysql://"
 
-		return nil, "", fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
+		return nil, nil, fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
 	}
 
-	db, err := sql.Open(driver, source(address, dialect, statements))
+	db, err := sql.Open(drivers[dialect], source(address, dialect, statements))
 	if err != nil {
-		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, driver)
+		return nil, nil, fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, drivers[dialect])
 	}
 
 	return db, dialect, nil
@@ -62,11 +59,11 @@ func open(databaseURL string, statements bool) (*sql.DB, string, error) {
 
 // source is the data source name that the driver of the dialect reads; statements allows several statements in a
 // query on MySQL.
-func source(address *url.URL, dialect string, statements bool) string {
+func source(address *url.URL, dialect Dialect, statements bool) string {
 	switch dialect {
-	case "postgres":
+	case Postgres:
 		return address.String()
-	case "mysql":
+	case MySQL:
 		return mysqlSource(address, statements)
 	}
 

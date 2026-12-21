@@ -34,6 +34,11 @@ type ListParams struct {
 	Sort string `json:"sort,omitempty" validate:"oneof=id -id name -name"`
 }
 
+// UserFilter selects the users of a list by the fields of User.
+type UserFilter struct {
+	Name string `json:"name,omitempty"`
+}
+
 type CreateParams struct {
 	Email string `json:"email" validate:"required,email,unique=users"`
 	Name  string `json:"name" validate:"required,max=80"`
@@ -61,7 +66,8 @@ func api(cfg orbel.Config) (*orbel.App, error) {
 // userRoutes are the routes of the users, stored in a JSON table.
 func userRoutes(r *orbel.Router, users *data.Store[User]) {
 	r.Get("/users", func(r *orbel.Request) (any, error) {
-		page, err := users.Paginate(r.Context(), r.Page(), orbel.Input[ListParams](r))
+		params := orbel.Input[ListParams](r)
+		page, err := users.Paginate(r.Context(), r.Page(), UserFilter{Name: params.Name}, data.SortBy(params.Sort))
 
 		return data.MapPage(page, newResponse), err
 	}).Input(ListParams{}).Paginated()

@@ -41,7 +41,7 @@ func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) 
 // names of the files it applied. On MySQL, a CREATE, ALTER or DROP commits at once, inside a transaction too: a file
 // that fails halfway keeps the statements before the one that failed and is not recorded. Its error says so; undo
 // those statements before migrating again, or keep one such statement per file.
-func Migrate(ctx context.Context, db *sql.DB, dialect, dir string) ([]string, error) {
+func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, dir string) ([]string, error) {
 	status, err := Status(ctx, db, dir)
 	if err != nil {
 		return nil, err
@@ -106,7 +106,7 @@ func NewMigration(dir, name string) (string, error) {
 	return file, os.WriteFile(file, []byte(content), 0o600)
 }
 
-func apply(ctx context.Context, db *sql.DB, dialect, dir, name string) error {
+func apply(ctx context.Context, db *sql.DB, dialect Dialect, dir, name string) error {
 	content, err := read(dir, name)
 	if err != nil {
 		return err
@@ -160,8 +160,8 @@ func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 
 // failed is the error of a migration file that fails. On MySQL, it tells that the CREATE, ALTER or DROP before the
 // failing statement are already committed.
-func failed(dialect, name string, err error) error {
-	if dialect == "mysql" {
+func failed(dialect Dialect, name string, err error) error {
+	if dialect.CommitsDDL() {
 		return fmt.Errorf("%s: %w (MySQL committed each CREATE, ALTER or DROP before the failing statement: "+
 			"undo them before migrating again)", name, err)
 	}
@@ -182,10 +182,7 @@ func read(dir, name string) ([]byte, error) {
 }
 
 // insertMigration records a migration, with the placeholders of the dialect.
-func insertMigration(dialect string) string {
-	if dialect == "postgres" {
-		return "INSERT INTO migrations (name, applied_at) VALUES ($1, $2)"
-	}
-
-	return "INSERT INTO migrations (name, applied_at) VALUES (?, ?)"
+func insertMigration(dialect Dialect) string {
+	return "INSERT INTO migrations (name, applied_at) VALUES (" + dialect.Placeholder(1) + ", " +
+		dialect.Placeholder(2) + ")"
 }

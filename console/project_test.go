@@ -25,6 +25,15 @@ func TestAboutShowsTheVersions(t *testing.T) {
 	}
 }
 
+func TestAboutNamesTheDatabase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DATABASE_URL", "sqlite:database.sqlite")
+
+	if out, code := run(t, []string{"about", "-json"}, nil); code != 0 || !strings.Contains(out, `"database":"sqlite"`) {
+		t.Errorf("about = %d %s", code, out)
+	}
+}
+
 func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Seeder) error) (string, int) {
 	t.Helper()
 

@@ -24,7 +24,7 @@ func TestTheURLGivesTheSourceOfTheDriver(t *testing.T) {
 	} {
 		address, _ := url.Parse(test.url)
 
-		if got := source(address, address.Scheme, false); got != test.want {
+		if got := source(address, schemes[address.Scheme], false); got != test.want {
 			t.Errorf("source(%s) = %q, want %q", test.url, got, test.want)
 		}
 	}
@@ -34,7 +34,7 @@ func TestOnlyTheMigrationsRunSeveralStatementsOnMySQL(t *testing.T) {
 	address, _ := url.Parse("mysql://ada@db/shop")
 
 	want := "ada@tcp(db:3306)/shop?multiStatements=true&parseTime=true"
-	if got := source(address, "mysql", true); got != want {
+	if got := source(address, MySQL, true); got != want {
 		t.Errorf("source for the migrations = %q, want %q", got, want)
 	}
 }
@@ -42,7 +42,7 @@ func TestOnlyTheMigrationsRunSeveralStatementsOnMySQL(t *testing.T) {
 func TestTheMySQLSourceKeepsThePassword(t *testing.T) {
 	address := &url.URL{Scheme: "mysql", User: url.UserPassword("ada", "pa55"), Host: "db", Path: "/shop"}
 
-	if got := source(address, "mysql", false); !strings.HasPrefix(got, "ada:pa55@tcp(db:3306)/shop?") {
+	if got := source(address, MySQL, false); !strings.HasPrefix(got, "ada:pa55@tcp(db:3306)/shop?") {
 		t.Errorf("source = %q, want the password after the user", got)
 	}
 }

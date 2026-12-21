@@ -49,7 +49,7 @@ type changeItem struct {
 }
 
 // server opens DATABASE_URL with the tables of a previous run dropped, or skips the test without it.
-func server(t *testing.T) (*sql.DB, string) {
+func server(t *testing.T) (*sql.DB, database.Dialect) {
 	t.Helper()
 
 	address := os.Getenv("DATABASE_URL")
@@ -89,7 +89,7 @@ func migrations(t *testing.T, files map[string]string) string {
 
 func TestTheMigrationsApplyOnce(t *testing.T) {
 	db, dialect := server(t)
-	dir := migrations(t, map[string]string{"0001_create_items.sql": createItems[dialect]})
+	dir := migrations(t, map[string]string{"0001_create_items.sql": createItems[dialect.Name()]})
 
 	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 1 {
 		t.Fatalf("Migrate = %v, %v, want 0001 applied", applied, err)
@@ -103,7 +103,7 @@ func TestTheMigrationsApplyOnce(t *testing.T) {
 func TestAFailingMigrationIsNotRecorded(t *testing.T) {
 	db, dialect := server(t)
 	dir := migrations(t, map[string]string{
-		"0001_create_items.sql": createItems[dialect],
+		"0001_create_items.sql": createItems[dialect.Name()],
 		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
 	})
 
@@ -113,8 +113,8 @@ func TestAFailingMigrationIsNotRecorded(t *testing.T) {
 	}
 
 	// MySQL commits a CREATE at once, even in a transaction: the error says so.
-	if (dialect == "mysql") != strings.Contains(err.Error(), "MySQL committed") {
-		t.Errorf("Migrate on %s = %v", dialect, err)
+	if (dialect == database.MySQL) != strings.Contains(err.Error(), "MySQL committed") {
+		t.Errorf("Migrate on %s = %v", dialect.Name(), err)
 	}
 
 	status, err := database.Status(t.Context(), db, dir)
@@ -128,7 +128,7 @@ func itemStore(t *testing.T) *data.Store[Item] {
 	t.Helper()
 
 	db, dialect := server(t)
-	dir := migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})
+	dir := migrations(t, map[string]string{"0001_items.sql": createItems[dialect.Name()]})
 
 	if _, err := database.Migrate(t.Context(), db, dialect, dir); err != nil {
 		t.Fatal(err)
@@ -190,9 +190,7 @@ func TestASortedListBreaksTiesByID(t *testing.T) {
 	var ids []int
 
 	for number := 1; number <= 3; number++ {
-		page, err := items.Paginate(t.Context(), data.Page{Number: number, Size: 2}, struct {
-			Sort string `json:"sort"`
-		}{Sort: "-rank"})
+		page, err := items.Paginate(t.Context(), data.Page{Number: number, Size: 2}, nil, data.SortBy("-rank"))
 		if err != nil {
 			t.Fatal(err)
 		}

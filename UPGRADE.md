@@ -41,6 +41,13 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
   `r.Page()` is the first page of 20 whatever the query says.
 - A `PATCH`, `PUT` or `DELETE` that must honour `If-Match` reads the resource and calls
   `r.CheckPrecondition(NewResponse(user))` before it changes it (see the handler of `make resource`).
+- `users.Paginate(ctx, r.Page(), map[string]any{"name": name, "sort": sort})` becomes
+  `users.Paginate(ctx, r.Page(), UserFilter{Name: name}, data.SortBy(sort))`, with a filter struct whose json tags
+  are fields of the model (`omitempty` to leave a field out); `First` takes the same filter. A filter or a sort on
+  a field the model does not have is now an error.
+- `database.Open` returns a `database.Dialect` instead of a string, and `database.Migrate`,
+  `data.NewSQLStorage` and `app.Dialect()` use it: `data.NewSQLStorage(db, "sqlite")` becomes
+  `data.NewSQLStorage(db, database.SQLite)`; read its name with `app.Dialect().Name()`.
 - `app.Throttle` takes a name first: `app.Use(app.Throttle("api", 60, time.Minute))`,
   `.Use(app.Throttle("login", 5, time.Minute))`. Give each throttle its own snake_case name; its window is a whole
   number of seconds.

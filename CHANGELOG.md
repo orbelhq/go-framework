@@ -109,6 +109,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `If-Match` and `If-None-Match` are checked by the write handler with `r.CheckPrecondition(current)`, the resource
   it just read; a route whose handler does not call it ignores them, and a resource that does not exist answers
   `404`, as it would without the header (RFC 9110 §13.2.1).
+- `Store.Paginate` and `Store.First` take the filter as a struct of the model's fields and the sort as an option,
+  `data.SortBy("-name")`, instead of a key `sort` in the filter: a column named `sort` can be filtered. A field of
+  the filter or of the sort that the model does not have is an error on both storages, where a JSON table ignored
+  an unknown sort and a SQL table answered `500`.
+- The SQL dialect is a type, `database.Dialect` (`database.SQLite`, `database.Postgres`, `database.MySQL`), instead
+  of a string: `database.Open` returns it, `database.Migrate` and `data.NewSQLStorage` take it, and `App.Dialect()`
+  returns it, or nil without a database. A misspelt dialect can no longer behave as SQLite.
 - `app.Throttle` takes a name, which keys its counts in the shared counter: `app.Throttle("api", 60, time.Minute)`.
   Moving a line of code or running two versions side by side no longer mixes the counts of two throttles. A name
   that is not snake_case or is taken twice, fewer than one request and a window that is not a whole number of

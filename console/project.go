@@ -1,7 +1,6 @@
 package console
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -16,7 +15,7 @@ import (
 func runAbout(_ context.Context, c *cli) int {
 	about := map[string]any{
 		"orbel": orbel.Version, "go": runtime.Version(), "environment": c.app.Config().Environment,
-		"debug": c.app.Config().Debug, "database": cmp.Or(c.app.Dialect(), "none"),
+		"debug": c.app.Config().Debug, "database": databaseName(c.app),
 		"routes": len(slices.Collect(c.app.Routes())),
 	}
 
@@ -82,4 +81,13 @@ func runDown(ctx context.Context, c *cli) int {
 
 func runLogs(ctx context.Context, c *cli) int {
 	return c.stream(exec.CommandContext(ctx, "docker", "compose", "logs", "--follow"))
+}
+
+// databaseName is the dialect of the database of the API, or none without one.
+func databaseName(app *orbel.App) string {
+	if dialect := app.Dialect(); dialect != nil {
+		return dialect.Name()
+	}
+
+	return "none"
 }
