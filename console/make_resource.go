@@ -41,6 +41,11 @@ type domain struct {
 	Version                                                                         int
 }
 
+// API is the package of the interface layer of the domain: productsapi for products.
+func (d domain) API() string {
+	return d.Package + "api"
+}
+
 // Nullable tells whether a field of the domain takes null, which UpdateParams writes with nullable.Value.
 func (d domain) Nullable() bool {
 	return slices.ContainsFunc(d.Fields, func(f field) bool { return f.Nullable })
@@ -149,8 +154,8 @@ func (p project) create(d domain) ([]string, error) {
 	return files, p.addRoutes(d.Version, d.Routes+"(r, app)")
 }
 
-// writeDomain writes the model, its params, its response, the handler and the test of the domain in internal/, and its
-// routes in routes/. The package must not exist yet.
+// writeDomain writes the application layer of the domain in internal/ (model, params, service) and its interface
+// layer in a package inside it (handler, response, test), then its routes in routes/. The package must not exist yet.
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
@@ -158,7 +163,7 @@ func (p project) writeDomain(d domain) ([]string, error) {
 		return nil, fmt.Errorf("%s already exists", dir)
 	}
 
-	if err := p.root.MkdirAll(dir, 0o750); err != nil {
+	if err := p.root.MkdirAll(filepath.Join(dir, d.API()), 0o750); err != nil {
 		return nil, err
 	}
 
@@ -173,12 +178,14 @@ type stubTarget struct {
 	file string
 }
 
-// domainTargets are the files of the domain in dir and in routes/.
+// domainTargets are the files of the domain in dir, in its interface package and in routes/.
 func domainTargets(d domain, dir string) []stubTarget {
+	api := filepath.Join(dir, d.API())
+
 	return []stubTarget{
 		{"model", filepath.Join(dir, d.File+".go")}, {"params", filepath.Join(dir, "params.go")},
-		{"response", filepath.Join(dir, "response.go")}, {"handler", filepath.Join(dir, "handler.go")},
-		{"test", filepath.Join(dir, d.Package+"_test.go")},
+		{"service", filepath.Join(dir, "service.go")}, {"handler", filepath.Join(api, "handler.go")},
+		{"response", filepath.Join(api, "response.go")}, {"test", filepath.Join(api, d.Package+"_test.go")},
 		{"routes", filepath.Join("routes", d.Table+".go")},
 	}
 }

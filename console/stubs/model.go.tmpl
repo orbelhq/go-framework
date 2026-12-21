@@ -1,8 +1,9 @@
-// Package {{.Package}} holds everything about {{.Plural}}: the model, its params, its response and the handler of its
-// routes.
+// Package {{.Package}} is the application layer of the {{.Plural}}:
+// the model, the params of its changes, and Service,
+// the façade through which every other package reads and changes them.
 package {{.Package}}
 
-// {{.Name}} is {{.A}} as it is stored. The API shows it as a Response, its public contract.
+// {{.Name}} is {{.A}} as it is stored. The API shows it as a Response of {{.API}}, its public contract.
 type {{.Name}} struct {
 	ID int `json:"id"`
 {{- range .Fields}}
