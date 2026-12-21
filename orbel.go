@@ -139,7 +139,7 @@ func (a *App) Version(n int, routes func(r *Router, app *App)) {
 	routes(&Router{version: n, app: a}, a)
 }
 
-// Seeds adds the seeds that orbel db:seed runs: app.Seeds(users.Seed).
+// Seeds adds the seeds that orbel db seed runs: app.Seeds(users.Seed).
 func (a *App) Seeds(seeds ...func(ctx context.Context, seed *data.Seeder)) {
 	a.seeds = append(a.seeds, seeds...)
 }

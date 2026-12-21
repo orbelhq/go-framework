@@ -85,13 +85,13 @@ func runMigrateStatus(ctx context.Context, c *cli) int {
 }
 
 func runMakeMigration(_ context.Context, c *cli) int {
-	if len(c.args) < 2 {
-		c.line("Usage: orbel make:migration <name>, such as create_posts")
+	if len(c.args) == 0 {
+		c.line("Usage: orbel make migration <name>, such as create_posts")
 
 		return 2
 	}
 
-	file, err := database.NewMigration(migrations, c.args[1])
+	file, err := database.NewMigration(migrations, c.args[0])
 
 	if err != nil {
 		c.line("%v", err)

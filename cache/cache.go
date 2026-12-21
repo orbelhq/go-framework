@@ -1,5 +1,5 @@
 // Package cache keeps values for a while in files, one per key, under storage/cache: shared by every process of
-// the API, and emptied with orbel cache:clear.
+// the API, and emptied with orbel cache clear.
 package cache
 
 import (
@@ -116,7 +116,7 @@ func (c *Cache) Clear(ctx context.Context) error {
 }
 
 // Prune removes the expired and damaged entries, which Get only removes when it reads them: a session never used
-// again or the counter of a client gone would stay on disk until orbel cache:clear.
+// again or the counter of a client gone would stay on disk until orbel cache clear.
 func (c *Cache) Prune(ctx context.Context) error {
 	root, err := os.OpenRoot(c.dir)
 

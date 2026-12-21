@@ -41,9 +41,9 @@ Any error                           → application/problem+json (response.go), 
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `internal/file` | `file.go` | Writes a file through a temporary file and a rename, for the cache and the JSON tables |
-| `internal/noun` | `noun.go` | The plural and the singular of an English noun, for table names and `make:*` |
+| `internal/noun` | `noun.go` | The plural and the singular of an English noun, for table names and `make` |
 | `orbeltest` | `orbeltest.go` | Requests without a server; the response gives its status, headers and body |
-| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go` + `stubs/` | The project command: `about`, `ai:install`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `make:api`, `mcp`, `check`, `serve`, `version:new`, `version:deprecate`, with `--json` |
+| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go`, `commands.go` + `stubs/` | The project command: `about`, `ai install`, `list`, `routes`, `openapi`, `cache clear`, `db seed`, `up`, `down`, `logs`, `migrate`, `migrate status`, `make migration`, `make resource`, `make api`, `mcp`, `check`, `serve`, `version new`, `version deprecate`, with `-json` |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.
@@ -55,5 +55,6 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 - **An error**: return `problem.New(status, detail)` from a handler or a package; never write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.
-- **A command**: add it to `commands()` in `console/console.go` with a test in `console/console_test.go`. It
-  prints JSON with `--json` and returns 0, 1 or 2.
+- **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with its flags
+  besides `-json`, and a test in `console/console_test.go`. Flags come before the arguments, as the `flag`
+  package reads them. It prints JSON with `-json` and returns 0, 1 or 2.

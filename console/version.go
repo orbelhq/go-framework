@@ -112,10 +112,10 @@ func registerVersion(version int) error {
 }
 
 func runVersionDeprecate(_ context.Context, c *cli) int {
-	version, err := strconv.Atoi(c.argument(1, ""))
+	version, err := strconv.Atoi(c.argument(0, ""))
 
 	if err != nil {
-		c.line("Give the version to deprecate: orbel version:deprecate 1 --sunset=2027-07-01.")
+		c.line("Give the version to deprecate: orbel version deprecate -sunset=2027-07-01 1.")
 
 		return 2
 	}
@@ -135,19 +135,17 @@ func runVersionDeprecate(_ context.Context, c *cli) int {
 	return c.deprecated(version, sunset)
 }
 
-// sunset is the date of --sunset=YYYY-MM-DD, or zero without it.
+// sunset is the date of -sunset=YYYY-MM-DD, or zero without it.
 func (c *cli) sunset() (time.Time, error) {
-	for _, arg := range c.args {
-		if date, ok := strings.CutPrefix(arg, "--sunset="); ok {
-			if !sunsetDate.MatchString(date) {
-				return time.Time{}, errors.New("give the sunset date as YYYY-MM-DD: --sunset=2027-07-01")
-			}
-
-			return time.Parse(time.DateOnly, date)
-		}
+	if c.until == "" {
+		return time.Time{}, nil
 	}
 
-	return time.Time{}, nil
+	if !sunsetDate.MatchString(c.until) {
+		return time.Time{}, errors.New("give the sunset date as YYYY-MM-DD: -sunset=2027-07-01")
+	}
+
+	return time.Parse(time.DateOnly, c.until)
 }
 
 func (c *cli) deprecated(version int, sunset time.Time) int {

@@ -2,7 +2,7 @@ package data
 
 import "context"
 
-// Seeder fills tables with fake rows, for orbel db:seed. Like a bufio.Scanner, it keeps the first error: read it
+// Seeder fills tables with fake rows, for orbel db seed. Like a bufio.Scanner, it keeps the first error: read it
 // with Err once the seeds ran.
 type Seeder struct {
 	storage *Storage

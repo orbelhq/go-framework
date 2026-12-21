@@ -19,10 +19,10 @@ import (
 	"github.com/orbelhq/go-framework/internal/noun"
 )
 
-// resourcePath is a collection of an OpenAPI document that make:api turns into a domain: /v1/products.
+// resourcePath is a collection of an OpenAPI document that make api turns into a domain: /v1/products.
 var resourcePath = regexp.MustCompile(`^/v(\d+)/([a-z][a-z0-9_]*s)$`)
 
-// schema is the part of an OpenAPI schema that make:api reads.
+// schema is the part of an OpenAPI schema that make api reads.
 type schema struct {
 	Type       any               `json:"type"`
 	Format     string            `json:"format"`
@@ -52,11 +52,11 @@ type document struct {
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
 // internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
 func runMakeAPI(_ context.Context, c *cli) int {
-	file := c.argument(1, "openapi.json")
+	file := c.argument(0, "openapi.json")
 	domains, err := readDomains(file)
 
 	if err != nil {
-		c.line("%v. Usage: orbel make:api openapi.json", err)
+		c.line("%v. Usage: orbel make api openapi.json", err)
 
 		return 2
 	}

@@ -12,7 +12,7 @@ import (
 )
 
 func TestAboutShowsTheVersions(t *testing.T) {
-	out, code := run(t, []string{"about", "--json"}, nil)
+	out, code := run(t, []string{"about", "-json"}, nil)
 
 	if code != 0 || !strings.Contains(out, `"orbel":"`+orbel.Version+`"`) || !strings.Contains(out, `"database":"none"`) {
 		t.Errorf("about = %d %s", code, out)
@@ -55,13 +55,13 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Seeds(users)
 
-	if code := console.New(app, []string{"db:seed"}, &out, nil).Run(t.Context()); code != 0 || out.String() != "Seeded users: 3 rows\n" {
+	if code := console.New(app, []string{"db", "seed"}, &out, nil).Run(t.Context()); code != 0 || out.String() != "Seeded users: 3 rows\n" {
 		t.Errorf("db:seed = %d %s", code, out.String())
 	}
 
 	out.Reset()
 
-	if console.New(app, []string{"db:seed", "--json"}, &out, nil).Run(t.Context()); out.String() != `{"seeded":{"users":3}}`+"\n" {
+	if console.New(app, []string{"db", "seed", "-json"}, &out, nil).Run(t.Context()); out.String() != `{"seeded":{"users":3}}`+"\n" {
 		t.Errorf("db:seed --json = %s", out.String())
 	}
 
@@ -71,7 +71,7 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 }
 
 func TestDbSeedWithoutSeeds(t *testing.T) {
-	out, code := seeded(t, []string{"db:seed"})
+	out, code := seeded(t, []string{"db", "seed"})
 
 	if code != 0 || !strings.HasPrefix(out, "Nothing to seed") {
 		t.Errorf("db:seed = %d %s", code, out)
@@ -85,7 +85,7 @@ func TestDbSeedStopsAtTheFirstError(t *testing.T) {
 	calls := 0
 	counted := func(context.Context, *data.Seeder) { calls++ }
 
-	if _, code := seeded(t, []string{"db:seed"}, broken, counted); code != 1 || calls != 0 {
+	if _, code := seeded(t, []string{"db", "seed"}, broken, counted); code != 1 || calls != 0 {
 		t.Errorf("db:seed = %d, %d later seeds ran", code, calls)
 	}
 }

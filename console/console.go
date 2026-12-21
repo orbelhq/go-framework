@@ -1,10 +1,13 @@
-// Package console is the orbel command of a project: go run ./cmd/orbel routes. Every command prints JSON with
-// --json, and exits with 0 on success, 1 on failure and 2 on a usage error.
+// Package console is the orbel command of a project: go run ./cmd/orbel routes, orbel make resource Product
+// name:string. Flags come before the arguments, as the flag package reads them: orbel make resource -json Product.
+// Every command prints JSON with -json, and exits with 0 on success, 1 on failure and 2 on a usage error.
 package console
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -16,17 +19,23 @@ import (
 	orbel "github.com/orbelhq/go-framework"
 )
 
+// command is one command: its words, such as "make resource", its description and its run. flags declares the
+// flags of the command besides -json; a command that hands its arguments to another program reads them raw.
 type command struct {
 	name        string
 	description string
 	run         func(ctx context.Context, c *cli) int
+	flags       func(flags *flag.FlagSet, c *cli)
+	raw         bool
 }
 
-// cli runs the commands of one API.
+// cli runs the commands of one API. args are the arguments after the words of the command and its flags.
 type cli struct {
 	app    *orbel.App
 	args   []string
 	json   bool
+	output string
+	until  string
 	in     io.Reader
 	out    io.Writer
 	runner processRunner
@@ -56,10 +65,7 @@ func Run(build func() (*orbel.App, error), args []string) int {
 
 // newCLI returns a console that writes to out and runs processes with runner.
 func newCLI(app *orbel.App, args []string, out io.Writer, runner processRunner) *cli {
-	json := slices.Contains(args, "--json")
-	args = slices.DeleteFunc(slices.Clone(args), func(arg string) bool { return arg == "--json" })
-
-	return &cli{app: app, args: args, json: json, in: os.Stdin, out: out, runner: runner, streams: runner}
+	return &cli{app: app, args: args, in: os.Stdin, out: out, runner: runner, streams: runner}
 }
 
 func (c *cli) stream(ctx context.Context, name string, args ...string) int {
@@ -69,44 +75,64 @@ func (c *cli) stream(ctx context.Context, name string, args ...string) int {
 	return code
 }
 
-func commands() []command {
-	return []command{
-		{"about", "Show the versions and settings of the project", runAbout},
-		{"ai:install", "Copy the skills of .ai/skills to .claude/skills and .agents/skills", runAIInstall},
-		{"cache:clear", "Delete every entry of the cache (storage/cache)", runCacheClear},
-		{"check", "Run code style, vet, lint and tests; the work is done when this passes", runCheck},
-		{"db:seed", "Fill the tables with the rows of the seeds of app.Seeds(...)", runSeed},
-		{"down", "Stop and remove the Docker services of the project (docker compose down)", compose("down")},
-		{"list", "List the commands", runList},
-		{"logs", "Show the logs of the Docker services, such as orbel logs -f api (docker compose logs)", compose("logs")},
-		{"make:api", "Create the domains and routes of an OpenAPI document: make:api openapi.json", runMakeAPI},
-		{"make:migration", "Create the next migration of database/migrations: make:migration create_posts", runMakeMigration},
-		{"make:resource", "Create a domain in internal/: make:resource Product name:string price:float", runMakeResource},
-		{"mcp", "Start the development MCP server on stdio, for the AI agents that write the project", runMCP},
-		{"migrate", "Apply the migrations of database/migrations not applied yet", runMigrate},
-		{"migrate:status", "List the migrations, with when each was applied", runMigrateStatus},
-		{"openapi", "Print the OpenAPI 3.1 document of the routes, or write it with --output=file", runOpenAPI},
-		{"routes", "List the routes by version, with their rules and handler", runRoutes},
-		{"serve", "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", runServe},
-		{"up", "Start the API and its services with Docker (docker compose up)", compose("up")},
-		{"version:deprecate", "Deprecate an API version: version:deprecate 1 --sunset=2027-07-01", runVersionDeprecate},
-		{"version:new", "Start the next API version: copy the last routes/vN.go to routes/vN+1.go", runVersionNew},
-	}
-}
-
 // Run runs the command and returns its exit code.
 func (c *cli) Run(ctx context.Context) int {
-	name := c.argument(0, "list")
+	if len(c.args) == 0 {
+		c.args = []string{"list"}
+	}
 
-	for _, command := range commands() {
-		if command.name == name {
-			return command.run(ctx, c)
+	command, rest, found := find(c.args)
+
+	if !found {
+		fmt.Fprintf(c.out, "Unknown command %q. Run orbel list.\n", c.args[0])
+
+		return 2
+	}
+
+	if command.raw {
+		c.args = rest
+
+		return command.run(ctx, c)
+	}
+
+	return c.parse(ctx, command, rest)
+}
+
+// parse reads the flags of the command, then runs it with the arguments that follow them.
+func (c *cli) parse(ctx context.Context, command command, args []string) int {
+	flags := flag.NewFlagSet("orbel "+command.name, flag.ContinueOnError)
+	flags.SetOutput(c.out)
+	flags.BoolVar(&c.json, "json", false, "print one JSON object")
+
+	if command.flags != nil {
+		command.flags(flags, c)
+	}
+
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
+		return 2
+	}
+
+	c.args = flags.Args()
+
+	return command.run(ctx, c)
+}
+
+// find is the command whose words start the arguments, the longest one: migrate status before migrate.
+func find(args []string) (command, []string, bool) {
+	var best command
+
+	for _, candidate := range commands() {
+		words := strings.Fields(candidate.name)
+
+		if len(words) > len(strings.Fields(best.name)) && len(args) >= len(words) &&
+			slices.Equal(args[:len(words)], words) {
+			best = candidate
 		}
 	}
 
-	fmt.Fprintf(c.out, "Unknown command %q. Run orbel list.\n", name)
-
-	return 2
+	return best, args[len(strings.Fields(best.name)):], best.name != ""
 }
 
 func runList(_ context.Context, c *cli) int {
@@ -164,10 +190,8 @@ func runOpenAPI(_ context.Context, c *cli) int {
 	// The document holds strings, booleans, maps, slices and finite numbers (rules refuse Inf and NaN): it encodes.
 	document, _ := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
 
-	for _, arg := range c.args[1:] {
-		if file, ok := strings.CutPrefix(arg, "--output="); ok {
-			return c.write(file, append(document, '\n'))
-		}
+	if c.output != "" {
+		return c.write(c.output, append(document, '\n'))
 	}
 
 	fmt.Fprintln(c.out, string(document))

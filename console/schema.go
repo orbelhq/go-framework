@@ -9,11 +9,11 @@ import (
 	"strings"
 )
 
-// maxExample is the longest text example make:api writes: a schema cannot make it allocate more.
+// maxExample is the longest text example make api writes: a schema cannot make it allocate more.
 const maxExample = 1000
 
 var (
-	// enumText is a text value of an enum that make:api copies into the code: a word, never Go syntax.
+	// enumText is a text value of an enum that make api copies into the code: a word, never Go syntax.
 	enumText = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 	// formatRules and typeRules turn an OpenAPI field into the rule of its type.
 	formatRules = map[string]string{

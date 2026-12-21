@@ -20,7 +20,7 @@ import (
 //go:embed stubs/*.tmpl
 var stubFiles embed.FS
 
-// stubs are the templates of make:resource, named model.go.tmpl, handler.go.tmpl...
+// stubs are the templates of make resource, named model.go.tmpl, handler.go.tmpl...
 var stubs = template.Must(template.ParseFS(stubFiles, "stubs/*.tmpl"))
 
 var (
@@ -28,14 +28,14 @@ var (
 	fieldName  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	wordStart  = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	initialism = map[string]string{"id": "ID", "url": "URL", "api": "API", "uuid": "UUID", "http": "HTTP", "ip": "IP"}
-	// fieldTypes gives the Go type of each type of make:resource, and an example value.
+	// fieldTypes gives the Go type of each type of make resource, and an example value.
 	fieldTypes = map[string][2]string{
 		"string": {"string", `"Ada"`}, "int": {"int", "1"}, "float": {"float64", "1.5"}, "bool": {"bool", "true"},
 		"array": {"[]string", `[]string{"Ada"}`},
 	}
 )
 
-// domain is what the stubs of make:resource fill: Product gives the package products, the table products and the
+// domain is what the stubs of make resource fill: Product gives the package products, the table products and the
 // path /products.
 type domain struct {
 	Name, Package, Singular, Plural, Table, Path, Variable, File, A, Routes, Module string
@@ -99,7 +99,7 @@ func runMakeResource(_ context.Context, c *cli) int {
 	d, err := domainOf(c.args)
 
 	if err != nil {
-		c.line("%v. Usage: orbel make:resource Product name:string price:float (types: string, int, float, bool, array)", err)
+		c.line("%v. Usage: orbel make resource Product name:string price:float (types: string, int, float, bool, array)", err)
 
 		return 2
 	}
@@ -119,14 +119,14 @@ func runMakeResource(_ context.Context, c *cli) int {
 
 	c.line("Created: %s", strings.Join(files, ", "))
 	c.line("Added %s to V1 in routes/v1.go: the routes are served under /v1/%s.", call, d.Path)
-	c.line("With STORAGE_DRIVER=database, create the table: orbel make:migration create_%s.", d.Table)
+	c.line("With STORAGE_DRIVER=database, create the table: orbel make migration create_%s.", d.Table)
 
 	return 0
 }
 
-// domainOf reads make:resource Product name:string price:float.
+// domainOf reads make resource Product name:string price:float.
 func domainOf(args []string) (domain, error) {
-	fields, err := parseFields(args[min(2, len(args)):])
+	fields, err := parseFields(args[min(1, len(args)):])
 
 	if err != nil {
 		return domain{}, err
@@ -134,8 +134,8 @@ func domainOf(args []string) (domain, error) {
 
 	name := ""
 
-	if len(args) > 1 {
-		name = args[1]
+	if len(args) > 0 {
+		name = args[0]
 	}
 
 	return newDomain(name, fields)

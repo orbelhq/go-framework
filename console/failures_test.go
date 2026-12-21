@@ -64,7 +64,7 @@ func TestCheckShowsTheOutputOfAFailedStep(t *testing.T) {
 func TestOpenAPIWritesTheDocumentToAFile(t *testing.T) {
 	output := filepath.Join(t.TempDir(), "openapi.json")
 
-	if out, code := run(t, []string{"openapi", "--output=" + output}, nil); code != 0 || out != "Written: "+output+"\n" {
+	if out, code := run(t, []string{"openapi", "-output=" + output}, nil); code != 0 || out != "Written: "+output+"\n" {
 		t.Errorf("openapi --output = %d %s", code, out)
 	}
 }
@@ -72,7 +72,7 @@ func TestOpenAPIWritesTheDocumentToAFile(t *testing.T) {
 func TestCacheClearReportsItsError(t *testing.T) {
 	t.Setenv("CACHE_PATH", "[")
 
-	if out, code := run(t, []string{"cache:clear"}, nil); code != 1 || !strings.Contains(out, "syntax error in pattern") {
+	if out, code := run(t, []string{"cache", "clear"}, nil); code != 1 || !strings.Contains(out, "syntax error in pattern") {
 		t.Errorf("cache:clear = %d %s", code, out)
 	}
 }
@@ -91,7 +91,7 @@ type failingWriter struct{}
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed terminal") }
 
 func TestAJSONOutputThatCannotBeWrittenExitsWithOne(t *testing.T) {
-	if code := console.New(built(t, app), []string{"routes", "--json"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
+	if code := console.New(built(t, app), []string{"routes", "-json"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
 		t.Errorf("routes --json = %d, want 1", code)
 	}
 }
@@ -101,7 +101,7 @@ func TestAIInstallReportsATargetItCannotWrite(t *testing.T) {
 	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
 	file(t, ".claude", "")
 
-	if _, code := run(t, []string{"ai:install"}, nil); code != 1 {
+	if _, code := run(t, []string{"ai", "install"}, nil); code != 1 {
 		t.Errorf("ai:install over a file = %d, want 1", code)
 	}
 }
@@ -111,7 +111,7 @@ func TestMakeResourceReportsAFolderItCannotMake(t *testing.T) {
 	project(t)
 	file(t, "internal", "")
 
-	if _, code := run(t, []string{"make:resource", "Tag", "name:string"}, nil); code != 1 {
+	if _, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 {
 		t.Errorf("make:resource = %d, want 1", code)
 	}
 }
@@ -123,7 +123,7 @@ func TestMakeResourceNeedsTheRoutesOfTheProject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, code := run(t, []string{"make:resource", "Tag", "name:string"}, nil); code != 1 || !strings.Contains(out, "routes/api.go") {
+	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 || !strings.Contains(out, "routes/api.go") {
 		t.Errorf("make:resource without routes/api.go = %d %s", code, out)
 	}
 }
@@ -133,7 +133,7 @@ func TestMakeResourceRefusesRoutesThatAreNotGo(t *testing.T) {
 	project(t)
 	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tbroken(\n}\n")
 
-	if out, code := run(t, []string{"make:resource", "Tag", "name:string"}, nil); code != 1 || !strings.HasPrefix(out, "routes/v1.go: ") {
+	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 || !strings.HasPrefix(out, "routes/v1.go: ") {
 		t.Errorf("make:resource on broken routes = %d %s", code, out)
 	}
 }
@@ -144,7 +144,7 @@ func TestMakeAPIRefusesARoutesFileThatIsNotGo(t *testing.T) {
 	file(t, "openapi.json", `{"openapi": "3.1.0", "paths": {"/v2/orders": {"post": {"requestBody": {"content": `+
 		`{"application/json": {"schema": {"properties": {"email": {"type": "string"}}}}}}}}}}`)
 
-	if out, code := run(t, []string{"make:api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go: ") {
+	if out, code := run(t, []string{"make", "api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go: ") {
 		t.Errorf("make:api on a broken routes/api.go = %d %s", code, out)
 	}
 }
@@ -188,7 +188,7 @@ func TestMakeResourceNeedsToOpenTheProjectFolder(t *testing.T) {
 
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	code := console.New(application, []string{"make:resource", "Tag", "name:string"}, &out, nil).Run(t.Context())
+	code := console.New(application, []string{"make", "resource", "Tag", "name:string"}, &out, nil).Run(t.Context())
 
 	if code != 1 || !strings.Contains(out.String(), "permission denied") {
 		t.Errorf("make:resource = %d %s", code, out.String())

@@ -15,7 +15,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 
 	project(t)
 
-	out, code := run(t, []string{"make:resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
+	out, code := run(t, []string{"make", "resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
 
 	if code != 0 || !strings.Contains(out, "Added orderItemRoutes(r, app) to V1") {
 		t.Fatalf("make:resource = %d %s", code, out)
@@ -39,11 +39,11 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		}
 	}
 
-	if out, _ := run(t, []string{"make:resource", "Tag", "name:string", "--json"}, nil); !strings.Contains(out, `"routes":"tagRoutes(r, app)"`) {
+	if out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil); !strings.Contains(out, `"routes":"tagRoutes(r, app)"`) {
 		t.Errorf("make:resource --json = %s", out)
 	}
 
-	if _, code := run(t, []string{"make:resource", "OrderItem", "name:string"}, nil); code != 1 {
+	if _, code := run(t, []string{"make", "resource", "OrderItem", "name:string"}, nil); code != 1 {
 		t.Errorf("a second make:resource = %d", code)
 	}
 }
@@ -52,21 +52,21 @@ func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	for _, args := range [][]string{
-		{"make:resource"}, {"make:resource", "order", "name:string"}, {"make:resource", "Order"},
-		{"make:resource", "Order", "name:text"}, {"make:resource", "Order", "id:int"},
+		{"make", "resource"}, {"make", "resource", "order", "name:string"}, {"make", "resource", "Order"},
+		{"make", "resource", "Order", "name:text"}, {"make", "resource", "Order", "id:int"},
 	} {
-		if out, code := run(t, args, nil); code != 2 || !strings.Contains(out, "Usage: orbel make:resource") {
+		if out, code := run(t, args, nil); code != 2 || !strings.Contains(out, "Usage: orbel make resource") {
 			t.Errorf("%v = %d %s", args, code, out)
 		}
 	}
 
 	// A wrong field says only what is wrong: the model name is right.
-	if out, _ := run(t, []string{"make:resource", "Product", "price:integer"}, nil); strings.Contains(out, "PascalCase") ||
+	if out, _ := run(t, []string{"make", "resource", "Product", "price:integer"}, nil); strings.Contains(out, "PascalCase") ||
 		!strings.Contains(out, `"price:integer" is not a field`) {
 		t.Errorf("a wrong field = %s", out)
 	}
 
-	out, code := run(t, []string{"make:resource", "Type", "name:string", "--json"}, nil)
+	out, code := run(t, []string{"make", "resource", "-json", "Type", "name:string"}, nil)
 
 	if code != 1 || !strings.Contains(out, "open routes/types.go") {
 		t.Errorf("without routes/ = %d %s", code, out)
@@ -81,7 +81,7 @@ func TestAModelStartingWithUTakesA(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 
-	if out, code := run(t, []string{"make:resource", "User", "name:string"}, nil); code != 0 {
+	if out, code := run(t, []string{"make", "resource", "User", "name:string"}, nil); code != 0 {
 		t.Fatalf("make:resource = %d %s", code, out)
 	}
 

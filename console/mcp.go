@@ -28,7 +28,7 @@ func runMCP(ctx context.Context, c *cli) int {
 	return 0
 }
 
-// consoleTools runs commands of the console as tools, with --json.
+// consoleTools runs commands of the console as tools, with -json.
 type consoleTools struct {
 	console *cli
 }
@@ -53,7 +53,7 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 		if command.name == name && slices.Contains(devTools, name) {
 			var out bytes.Buffer
 
-			code := command.run(ctx, newCLI(t.console.app, []string{name, "--json"}, &out, t.console.runner))
+			code := newCLI(t.console.app, []string{name, "-json"}, &out, t.console.runner).Run(ctx)
 
 			return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
 		}
