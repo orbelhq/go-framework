@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -37,7 +36,7 @@ type Route struct {
 	isTool          bool
 	paginated       bool
 	example         any
-	segments        []string
+	segments        []segment
 	middlewares     []Middleware
 	build           sync.Once
 	chain           http.Handler
@@ -74,7 +73,7 @@ func (r *Router) Delete(path string, handler Handler) *Route {
 //		admin.Use(adminOnly)
 //		admin.Get("/stats", stats.Show) // GET /v1/admin/stats
 //	})
-func (r *Router) Group(prefix string, routes func(r *Router)) {
+func (r *Router) Group(prefix string, routes func(group *Router)) {
 	routes(&Router{
 		version: r.version, app: r.app, prefix: r.prefix + "/" + strings.Trim(prefix, "/"),
 		middlewares: slices.Clone(r.middlewares),
@@ -93,8 +92,8 @@ func (r *Router) add(method, path string, handler Handler) *Route {
 		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler,
 		middlewares: slices.Clone(r.middlewares),
 	}
-	route.segments = strings.Split(route.Path, "/")
-	r.app.routes = append(r.app.routes, route)
+	route.segments = compilePath(route.Path)
+	r.app.addRoute(route)
 
 	return route
 }
@@ -158,84 +157,4 @@ func (route *Route) Describe() Description {
 	}
 
 	return Description{Summary: route.summary, Handler: name, Rules: rules}
-}
-
-// match returns the parameters of the path, or false when the path is not this route.
-func (route *Route) match(segments []string) (map[string]string, bool) {
-	if len(segments) != len(route.segments) {
-		return nil, false
-	}
-
-	params := map[string]string{}
-
-	for i, segment := range route.segments {
-		name, isParam := parameter(segment)
-
-		switch {
-		case !isParam && segment != segments[i]:
-			return nil, false
-		case isParam && isID(name) && !isInteger(segments[i]):
-			return nil, false
-		case isParam:
-			params[name] = segments[i]
-		}
-	}
-
-	return params, true
-}
-
-// parameter is the name of a path parameter, "id" for the segment {id}; false for a fixed segment.
-func parameter(segment string) (string, bool) {
-	name, isParam := strings.CutPrefix(segment, "{")
-
-	return strings.TrimSuffix(name, "}"), isParam
-}
-
-// isInteger tells whether a segment is a whole number that fits an int: a larger one matches no route, instead of
-// reaching the handler as 0.
-func isInteger(segment string) bool {
-	if segment == "" || segment[0] < '0' || segment[0] > '9' {
-		return false
-	}
-
-	_, err := strconv.Atoi(segment)
-
-	return err == nil
-}
-
-// isID is true for the parameters that hold an id, which only match integers: {id} and {user_id}.
-func isID(name string) bool {
-	return name == "id" || strings.HasSuffix(name, "_id")
-}
-
-// allowedMethods lists the methods of the routes, with HEAD next to GET and OPTIONS last.
-func allowedMethods(routes []*Route) []string {
-	var methods []string
-
-	for _, route := range routes {
-		if !slices.Contains(methods, route.Method) {
-			methods = append(methods, route.Method)
-		}
-
-		if route.Method == http.MethodGet && !slices.Contains(methods, http.MethodHead) {
-			methods = append(methods, http.MethodHead)
-		}
-	}
-
-	return append(methods, http.MethodOptions)
-}
-
-// path is the path of the route with the value of each parameter filled in.
-func (route *Route) path(value func(name string) string) string {
-	segments := make([]string, len(route.segments))
-
-	for i, segment := range route.segments {
-		if name, isParam := parameter(segment); isParam {
-			segment = value(name)
-		}
-
-		segments[i] = segment
-	}
-
-	return strings.Join(segments, "/")
 }

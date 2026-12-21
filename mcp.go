@@ -66,7 +66,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return
 	}
 
-	content, err := readMessage(r)
+	content, err := readMessage(w, r)
 	if err != nil {
 		a.writeError(w, r, err)
 
@@ -87,7 +87,7 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 // readMessage reads the JSON-RPC message of POST /mcp. It must be sent as application/json, which a page of another
 // site cannot send without a CORS preflight, and from no other origin than the API itself: a browser tab of another
 // site, or of a DNS name rebound to a local API, never calls a tool.
-func readMessage(r *http.Request) ([]byte, error) {
+func readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
 		return nil, problem.New(http.StatusUnsupportedMediaType, "Send MCP messages as application/json.")
 	}
@@ -96,7 +96,7 @@ func readMessage(r *http.Request) ([]byte, error) {
 		return nil, problem.New(http.StatusForbidden, "MCP messages from another origin are refused.")
 	}
 
-	return readBody(r)
+	return readBody(w, r)
 }
 
 // sameOrigin tells whether the Origin header names the host the request was sent to.
@@ -200,7 +200,7 @@ func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[s
 }
 
 func (route *Route) hasParameter(name string) bool {
-	return slices.Contains(route.segments, "{"+name+"}")
+	return slices.ContainsFunc(route.segments, func(segment segment) bool { return segment.name == name })
 }
 
 // inputSchema is the JSON schema of the arguments: the path parameters and the fields of the rules.

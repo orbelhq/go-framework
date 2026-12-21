@@ -14,6 +14,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `array` that takes an object.
 - A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
   API when it starts.
+- A route that could never be called panics when it is declared, as `http.ServeMux` does: a parameter that is not
+  `{name}` (`{id`, `{}`), a name repeated in its path, or a second route of the same method on the same paths
+  (`/users/{id}` and `/users/{user_id}`). Before, the first one won in silence.
+- A body that the client cuts short answers `400` instead of a logged `500`, and JSON followed by more data
+  (`{} {}`) answers `400` as invalid JSON. A body over its limit closes the connection after the `413`.
+- The stack of a handler that panics is logged under its own `stack` attribute, and only the panic value reaches the
+  client in debug, instead of the whole stack in `detail`.
 - `App.Version` panics on a version below 1 or declared twice, and `App.Deprecate` on a version not declared yet or
   a sunset before the deprecation, instead of serving a wrong or silent configuration.
 

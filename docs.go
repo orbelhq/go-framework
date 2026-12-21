@@ -17,29 +17,16 @@ var docsAssets = map[string]string{
 	"/docs/docs.js":  "docs/docs.js",
 }
 
-// serveDocs answers GET /openapi.json with the OpenAPI document and GET /docs with a page to read and try the
-// routes, in debug only. It returns false for any other request.
-func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) bool {
-	if !a.config.Debug || !reads(r.Method) {
-		return false
-	}
+// serveOpenAPI answers GET /openapi.json with the OpenAPI document, in debug only.
+func (a *App) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	a.writeJSON(w, r, http.StatusOK, a.OpenAPI())
+}
 
-	if r.URL.Path == "/openapi.json" {
-		w.Header().Set("Cache-Control", "no-store")
-		a.writeJSON(w, r, http.StatusOK, a.OpenAPI())
-
-		return true
-	}
-
-	file, ok := docsAssets[r.URL.Path]
-	if !ok {
-		return false
-	}
-
+// serveDocs answers GET /docs and its files with a page to read and try the routes, in debug only.
+func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
 		"connect-src 'self'; frame-ancestors 'none'")
-	http.ServeFileFS(w, r, docsFiles, file)
-
-	return true
+	http.ServeFileFS(w, r, docsFiles, docsAssets[r.URL.Path])
 }

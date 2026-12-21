@@ -28,6 +28,8 @@ type App struct {
 	sessions *Sessions
 
 	routes      []*Route
+	bySize      map[int][]*Route
+	entries     map[string]http.HandlerFunc
 	middlewares []Middleware
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder) error
@@ -54,7 +56,8 @@ func New(cfg Config) (*App, error) {
 		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{},
 	}
 	app.sessions = &Sessions{cache: app.cache, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
-	app.chain = http.HandlerFunc(app.route)
+	app.chain = http.HandlerFunc(app.serveRoute)
+	app.entries = app.builtins()
 	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
 
 	if err := app.useDatabase(); err != nil {
