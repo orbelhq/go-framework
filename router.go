@@ -98,7 +98,7 @@ func (r *Router) add(method, path string, handler Handler) *Route {
 }
 
 // Use adds middlewares around this route only, inside those of app.Use and of its router, the first one
-// outermost: r.Post("/login", auth.Login).Use(app.Throttle(5, time.Minute)).
+// outermost: r.Post("/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)).
 func (route *Route) Use(middlewares ...Middleware) *Route {
 	route.middlewares = append(route.middlewares, middlewares...)
 

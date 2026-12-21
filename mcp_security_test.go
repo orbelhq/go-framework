@@ -86,3 +86,11 @@ func TestAToolThatRequiresASessionIsOnlyListedWithOne(t *testing.T) {
 	want(t, client.Post("/mcp", list), http.StatusOK, body("result.tools.1.name", "get_v1_report"))
 	want(t, client.Post("/mcp", call("get_v1_me")), http.StatusOK, body("error.code", -32602))
 }
+
+func TestTheToolsOfACacheThatFailsAnswer500(t *testing.T) {
+	client := orbeltest.New(t, configured(guarded, cacheInAFile(t)))
+	list := orbel.JSON{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+
+	want(t, client.Post("/mcp", list, "Authorization", "Bearer token"), http.StatusInternalServerError)
+	want(t, client.Post("/mcp", list), http.StatusOK, body("result.tools.1.name", "get_v1_report"))
+}

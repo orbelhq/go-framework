@@ -8,13 +8,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
-)
 
-var migrationName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	"github.com/orbelhq/go-framework/internal/noun"
+)
 
 const createMigrations = "CREATE TABLE IF NOT EXISTS migrations " +
 	"(name VARCHAR(255) PRIMARY KEY, applied_at VARCHAR(32) NOT NULL)"
@@ -38,8 +37,10 @@ func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) 
 	return applied, errors.Join(err, db.Close())
 }
 
-// Migrate applies, in name order, each file of dir not applied yet, every one in a transaction. It returns the
-// names of the files it applied.
+// Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the
+// names of the files it applied. On MySQL, a CREATE, ALTER or DROP commits at once, inside a transaction too: a file
+// that fails halfway keeps the statements before the one that failed and is not recorded. Its error says so; undo
+// those statements before migrating again, or keep one such statement per file.
 func Migrate(ctx context.Context, db *sql.DB, dialect, dir string) ([]string, error) {
 	status, err := Status(ctx, db, dir)
 	if err != nil {
@@ -82,7 +83,7 @@ func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
 
 // NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
 func NewMigration(dir, name string) (string, error) {
-	if !migrationName.MatchString(name) {
+	if !noun.IsSnake(name) {
 		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
 	}
 
@@ -95,7 +96,8 @@ func NewMigration(dir, name string) (string, error) {
 	}
 
 	file := filepath.Join(dir, fmt.Sprintf("%04d_%s.sql", next, name))
-	content := "-- " + name + ": applied once by orbel migrate, in a transaction.\n"
+	content := "-- " + name + ": applied once by orbel migrate, in a transaction.\n" +
+		"-- On MySQL, each CREATE, ALTER or DROP commits at once: keep one of them per file.\n"
 
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return "", err
@@ -119,7 +121,7 @@ func apply(ctx context.Context, db *sql.DB, dialect, dir, name string) error {
 	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+		return failed(dialect, name, err)
 	}
 
 	if _, err := tx.ExecContext(ctx, insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime)); err != nil {
@@ -154,6 +156,17 @@ func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	}
 
 	return done, rows.Err()
+}
+
+// failed is the error of a migration file that fails. On MySQL, it tells that the CREATE, ALTER or DROP before the
+// failing statement are already committed.
+func failed(dialect, name string, err error) error {
+	if dialect == "mysql" {
+		return fmt.Errorf("%s: %w (MySQL committed each CREATE, ALTER or DROP before the failing statement: "+
+			"undo them before migrating again)", name, err)
+	}
+
+	return fmt.Errorf("%s: %w", name, err)
 }
 
 // read reads a migration file without leaving dir.

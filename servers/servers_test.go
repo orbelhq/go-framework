@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -106,8 +107,14 @@ func TestAFailingMigrationIsNotRecorded(t *testing.T) {
 		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
 	})
 
-	if _, err := database.Migrate(t.Context(), db, dialect, dir); err == nil {
-		t.Error("a migration that fails was applied")
+	_, err := database.Migrate(t.Context(), db, dialect, dir)
+	if err == nil {
+		t.Fatal("a migration that fails was applied")
+	}
+
+	// MySQL commits a CREATE at once, even in a transaction: the error says so.
+	if (dialect == "mysql") != strings.Contains(err.Error(), "MySQL committed") {
+		t.Errorf("Migrate on %s = %v", dialect, err)
 	}
 
 	status, err := database.Status(t.Context(), db, dir)

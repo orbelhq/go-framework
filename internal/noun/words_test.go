@@ -28,3 +28,20 @@ func TestSingular(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSnake(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"users", true}, {"order_items", true}, {"v2_logs", true}, {"a", true},
+		{"", false}, {"Users", false}, {"2users", false}, {"_users", false}, {"order-items", false},
+		{"users.json", false}, {"../users", false}, {"usérs", false},
+	}
+
+	for _, test := range tests {
+		if got := noun.IsSnake(test.name); got != test.want {
+			t.Errorf("IsSnake(%q) = %v, want %v", test.name, got, test.want)
+		}
+	}
+}

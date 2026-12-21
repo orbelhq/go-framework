@@ -6,11 +6,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
 	"sync"
-)
 
-var tableName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	"github.com/orbelhq/go-framework/internal/noun"
+)
 
 // Storage holds the tables of the API: JSON files under one folder, storage/data by default (STORAGE_PATH), or the
 // tables of a database.
@@ -37,7 +36,7 @@ func NewSQLStorage(db *sql.DB, dialect string) *Storage {
 // open returns the table, storage/data/users.json or the database table users for "users". It panics on a name
 // that is not snake_case.
 func (s *Storage) open(name string) rowTable {
-	if !tableName.MatchString(name) {
+	if !noun.IsSnake(name) {
 		panic(fmt.Sprintf("orbel: %q is not a valid table name", name))
 	}
 

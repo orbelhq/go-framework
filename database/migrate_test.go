@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -19,6 +21,22 @@ func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T
 
 	if applied, err := database.Migrate(t.Context(), db, "postgres", dir); err != nil || len(applied) != 1 {
 		t.Errorf("Migrate = %v, %v, want 0001_create_users.sql", applied, err)
+	}
+}
+
+func TestOnMySQLAFailingMigrationTellsWhatIsAlreadyCommitted(t *testing.T) {
+	// SQLite reads the placeholders of MySQL: it stands in for MySQL.
+	db, dir := open(t), t.TempDir()
+	write(t, dir, "0001_broken.sql", "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n")
+
+	_, err := database.Migrate(t.Context(), db, "mysql", dir)
+	if message := fmt.Sprint(err); !strings.HasPrefix(message, "0001_broken.sql: ") ||
+		!strings.Contains(message, "MySQL committed") {
+		t.Errorf("Migrate = %v, want the file and what MySQL committed", err)
+	}
+
+	if _, err := database.Migrate(t.Context(), db, "sqlite", dir); err == nil || strings.Contains(err.Error(), "MySQL") {
+		t.Errorf("Migrate on SQLite = %v, want the error alone", err)
 	}
 }
 

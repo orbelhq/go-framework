@@ -12,10 +12,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 var (
-	folderName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	// kept lists the extensions an upload keeps: images, documents, sound, video and archives, never one that a web
 	// server could run or a browser could render as a page, such as php, html, svg or xml.
 	kept = regexp.MustCompile(`^(jpe?g|png|gif|webp|avif|heic|bmp|tiff?|ico|pdf|txt|csv|md|json|rtf|docx?|xlsx?|pptx?|` +
@@ -34,7 +35,7 @@ var (
 // extension comes from the content when it tells the type, such as a GIF named photo.png that is kept as .gif, and
 // otherwise from the extension of the client file name when it is a safe one.
 func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) {
-	if !folderName.MatchString(folder) {
+	if !noun.IsSnake(folder) {
 		return "", fmt.Errorf("orbel: %q is not a valid folder name", folder)
 	}
 

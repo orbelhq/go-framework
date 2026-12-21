@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 var names = []string{
@@ -94,9 +96,20 @@ func (r Rule) misuse() string {
 			return "oneof needs its values, such as oneof=draft published"
 		}
 	case "unique", "exists":
-		if len(r.Arguments) == 0 {
-			return r.Name + " needs its table, such as " + r.Name + "=users"
-		}
+		return r.tableMisuse()
+	}
+
+	return ""
+}
+
+// tableMisuse says what is wrong with the table of unique or exists: it is missing, or not snake_case.
+func (r Rule) tableMisuse() string {
+	if len(r.Arguments) == 0 {
+		return r.Name + " needs its table, such as " + r.Name + "=users"
+	}
+
+	if !noun.IsSnake(r.Arguments[0]) {
+		return r.Name + " takes a table name in snake_case, not " + strconv.Quote(r.Arguments[0])
 	}
 
 	return ""

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -44,7 +45,14 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 
-	a.answerMCP(w, r, a.tools(r))
+	tools, err := a.tools(r)
+	if err != nil {
+		a.writeError(w, r, err)
+
+		return true
+	}
+
+	a.answerMCP(w, r, tools)
 
 	return true
 }
@@ -99,21 +107,23 @@ func sameOrigin(origin, host string) bool {
 }
 
 // tools are the routes marked with MCP() that the request may call: a route that requires a session is only
-// listed for a request that has one.
-func (a *App) tools(r *http.Request) routeTools {
+// listed for a request that has one. The session is read once; a cache that fails answers 500.
+func (a *App) tools(r *http.Request) (routeTools, error) {
+	session, err := a.session(r)
+
+	if _, refused := errors.AsType[*problem.Error](err); err != nil && !refused {
+		return routeTools{}, err
+	}
+
 	tools := routeTools{app: a, request: r}
 
 	for _, route := range a.routes {
-		if !route.isTool {
-			continue
-		}
-
-		if _, err := a.authenticate(r, route); err == nil || !route.requiresSession {
+		if route.isTool && (session != nil || !route.requiresSession) {
 			tools.routes = append(tools.routes, route)
 		}
 	}
 
-	return tools
+	return tools, nil
 }
 
 // routeTools are the routes marked with MCP(), called with the headers of the /mcp request.

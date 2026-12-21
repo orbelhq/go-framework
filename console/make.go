@@ -24,7 +24,6 @@ var stubs = template.Must(template.ParseFS(stubFiles, "stubs/*.tmpl"))
 
 var (
 	modelName  = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
-	fieldName  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	wordStart  = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 	initialism = map[string]string{"id": "ID", "url": "URL", "api": "API", "uuid": "UUID", "http": "HTTP", "ip": "IP"}
 	// fieldTypes gives the Go type of each type of make resource, and an example value.
@@ -170,7 +169,7 @@ func parseFields(definitions []string) ([]field, error) {
 		json, kind, _ := strings.Cut(definition, ":")
 		types, ok := fieldTypes[kind]
 
-		if !ok || !fieldName.MatchString(json) || json == "id" {
+		if !ok || !noun.IsSnake(json) || json == "id" {
 			return nil, fmt.Errorf("%q is not a field such as name:string", definition)
 		}
 

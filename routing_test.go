@@ -116,9 +116,9 @@ func TestEachThrottleCountsOnItsOwn(t *testing.T) {
 			return nil, err
 		}
 
-		app.Use(app.Throttle(10, time.Minute))
+		app.Use(app.Throttle("api", 10, time.Minute))
 		app.Version(1, func(r *orbel.Router, app *orbel.App) {
-			r.Post("/login", ok).Use(app.Throttle(2, time.Minute))
+			r.Post("/login", ok).Use(app.Throttle("login", 2, time.Minute))
 			r.Get("/home", ok)
 		})
 
