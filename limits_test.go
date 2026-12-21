@@ -17,8 +17,8 @@ type Label struct {
 
 // limits is an API whose routes sit at the edges: a POST without input, a body of a chosen size, an example list
 // that is empty.
-func limits() (*orbel.App, error) {
-	app, err := orbel.New()
+func limits(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +66,8 @@ func TestAPathWithoutGetAllowsNoHead(t *testing.T) {
 }
 
 func TestACrossOriginGetIsNotAPreflight(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -91,14 +91,6 @@ func TestABodyOfOneKilobyteIsGzipped(t *testing.T) {
 	}
 
 	want(t, client.Get("/v1/text/"+size, "Accept-Encoding", "gzip"), http.StatusOK, header("Content-Encoding", "gzip"))
-}
-
-func TestDebugNeedsAPPDebug(t *testing.T) {
-	t.Setenv("APP_ENV", "local")
-
-	if built(t, orbel.New).Debug {
-		t.Error("APP_ENV=local without APP_DEBUG runs in debug")
-	}
 }
 
 func TestTheDocumentShowsOnlyWhatARouteHas(t *testing.T) {

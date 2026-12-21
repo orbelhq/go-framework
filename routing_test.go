@@ -23,8 +23,8 @@ func ok(*orbel.Request) (any, error) {
 	return orbel.JSON{"ok": true}, nil
 }
 
-func grouped() (*orbel.App, error) {
-	app, err := orbel.New()
+func grouped(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -90,8 +90,8 @@ func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
 			_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"Admins only."}`))
 		})
 	}
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := orbel.New()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -110,9 +110,8 @@ func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
 }
 
 func TestEachThrottleCountsOnItsOwn(t *testing.T) {
-	t.Setenv("CACHE_PATH", t.TempDir())
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := orbel.New()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
 		if err != nil {
 			return nil, err
 		}

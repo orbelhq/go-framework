@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/console"
 )
 
@@ -32,6 +33,15 @@ func (l *logs) contains(text string) bool {
 	return strings.Contains(l.text.String(), text)
 }
 
+// logged is the API of the tests on any free port, logging to log.
+func logged(log *logs) func(cfg orbel.Config) (*orbel.App, error) {
+	return func(cfg orbel.Config) (*orbel.App, error) {
+		cfg.Address, cfg.Logger = "127.0.0.1:0", slog.New(slog.NewTextHandler(log, nil))
+
+		return app(cfg)
+	}
+}
+
 // waitServing waits until the server logs that it serves, or fails the test when the command ends first.
 func waitServing(t *testing.T, log *logs, done <-chan int) {
 	t.Helper()
@@ -46,11 +56,8 @@ func waitServing(t *testing.T, log *logs, done <-chan int) {
 }
 
 func TestServeStopsWithZeroWhenTheContextEnds(t *testing.T) {
-	t.Setenv("PORT", "0")
-
-	application := built(t, app)
 	log := &logs{}
-	application.Log = slog.New(slog.NewTextHandler(log, nil))
+	application := built(t, logged(log))
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan int, 1)
 

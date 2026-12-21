@@ -15,10 +15,8 @@ import (
 )
 
 func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
-	t.Setenv("CACHE_PATH", t.TempDir())
-
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -44,8 +42,8 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 }
 
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
-	app := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
+	app := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -89,14 +87,15 @@ func (c *counter) Hit(_ context.Context, key string, window time.Duration) (int,
 	return c.count, c.err
 }
 
-func throttledBy(rates orbel.RateCounter) func() (*orbel.App, error) {
-	return func() (*orbel.App, error) {
-		app, err := api()
+func throttledBy(rates orbel.RateCounter) func(cfg orbel.Config) (*orbel.App, error) {
+	return func(cfg orbel.Config) (*orbel.App, error) {
+		cfg.RateCounter = rates
+
+		app, err := api(cfg)
 		if err != nil {
 			return nil, err
 		}
 
-		app.RateCounter = rates
 		app.Use(app.Throttle(2, time.Hour))
 
 		return app, nil
@@ -148,17 +147,9 @@ func TestThrottleCountsAnIPv6NetworkAsOneClient(t *testing.T) {
 	want(t, client.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusOK)
 }
 
-func TestAWrongTrustedProxyIsAnError(t *testing.T) {
-	t.Setenv("TRUSTED_PROXIES", "proxy.local")
-
-	if _, err := orbel.New(); err == nil {
-		t.Error("New accepted TRUSTED_PROXIES=proxy.local")
-	}
-}
-
 // throttled is the test API with one request per hour for each client.
-func throttled() (*orbel.App, error) {
-	app, err := api()
+func throttled(cfg orbel.Config) (*orbel.App, error) {
+	app, err := api(cfg)
 	if err != nil {
 		return nil, err
 	}

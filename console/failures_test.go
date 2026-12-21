@@ -2,7 +2,6 @@ package console_test
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"os"
 	"os/exec"
@@ -29,9 +28,17 @@ func file(t *testing.T, name, content string) {
 }
 
 func TestRunExitsWithOneWhenTheAPICannotBeBuilt(t *testing.T) {
-	failing := func() (*orbel.App, error) { return nil, errors.New("no routes") }
+	failing := func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") }
 
 	if code := console.Run(failing, []string{"list"}); code != 1 {
+		t.Errorf("Run = %d, want 1", code)
+	}
+}
+
+func TestRunExitsWithOneOnAWrongSetting(t *testing.T) {
+	t.Setenv("APP_DEBUG", "ture")
+
+	if code := console.Run(app, []string{"list"}); code != 1 {
 		t.Errorf("Run = %d, want 1", code)
 	}
 }
@@ -63,9 +70,14 @@ func TestCheckShowsTheOutputOfAFailedStep(t *testing.T) {
 func TestCacheClearReportsItsError(t *testing.T) {
 	cache := filepath.Join(t.TempDir(), "cache")
 	file(t, cache, "")
-	t.Setenv("CACHE_PATH", cache)
+	api := built(t, func(cfg orbel.Config) (*orbel.App, error) {
+		cfg.CachePath = cache
 
-	if out, code := run(t, []string{"cache", "clear"}, nil); code != 1 || !strings.Contains(out, "not a directory") {
+		return app(cfg)
+	})
+
+	out, code := runOn(t, api, []string{"cache", "clear"}, nil)
+	if code != 1 || !strings.Contains(out, "not a directory") {
 		t.Errorf("cache clear = %d %s", code, out)
 	}
 }
@@ -168,25 +180,6 @@ func TestMakeAPIRefusesARoutesFileThatIsNotGo(t *testing.T) {
 
 	if out, code := run(t, []string{"make", "api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go: ") {
 		t.Errorf("make api on a broken routes/api.go = %d %s", code, out)
-	}
-}
-
-func TestMigrateNeedsTheURLOfADatabaseSetInCode(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = db.Close() }()
-
-	application := built(t, app)
-	application.DB, application.Dialect = db, "sqlite"
-
-	var out bytes.Buffer
-
-	if code := console.New(application, []string{"migrate"}, &out, nil).Run(t.Context()); code != 1 ||
-		!strings.Contains(out.String(), "DATABASE_URL") {
-		t.Errorf("migrate = %d %s", code, out.String())
 	}
 }
 

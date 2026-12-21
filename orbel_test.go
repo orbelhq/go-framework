@@ -44,14 +44,14 @@ type UpdateParams struct {
 	Name  *string `json:"name,omitempty" validate:"max=80"`
 }
 
-func api() (*orbel.App, error) {
-	app, err := orbel.New()
+func api(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		userRoutes(r, data.NewStore[User](app.Storage))
+		userRoutes(r, data.NewStore[User](app.Storage()))
 		failingRoutes(r)
 	})
 
@@ -199,8 +199,8 @@ type Tag struct {
 }
 
 func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
-	app := func() (*orbel.App, error) {
-		app, err := orbel.New()
+	app := func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -229,11 +229,22 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 	want(t, client.Get("/v2/posts/x/tags/go"), http.StatusNotFound)
 }
 
+// configured builds the API with the configuration that change modifies first.
+func configured(
+	build func(cfg orbel.Config) (*orbel.App, error), change func(cfg *orbel.Config),
+) func(cfg orbel.Config) (*orbel.App, error) {
+	return func(cfg orbel.Config) (*orbel.App, error) {
+		change(&cfg)
+
+		return build(cfg)
+	}
+}
+
 // built is the API of a builder, for a test, which stops on an error.
-func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
+func built(tb testing.TB, build func(cfg orbel.Config) (*orbel.App, error)) *orbel.App {
 	tb.Helper()
 
-	app, err := build()
+	app, err := build(orbeltest.Config(tb))
 	if err != nil {
 		tb.Fatal(err)
 	}

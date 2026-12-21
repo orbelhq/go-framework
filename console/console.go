@@ -51,10 +51,10 @@ type cli struct {
 	streams processRunner
 }
 
-// Run builds the API, runs the command named by the first argument and returns the exit code:
-// os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt or a SIGTERM cancels the command.
-func Run(build func() (*orbel.App, error), args []string) int {
-	app, err := build()
+// Run builds the API with the configuration of .env, runs the command named by the first argument and returns the
+// exit code: os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt or a SIGTERM cancels the command.
+func Run(build func(orbel.Config) (*orbel.App, error), args []string) int {
+	app, err := loadAPI(build)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 
@@ -68,6 +68,16 @@ func Run(build func() (*orbel.App, error), args []string) int {
 	console.streams = streamRunner
 
 	return console.Run(ctx)
+}
+
+// loadAPI builds the API with the configuration of .env.
+func loadAPI(build func(orbel.Config) (*orbel.App, error)) (*orbel.App, error) {
+	cfg, err := orbel.LoadConfig(".env")
+	if err != nil {
+		return nil, err
+	}
+
+	return build(cfg)
 }
 
 // newCLI returns a console that writes to out and runs processes with runner.
@@ -194,7 +204,7 @@ func runList(_ context.Context, c *cli) int {
 func runRoutes(_ context.Context, c *cli) int {
 	var routes []map[string]any
 
-	for _, route := range c.app.Routes() {
+	for route := range c.app.Routes() {
 		description := route.Describe()
 		routes = append(routes, map[string]any{
 			"method": route.Method, "path": route.Path, "version": route.Version,
@@ -250,7 +260,7 @@ func (c *cli) writeOutput(file string, content []byte) int {
 }
 
 func runCacheClear(ctx context.Context, c *cli) int {
-	if err := c.app.Cache.Clear(ctx); err != nil {
+	if err := c.app.Cache().Clear(ctx); err != nil {
 		c.line("%v", err)
 
 		return 1

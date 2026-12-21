@@ -12,7 +12,7 @@ func TestTheClientIPIsReadFromTrustedProxiesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	app := &App{proxies: proxies}
+	app := &App{config: Config{TrustedProxies: proxies}}
 
 	for _, test := range []struct{ remote, forwarded, want string }{
 		{"203.0.113.9:4000", "198.51.100.7", "203.0.113.9"},

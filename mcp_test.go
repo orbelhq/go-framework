@@ -22,14 +22,14 @@ type (
 	}
 )
 
-func tools() (*orbel.App, error) {
-	app, err := orbel.New()
+func tools(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		users := data.NewStore[User](app.Storage)
+		users := data.NewStore[User](app.Storage())
 
 		r.Get("/users", func(r *orbel.Request) (any, error) {
 			page, err := users.Paginate(r.Context(), r.Page(), orbel.Input[Filter](r))

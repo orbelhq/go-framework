@@ -17,32 +17,28 @@ type Login struct {
 	Name string `json:"name" validate:"required"`
 }
 
-func withSessions(t *testing.T) func() (*orbel.App, error) {
-	t.Helper()
-	t.Setenv("CACHE_PATH", t.TempDir())
-
-	return func() (*orbel.App, error) {
-		app, err := orbel.New()
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(1, sessionRoutes)
-
-		return app, nil
+// withSessions is an API with the routes of the sessions.
+func withSessions(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
+	if err != nil {
+		return nil, err
 	}
+
+	app.Version(1, sessionRoutes)
+
+	return app, nil
 }
 
 // sessionRoutes start a session with POST /v1/sessions, read it with GET /v1/me, then rotate it with PUT or end it
 // with DELETE.
 func sessionRoutes(r *orbel.Router, app *orbel.App) {
 	r.Post("/sessions", func(r *orbel.Request) (any, error) {
-		session, err := app.Sessions.Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
+		session, err := app.Sessions().Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
 		if err != nil {
 			return nil, err
 		}
 
-		r.SetCookie(app.Sessions.Cookie(session))
+		r.SetCookie(app.Sessions().Cookie(session))
 
 		return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, nil
 	}).Input(Login{})
@@ -52,7 +48,7 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 		return login, r.Session().Decode(&login)
 	}).RequireSession()
 	r.Put("/sessions", func(r *orbel.Request) (any, error) {
-		session, err := app.Sessions.Rotate(r.Context(), r.Session())
+		session, err := app.Sessions().Rotate(r.Context(), r.Session())
 		if err != nil {
 			return nil, err
 		}
@@ -60,14 +56,14 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 		return orbel.JSON{"token": session.Token}, nil
 	}).RequireSession()
 	r.Delete("/sessions", func(r *orbel.Request) (any, error) {
-		r.SetCookie(app.Sessions.Cookie(nil))
+		r.SetCookie(app.Sessions().Cookie(nil))
 
-		return nil, app.Sessions.End(r.Context(), r.Session())
+		return nil, app.Sessions().End(r.Context(), r.Session())
 	}).RequireSession()
 }
 
 func TestASessionStartsAnswersThenEnds(t *testing.T) {
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 	started := client.Post("/v1/sessions", map[string]any{"name": "Ada"})
 	want(t, started, http.StatusCreated)
 	token, _ := jsonPath(t, started, "data.token").(string)
@@ -83,7 +79,7 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 }
 
 func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 	old, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
 	rotated := client.Put("/v1/sessions", nil, "Authorization", "Bearer "+old)
 	want(t, rotated, http.StatusOK)
@@ -98,7 +94,7 @@ func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
 }
 
 func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 
 	want(
 		t,
@@ -112,7 +108,7 @@ func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
 
 func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
 	t.Setenv("SESSION_COOKIE", "true")
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 	started := client.Post("/v1/sessions", map[string]any{"name": "Ada"})
 	token, _ := jsonPath(t, started, "data.token").(string)
 	csrf, _ := jsonPath(t, started, "data.csrf").(string)
@@ -144,7 +140,7 @@ func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
 }
 
 func TestTheSessionCookieIsIgnoredWhenCookiesAreOff(t *testing.T) {
-	client := orbeltest.New(t, withSessions(t))
+	client := orbeltest.New(t, withSessions)
 	token, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
 
 	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), 401)
@@ -159,8 +155,8 @@ func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {
 	}
 }
 
-// cacheInAFile sets CACHE_PATH to a file: the cache can neither read nor write.
-func cacheInAFile(t *testing.T) {
+// cacheInAFile puts the cache in a file: the cache can neither read nor write.
+func cacheInAFile(t *testing.T) func(cfg *orbel.Config) {
 	t.Helper()
 
 	file := filepath.Join(t.TempDir(), "cache")
@@ -169,40 +165,27 @@ func cacheInAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Setenv("CACHE_PATH", file)
+	return func(cfg *orbel.Config) { cfg.CachePath = file }
 }
 
 func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
-	cacheInAFile(t)
+	sessions := built(t, configured(orbel.New, cacheInAFile(t))).Sessions()
 
-	if session, err := built(t, orbel.New).Sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
+	if session, err := sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
 	}
 }
 
 func TestTheDataOfASessionIsJSON(t *testing.T) {
-	t.Setenv("CACHE_PATH", t.TempDir())
-
-	if session, err := built(t, orbel.New).Sessions.Start(t.Context(), make(chan int)); err == nil {
+	if session, err := built(t, orbel.New).Sessions().Start(t.Context(), make(chan int)); err == nil {
 		t.Errorf("Start = %v, want an error for data that is not JSON", session)
 	}
 }
 
 func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
-	cacheInAFile(t)
+	app := built(t, configured(withSessions, cacheInAFile(t)))
 
-	app := built(t, func() (*orbel.App, error) {
-		app, err := orbel.New()
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(1, sessionRoutes)
-
-		return app, nil
-	})
-
-	if _, err := app.Sessions.Find(t.Context(), "token"); err == nil || errors.Is(err, orbel.ErrNoSession) {
+	if _, err := app.Sessions().Find(t.Context(), "token"); err == nil || errors.Is(err, orbel.ErrNoSession) {
 		t.Errorf("Find = %v, want the error of the cache", err)
 	}
 

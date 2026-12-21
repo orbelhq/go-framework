@@ -3,7 +3,6 @@ package console
 import (
 	"cmp"
 	"context"
-	"errors"
 
 	"github.com/orbelhq/go-framework/database"
 )
@@ -12,11 +11,11 @@ import (
 const migrations = "database/migrations"
 
 func runMigrate(ctx context.Context, c *cli) int {
-	if c.app.DB == nil {
+	if c.app.DB() == nil {
 		return c.noDatabase()
 	}
 
-	applied, err := migrate(ctx, c)
+	applied, err := database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations)
 	if err != nil {
 		c.listApplied(applied)
 		c.line("%v", err)
@@ -44,25 +43,12 @@ func (c *cli) listApplied(applied []string) {
 	}
 }
 
-// migrate applies the migrations on a connection that allows several statements in a query, as a migration file
-// holds, and closes it.
-func migrate(ctx context.Context, c *cli) ([]string, error) {
-	db, dialect, err := database.OpenForMigrations(c.app.Env.Get("DATABASE_URL", ""))
-	if err != nil {
-		return nil, err
-	}
-
-	applied, err := database.Migrate(ctx, db, dialect, migrations)
-
-	return applied, errors.Join(err, db.Close())
-}
-
 func runMigrateStatus(ctx context.Context, c *cli) int {
-	if c.app.DB == nil {
+	if c.app.DB() == nil {
 		return c.noDatabase()
 	}
 
-	status, err := database.Status(ctx, c.app.DB, migrations)
+	status, err := database.Status(ctx, c.app.DB(), migrations)
 	if err != nil {
 		c.line("%v", err)
 

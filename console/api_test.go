@@ -11,7 +11,7 @@ func project(t *testing.T) {
 	t.Helper()
 
 	files := map[string]string{
-		"routes/api.go": "package routes\n\nfunc API() *orbel.App {\n\tapp := orbel.New()\n\tapp.Version(1, V1)\n\n" +
+		"routes/api.go": "package routes\n\nfunc API() *orbel.App {\n\tapp := orbel.New(cfg)\n\tapp.Version(1, V1)\n\n" +
 			"\treturn app\n}\n",
 		"routes/v1.go": "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tuserRoutes(r, app)\n}\n",
 		"go.mod":       "module app\n\ngo 1.26.0\n",

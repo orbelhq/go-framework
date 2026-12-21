@@ -101,8 +101,8 @@ func TestAProblemIsAnError(t *testing.T) {
 }
 
 func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
-	app := func() (*orbel.App, error) {
-		app, err := orbel.New()
+	app := func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
 		if err != nil {
 			return nil, err
 		}

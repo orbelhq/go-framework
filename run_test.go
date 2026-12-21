@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	orbel "github.com/orbelhq/go-framework"
 )
 
 // servingLog is a log that sends the address of the "serving" line.
@@ -40,11 +42,10 @@ func (l servingLog) address(t *testing.T, stopped <-chan error) string {
 }
 
 func TestRunServesUntilTheContextEnds(t *testing.T) {
-	t.Setenv("PORT", "0")
-
-	app := built(t, api)
 	serving := make(servingLog, 1)
-	app.Log = slog.New(slog.NewJSONHandler(serving, nil))
+	app := built(t, configured(api, func(cfg *orbel.Config) {
+		cfg.Address, cfg.Logger = "127.0.0.1:0", slog.New(slog.NewJSONHandler(serving, nil))
+	}))
 	ctx, stop := context.WithCancel(t.Context())
 	stopped := make(chan error, 1)
 
@@ -67,9 +68,9 @@ func TestRunServesUntilTheContextEnds(t *testing.T) {
 }
 
 func TestRunReturnsTheErrorOfTheServer(t *testing.T) {
-	t.Setenv("PORT", "-1")
+	app := built(t, configured(api, func(cfg *orbel.Config) { cfg.Address = "127.0.0.1:-1" }))
 
-	if err := built(t, api).Run(t.Context()); err == nil {
+	if err := app.Run(t.Context()); err == nil {
 		t.Error("Run() served on port -1")
 	}
 }

@@ -35,7 +35,7 @@ func useSQLite(t *testing.T) {
 
 	app := built(t, orbel.New)
 
-	if _, err := database.Migrate(t.Context(), app.DB, app.Dialect, migrations); err != nil {
+	if _, err := database.Migrate(t.Context(), app.DB(), app.Dialect(), migrations); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -67,41 +67,4 @@ func TestTheSQLStorageServesTheSameAPI(t *testing.T) {
 	want(t, client.Get("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Delete("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}), http.StatusNotFound)
-}
-
-func TestTheDatabaseNeedsAKnownConnection(t *testing.T) {
-	t.Setenv("STORAGE_DRIVER", "database")
-	assertNewFails(t, "orbel: STORAGE_DRIVER=database needs DATABASE_URL")
-	t.Setenv("DATABASE_URL", "oracle://localhost/shop")
-	assertNewFails(t, `orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`)
-}
-
-func TestAWrongSettingIsAnError(t *testing.T) {
-	t.Setenv("LOG_LEVEL", "loud")
-	assertNewFails(t, `orbel: unknown LOG_LEVEL "loud": use debug, info, warn or error`)
-	t.Setenv("LOG_LEVEL", "info")
-	t.Setenv("SESSION_LIFETIME", "two hours")
-	assertNewFails(t, `config: SESSION_LIFETIME must be an integer, not "two hours"`)
-
-	for _, lifetime := range []string{"0", "-60"} {
-		t.Setenv("SESSION_LIFETIME", lifetime)
-		assertNewFails(t, "orbel: SESSION_LIFETIME must be 1 second or more, not "+lifetime)
-	}
-}
-
-func TestABooleanSettingIsTrueOrFalse(t *testing.T) {
-	for _, name := range []string{"APP_DEBUG", "SESSION_COOKIE"} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(name, "ture")
-			assertNewFails(t, "config: "+name+` must be true or false, not "ture"`)
-		})
-	}
-}
-
-func assertNewFails(t *testing.T, message string) {
-	t.Helper()
-
-	if app, err := orbel.New(); app != nil || err == nil || err.Error() != message {
-		t.Errorf("orbel.New() = %v, %v, want the error %q", app, err, message)
-	}
 }

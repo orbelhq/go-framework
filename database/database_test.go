@@ -94,3 +94,17 @@ func TestOpenNeedsAURLOfAKnownDatabase(t *testing.T) {
 		}
 	}
 }
+
+func TestMigrateURLOpensAppliesAndCloses(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+	databaseURL := "sqlite:" + filepath.Join(t.TempDir(), "database.sqlite")
+
+	if applied, err := database.MigrateURL(t.Context(), databaseURL, dir); err != nil || len(applied) != 1 {
+		t.Errorf("MigrateURL = %v, %v", applied, err)
+	}
+
+	if applied, err := database.MigrateURL(t.Context(), "oracle://localhost/shop", dir); err == nil {
+		t.Errorf("MigrateURL(oracle) = %v, want the error of the URL", applied)
+	}
+}

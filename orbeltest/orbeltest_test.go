@@ -33,7 +33,7 @@ func (r *recorder) failed(t *testing.T, want string) {
 func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
 	test := &recorder{TB: t}
 
-	orbeltest.New(test, func() (*orbel.App, error) { return nil, errors.New("no routes") })
+	orbeltest.New(test, func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") })
 	test.failed(t, "cannot build the API: no routes")
 
 	client := orbeltest.New(test, orbel.New)
@@ -49,9 +49,18 @@ func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
 	}
 }
 
+func TestConfigFailsTheTestOnAWrongSetting(t *testing.T) {
+	t.Setenv("APP_DEBUG", "ture")
+
+	test := &recorder{TB: t}
+
+	orbeltest.Config(test)
+	test.failed(t, `cannot read the configuration: config: APP_DEBUG must be true or false, not "ture"`)
+}
+
 // echo is an API whose POST /v1/echo answers the headers A and B.
-func echo() (*orbel.App, error) {
-	app, err := orbel.New()
+func echo(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}

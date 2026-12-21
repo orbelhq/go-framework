@@ -88,7 +88,7 @@ func TestVersionDeprecateAnnouncesTheDates(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "routes/api.go", "package routes\n\nimport (\n\torbel \"github.com/orbelhq/go-framework\"\n)\n\n"+
-		"func API() *orbel.App {\n\tapp := orbel.New()\n\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n\n\treturn app\n}\n")
+		"func API() *orbel.App {\n\tapp := orbel.New(cfg)\n\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n\n\treturn app\n}\n")
 	today := time.Now().UTC()
 	since := "time.Date(" + today.Format("2006, 1, 2") + ", 0, 0, 0, 0, time.UTC)"
 

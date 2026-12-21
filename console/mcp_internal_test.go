@@ -7,13 +7,14 @@ import (
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
+	"github.com/orbelhq/go-framework/orbeltest"
 )
 
 // serveMCP runs orbel mcp on the requests, one per line, for an API with GET /v1/users, and returns its answers.
 func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
 	t.Helper()
 
-	app, err := orbel.New()
+	app, err := orbel.New(orbeltest.Config(t))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -192,7 +192,7 @@ func removeFile(folder *os.Root, name string) error {
 }
 
 // Remember returns the cached value of key, or computes it, stores it for ttl and returns it:
-// cache.Remember(ctx, app.Cache, "stats", time.Hour, countUsers).
+// cache.Remember(ctx, app.Cache(), "stats", time.Hour, countUsers).
 func Remember[T any](
 	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func() (T, error),
 ) (T, error) {

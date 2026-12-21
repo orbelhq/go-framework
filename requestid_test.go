@@ -13,8 +13,8 @@ import (
 )
 
 func TestEveryResponseCarriesARequestID(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := orbel.New()
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -41,17 +41,8 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 }
 
 // loggedAPI is the API of the tests, logging in text to log.
-func loggedAPI(log *bytes.Buffer) func() (*orbel.App, error) {
-	return func() (*orbel.App, error) {
-		app, err := api()
-		if err != nil {
-			return nil, err
-		}
-
-		app.Log = slog.New(slog.NewTextHandler(log, nil))
-
-		return app, nil
-	}
+func loggedAPI(log *bytes.Buffer) func(cfg orbel.Config) (*orbel.App, error) {
+	return configured(api, func(cfg *orbel.Config) { cfg.Logger = slog.New(slog.NewTextHandler(log, nil)) })
 }
 
 func TestDebugLogsOneLinePerRequest(t *testing.T) {

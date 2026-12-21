@@ -151,7 +151,7 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 		return nil, unauthorized
 	}
 
-	session, err := a.Sessions.Find(r.Context(), token)
+	session, err := a.sessions.Find(r.Context(), token)
 	if errors.Is(err, ErrNoSession) {
 		return nil, invalidToken()
 	}
@@ -174,7 +174,7 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 	}
 
 	cookie, err := r.Cookie(SessionCookie)
-	if err != nil || !a.Sessions.cookies || cookie.Value == "" {
+	if err != nil || !a.sessions.cookies || cookie.Value == "" {
 		return "", false
 	}
 
