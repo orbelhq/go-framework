@@ -60,7 +60,6 @@ helpers_test.go
 internal/atomicfile/atomicfile.go
 internal/atomicfile/atomicfile_internal_test.go
 internal/atomicfile/limit_unix_internal_test.go
-internal/mcp/mcp.go
 internal/noun/words.go
 internal/noun/words_test.go
 internal/validation/limits_test.go
@@ -69,11 +68,9 @@ internal/validation/tags_test.go
 internal/validation/validation_test.go
 limits_test.go
 local_internal_test.go
-mcp.go
 mcp_security_test.go
 mcp_test.go
 middleware_test.go
-openapi.go
 openapi_test.go
 orbel.go
 orbel_test.go
@@ -85,9 +82,7 @@ proxy.go
 proxy_internal_test.go
 requestid.go
 requestid_test.go
-response.go
 response_test.go
-returns.go
 returns_test.go
 routing_test.go
 run_test.go

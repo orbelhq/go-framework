@@ -82,54 +82,98 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// errMethodNotFound is the error of a method that the server does not answer.
+var errMethodNotFound = errors.New("mcp: method not found")
+
+// methods answer each method of the protocol that the server takes.
+var methods = map[string]func(s Server, ctx context.Context, request message) (any, error){
+	"initialize": func(s Server, _ context.Context, request message) (any, error) {
+		return s.initialize(request.Params.ProtocolVersion), nil
+	},
+	"ping": func(Server, context.Context, message) (any, error) { return map[string]any{}, nil },
+	"tools/list": func(s Server, _ context.Context, _ message) (any, error) {
+		return map[string]any{"tools": s.Tools.List()}, nil
+	},
+	"tools/call": func(s Server, ctx context.Context, request message) (any, error) {
+		return s.Tools.Call(ctx, request.Params.Name, request.Params.Arguments)
+	},
+}
+
 // Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer. Text that is not
 // JSON is a parse error (-32700), a message without "jsonrpc": "2.0" and a method an invalid request (-32600).
 func (s Server) Respond(ctx context.Context, content []byte) *Response {
-	var request message
-
-	err := json.Unmarshal(content, &request)
-	if _, malformed := errors.AsType[*json.SyntaxError](err); malformed {
-		return errorResponse(nil, -32700, "Parse error")
-	}
-
-	if err != nil || request.JSONRPC != "2.0" || request.Method == "" {
-		return errorResponse(nil, -32600, "Invalid request")
+	request, failure := parse(content)
+	if failure != nil {
+		return failure
 	}
 
 	if request.ID == nil {
 		return nil
 	}
 
-	result, err := s.result(ctx, request)
-
-	switch {
-	case err == nil:
-		return &Response{JSONRPC: "2.0", ID: request.ID, Result: result}
-	case errors.Is(err, errMethodNotFound):
-		return errorResponse(request.ID, -32601, "Method not found: "+request.Method)
-	case errors.Is(err, ErrInvalidArguments):
-		return errorResponse(request.ID, -32602, "Invalid arguments")
-	default:
-		return errorResponse(request.ID, -32602, "Unknown tool")
-	}
+	return s.answer(ctx, request)
 }
 
-// errMethodNotFound is the error of a method that the server does not answer.
-var errMethodNotFound = errors.New("mcp: method not found")
+// parse reads a JSON-RPC message, or gives the error that answers it.
+func parse(content []byte) (message, *Response) {
+	var request message
 
-func (s Server) result(ctx context.Context, request message) (any, error) {
-	switch request.Method {
-	case "initialize":
-		return s.initialize(request.Params.ProtocolVersion), nil
-	case "ping":
-		return map[string]any{}, nil
-	case "tools/list":
-		return map[string]any{"tools": s.Tools.List()}, nil
-	case "tools/call":
-		return s.Tools.Call(ctx, request.Params.Name, request.Params.Arguments)
+	if err := json.Unmarshal(content, &request); err != nil {
+		return request, decodeFailure(err)
 	}
 
-	return nil, errMethodNotFound
+	if !request.isValid() {
+		return request, errorResponse(nil, -32600, "Invalid request")
+	}
+
+	return request, nil
+}
+
+// decodeFailure is the parse error of text that is not JSON, the invalid request of JSON that is not a message.
+func decodeFailure(err error) *Response {
+	if _, malformed := errors.AsType[*json.SyntaxError](err); malformed {
+		return errorResponse(nil, -32700, "Parse error")
+	}
+
+	return errorResponse(nil, -32600, "Invalid request")
+}
+
+// isValid tells whether the message is JSON-RPC 2.0 and names a method.
+func (m message) isValid() bool {
+	return m.JSONRPC == "2.0" && m.Method != ""
+}
+
+// answer is the result of a request, or its error.
+func (s Server) answer(ctx context.Context, request message) *Response {
+	result, err := s.result(ctx, request)
+	if err != nil {
+		return failure(request, err)
+	}
+
+	return &Response{JSONRPC: "2.0", ID: request.ID, Result: result}
+}
+
+// failure is the JSON-RPC error of a request that failed: an unknown method, invalid arguments, an unknown tool.
+func failure(request message, err error) *Response {
+	if errors.Is(err, errMethodNotFound) {
+		return errorResponse(request.ID, -32601, "Method not found: "+request.Method)
+	}
+
+	if errors.Is(err, ErrInvalidArguments) {
+		return errorResponse(request.ID, -32602, "Invalid arguments")
+	}
+
+	return errorResponse(request.ID, -32602, "Unknown tool")
+}
+
+// result runs the method of the request.
+func (s Server) result(ctx context.Context, request message) (any, error) {
+	method, known := methods[request.Method]
+	if !known {
+		return nil, errMethodNotFound
+	}
+
+	return method(s, ctx, request)
 }
 
 func (s Server) initialize(requested string) map[string]any {
