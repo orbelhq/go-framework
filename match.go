@@ -125,6 +125,7 @@ func firstRepeated(sorted []string) (string, bool) {
 // addRoute registers a route in the tree of routes. It panics when a route of the same method already matches the
 // same paths, as the second one could never be called.
 func (a *App) addRoute(route *Route) {
+	a.mustDeclare("a route is declared")
 	a.routes = append(a.routes, route)
 	a.tree.insert(route)
 }

@@ -200,7 +200,9 @@ type Response struct {
 
 // Decode reads the JSON body into v, as json.Unmarshal does, and fails the test when it cannot:
 //
-//	var created struct{ Data users.Response }
+//	var created struct {
+//		Body users.Response `json:"data"`
+//	}
 //	res.Decode(&created)
 func (r *Response) Decode(v any) {
 	r.tb.Helper()

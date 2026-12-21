@@ -28,8 +28,13 @@ func (r *Request) Location(id any) string {
 	return resolveVersion(r.Request) + "/" + url.PathEscape(fmt.Sprint(id))
 }
 
-// ID is the {id} of the path.
+// ID is the {id} of the path. It panics on a route without {id}, where it could only give 0: read another
+// parameter with r.Int("user_id").
 func (r *Request) ID() int {
+	if r.PathValue("id") == "" {
+		panic("orbel: r.ID() on a route without {id}")
+	}
+
 	return r.Int("id")
 }
 

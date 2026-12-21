@@ -12,11 +12,16 @@ type Middleware func(next http.Handler) http.Handler
 // answers, but not GET /health. Each middleware is called once, when the API serves its first request; Use panics
 // after that, as a middleware added then would never run.
 func (a *App) Use(middlewares ...Middleware) {
-	if a.chainBuilt.Load() {
-		panic("orbel: app.Use is called after the API served its first request")
-	}
-
+	a.mustDeclare("app.Use is called")
 	a.middlewares = append(a.middlewares, middlewares...)
+}
+
+// mustDeclare panics once the API served its first request: a middleware added then would never run, and a route
+// declared then would change the routes while requests read them.
+func (a *App) mustDeclare(what string) {
+	if a.chainBuilt.Load() {
+		panic("orbel: " + what + " after the API served its first request")
+	}
 }
 
 // routesHandler is the router inside the middlewares of app.Use, built at its first call.

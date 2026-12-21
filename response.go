@@ -21,9 +21,9 @@ type paginated interface {
 }
 
 // Response is what a handler returns to choose the status or headers of its answer, such as a 201 with its
-// Location or a Set-Cookie. Data goes in {"data": ...}; without Data the answer has no body, 204 by default.
+// Location or a Set-Cookie. Body goes in {"data": ...}; without Body the answer has no body, 204 by default.
 type Response struct {
-	// Status is the status of the answer: 200 by default, 204 without Data.
+	// Status is the status of the answer: 200 by default, 204 without Body.
 	Status int
 	// Header holds the headers of the answer, added to those of the API.
 	Header http.Header
@@ -51,7 +51,7 @@ func (r *Response) WithCookie(cookie *http.Cookie) *Response {
 	return r
 }
 
-// responseOf is the Response of what a handler returned: itself, or a plain value as its Data.
+// responseOf is the Response of what a handler returned: itself, or a plain value as its Body.
 func responseOf(result any) *Response {
 	switch typed := result.(type) {
 	case *Response:

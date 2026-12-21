@@ -12,16 +12,12 @@ const exposedHeaders = "Location, ETag, Deprecation, Sunset, Retry-After, " +
 // corsMaxAge is how long, in seconds, a browser keeps the answer to a preflight request.
 const corsMaxAge = "600"
 
-// CORS lets browsers call the API from other origins: app.Use(orbel.CORS("https://app.example.com")). With no
-// origin, any origin is allowed. It answers preflight requests itself and adds the CORS headers to every other
+// CORS lets browsers call the API from the origins: app.Use(orbel.CORS("https://app.example.com")), or
+// orbel.CORS("*") for any origin. It answers preflight requests itself and adds the CORS headers to every other
 // response, errors included. With a list of origins, every response names Origin in Vary, the refused ones too, so
 // that a shared cache never gives the answer of one origin to another.
-func CORS(origins ...string) Middleware {
-	if len(origins) == 0 {
-		origins = []string{"*"}
-	}
-
-	return newCORS(origins, false).middleware
+func CORS(origin string, more ...string) Middleware {
+	return newCORS(append([]string{origin}, more...), false).middleware
 }
 
 // CORSWithCredentials is CORS for the listed origins, which may also send the session cookie (SESSION_COOKIE=true):
