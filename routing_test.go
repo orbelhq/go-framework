@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"bytes"
 	"net/http"
 	"slices"
 	"testing"
@@ -163,4 +164,29 @@ func (b *builds) wrap(next http.Handler) http.Handler {
 	b.count++
 
 	return next
+}
+
+func TestADeclarationAfterTheFirstRequestPanics(t *testing.T) {
+	var home *orbel.Route
+
+	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) { home = orbel.Get(r, "/home", ok) }))
+	want(t, client.Get("/v1/home"), http.StatusOK)
+
+	t.Run("Route.Use", func(t *testing.T) { panics(t, func() { home.Use(trace("late")) }) })
+	t.Run("app.Use", func(t *testing.T) { panics(t, func() { client.App().Use(trace("late")) }) })
+	t.Run("a version", func(t *testing.T) {
+		panics(t, func() { client.App().Version(2, func(*orbel.Router, *orbel.App) {}) })
+	})
+}
+
+func TestIDPanicsOnARouteWithoutID(t *testing.T) {
+	t.Setenv("APP_DEBUG", "true")
+	t.Setenv("APP_ENV", "local")
+
+	client := orbeltest.New(t, logged(versioned(func(r *orbel.Router, _ *orbel.App) {
+		orbel.Get(r, "/users/{user_id}", func(r *orbel.Request, _ orbel.None) (any, error) { return r.ID(), nil })
+	}), new(bytes.Buffer)))
+
+	want(t, client.Get("/v1/users/7"), http.StatusInternalServerError,
+		body("detail", "panic: orbel: r.ID() on a route without {id}"))
 }

@@ -32,8 +32,8 @@ func TestMiddlewaresWrapTheRoutesInOrder(t *testing.T) {
 	want(t, client.Get("/health"), http.StatusOK, header("X-Trace", ""))
 }
 
-func TestCorsAllowsAnyOriginByDefault(t *testing.T) {
-	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
+func TestCorsAllowsAnyOriginWithAStar(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(orbel.CORS("*")))
 
 	want(
 		t,
@@ -106,7 +106,7 @@ func TestCORSWithCredentialsNeverTakesAnyOrigin(t *testing.T) {
 }
 
 func TestAPreflightVariesByTheHeadersItEchoes(t *testing.T) {
-	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
+	client := orbeltest.New(t, withMiddlewares(orbel.CORS("*")))
 	res := client.Request(http.MethodOptions, "/v1/users", nil, "Origin", "https://app.example.com",
 		"Access-Control-Request-Method", "POST")
 

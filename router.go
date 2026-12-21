@@ -79,8 +79,10 @@ func (r *Router) add(method, path string, serve handler) *Route {
 }
 
 // Use adds middlewares around this route only, inside those of app.Use and of its router, the first one
-// outermost: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)).
+// outermost: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)). It panics once the API
+// served its first request, as app.Use does.
 func (route *Route) Use(middlewares ...Middleware) *Route {
+	route.app.mustDeclare("Route.Use is called")
 	route.middlewares = append(route.middlewares, middlewares...)
 
 	return route

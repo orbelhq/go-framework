@@ -7,6 +7,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking:** `orbel.CORS` takes at least one origin: `orbel.CORS("*")` allows any origin, as `orbel.CORS()` did.
+  The choice to open the API to every site is written in the code.
+- **Breaking:** `r.ID()` panics on a route without `{id}`, where it gave 0: read another parameter with `r.Int`.
+- **Breaking:** `Route.Use`, `app.Version` and a route declared after the API served its first request panic, as
+  `app.Use` did: the middleware would never run, and the route would change the routes while requests read them.
+
 - **Breaking:** `problem.Newf` is removed: a constructor takes 2 parameters at most. Use `problem.New` with
   `fmt.Sprintf`.
 - **Breaking:** the package `data` is `store`, `data.Store[T]` is `store.Table[T]` (`store.NewTable[T]`),

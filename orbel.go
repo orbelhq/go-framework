@@ -152,6 +152,7 @@ func (a *App) Version(n int, routes func(r *Router, app *App)) {
 		panic(fmt.Sprintf("orbel: version %d is below 1 or declared twice", n))
 	}
 
+	a.mustDeclare("a version is declared")
 	a.versions[n] = true
 	routes(&Router{version: n, app: a}, a)
 }
