@@ -18,33 +18,33 @@ func execRunner(process *exec.Cmd) (string, int) {
 
 	process.Stdout = &output
 	process.Stderr = &output
-	err := process.Run()
 
-	exit, failed := errors.AsType[*exec.ExitError](err)
+	return exitOf(process.Run(), output.String())
+}
 
-	switch {
-	case failed:
-		return output.String(), exit.ExitCode()
-	case err != nil:
+// exitOf is the output and the exit code of a process that ended with err; a process that could not start answers
+// why, with 1.
+func exitOf(err error, output string) (string, int) {
+	if exit, failed := errors.AsType[*exec.ExitError](err); failed {
+		return output, exit.ExitCode()
+	}
+
+	if err != nil {
 		return err.Error(), 1
 	}
 
-	return output.String(), 0
+	return output, 0
 }
 
 // streamRunner runs a process with the input and output of the terminal.
 func streamRunner(process *exec.Cmd) (string, int) {
 	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
 
-	if err := process.Run(); err != nil {
-		if process.ProcessState != nil {
-			return "", process.ProcessState.ExitCode()
-		}
-
+	if err := process.Run(); err != nil && process.ProcessState == nil {
 		return err.Error(), 1
 	}
 
-	return "", 0
+	return "", process.ProcessState.ExitCode()
 }
 
 // A step of orbel check. gofmt -l lists the files to format and still exits with 0: its output fails it.
@@ -84,19 +84,41 @@ func (checkedAll) text() string {
 
 func runCheck(ctx context.Context, c *cli) (result, error) {
 	all := checkedAll{Passed: true}
+	steps := checkSteps(ctx)
 
-	for _, step := range checkSteps(ctx) {
-		result := c.check(step)
-		all.Passed = all.Passed && result.Passed
-		all.Steps = append(all.Steps, result)
+	var err error
 
-		if c.json {
-			continue
-		}
+	for i := 0; i < len(steps) && err == nil; i++ {
+		err = c.runStep(&all, steps[i])
+	}
 
-		if _, err := io.WriteString(c.out, result.text()); err != nil {
-			return nil, err
-		}
+	return all.outcome(err)
+}
+
+// runStep runs the step, adds it to all and shows it.
+func (c *cli) runStep(all *checkedAll, step step) error {
+	done := c.check(step)
+	all.Passed = all.Passed && done.Passed
+	all.Steps = append(all.Steps, done)
+
+	return c.show(done)
+}
+
+// show writes the line of a step as it ends; with -json, the steps come in the result only.
+func (c *cli) show(done checked) error {
+	if c.json {
+		return nil
+	}
+
+	_, err := io.WriteString(c.out, done.text())
+
+	return err
+}
+
+// outcome is the result of orbel check: err when a line could not be written, exit code 1 when a step failed.
+func (all checkedAll) outcome(err error) (result, error) {
+	if err != nil {
+		return nil, err
 	}
 
 	if !all.Passed {

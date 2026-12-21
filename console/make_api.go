@@ -35,16 +35,20 @@ type schema struct {
 	MaxEntries *float64          `json:"maxItems"`
 }
 
+// document is the part of an OpenAPI document that make api reads: the POST of each path.
 type document struct {
 	Paths map[string]struct {
-		Post *struct {
-			RequestBody struct {
-				Content map[string]struct {
-					Schema schema `json:"schema"`
-				} `json:"content"`
-			} `json:"requestBody"`
-		} `json:"post"`
+		Post *operation `json:"post"`
 	} `json:"paths"`
+}
+
+// operation is the part of an operation that make api reads: the schema of its JSON body.
+type operation struct {
+	RequestBody struct {
+		Content map[string]struct {
+			Schema schema `json:"schema"`
+		} `json:"content"`
+	} `json:"requestBody"`
 }
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
@@ -56,12 +60,12 @@ func runMakeAPI(_ context.Context, c *cli) (result, error) {
 		return nil, usage("%v. Usage: orbel make api openapi.json", err)
 	}
 
-	created, skipped, err := c.project.writeDomains(domains)
+	made, err := c.project.writeDomains(domains)
 	if err != nil {
 		return nil, err
 	}
 
-	return madeAPI{Created: created, Skipped: skipped}, nil
+	return made, nil
 }
 
 // madeAPI is the result of orbel make api: the domains it created and those already there.
@@ -90,22 +94,33 @@ func (p project) readDomains(file string) ([]domain, error) {
 	var domains []domain
 
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
-		post, match := doc.Paths[path].Post, resourcePath.FindStringSubmatch(path)
-
-		if post == nil || match == nil {
-			continue
-		}
-
-		body := post.RequestBody.Content["application/json"].Schema
-		version, _ := strconv.Atoi(match[1])
-
-		if d, err := newDomain(goName(noun.Singular(match[2])), schemaFields(body)); err == nil {
-			d.Version, d.Path = version, match[2]
-			domains = append(domains, d)
-		}
+		domains = append(domains, domainsAt(path, doc.Paths[path].Post)...)
 	}
 
 	return domains, nil
+}
+
+// domainsAt is the domain of a collection path such as /v1/products with a POST, none for the other paths.
+func domainsAt(path string, post *operation) []domain {
+	match := resourcePath.FindStringSubmatch(path)
+	if post == nil || match == nil {
+		return nil
+	}
+
+	return post.domains(match)
+}
+
+// domains is the domain of the operation at the path that match holds, none when its body gives no field.
+func (o operation) domains(match []string) []domain {
+	d, err := newDomain(goName(noun.Singular(match[2])), schemaFields(o.RequestBody.Content["application/json"].Schema))
+	if err != nil {
+		return nil
+	}
+
+	d.Version, _ = strconv.Atoi(match[1])
+	d.Path = match[2]
+
+	return []domain{d}
 }
 
 func (p project) readDocument(file string) (document, error) {
@@ -124,24 +139,40 @@ func (p project) readDocument(file string) (document, error) {
 }
 
 // writeDomains writes each domain that is not in internal/ yet.
-func (p project) writeDomains(domains []domain) (created, skipped []string, err error) {
-	created, skipped = []string{}, []string{}
+func (p project) writeDomains(domains []domain) (madeAPI, error) {
+	made := madeAPI{Created: []string{}, Skipped: []string{}}
 
-	for _, d := range domains {
-		if _, err := p.root.Stat(filepath.Join("internal", d.Package)); err == nil {
-			skipped = append(skipped, d.Package)
+	var err error
 
-			continue
-		}
-
-		if _, err := p.create(d); err != nil {
-			return created, skipped, err
-		}
-
-		created = append(created, d.Package)
+	for i := 0; i < len(domains) && err == nil; i++ {
+		err = p.addDomain(&made, domains[i])
 	}
 
-	return created, skipped, nil
+	return made, err
+}
+
+// addDomain writes the domain, or skips it when its package exists.
+func (p project) addDomain(made *madeAPI, d domain) error {
+	if p.exists(filepath.Join("internal", d.Package)) {
+		made.Skipped = append(made.Skipped, d.Package)
+
+		return nil
+	}
+
+	if _, err := p.create(d); err != nil {
+		return err
+	}
+
+	made.Created = append(made.Created, d.Package)
+
+	return nil
+}
+
+// exists tells whether the file or folder is in the project.
+func (p project) exists(file string) bool {
+	_, err := p.root.Stat(file)
+
+	return err == nil
 }
 
 func listOr(names []string, empty string) string {
@@ -157,25 +188,26 @@ func listOr(names []string, empty string) string {
 func (p project) addRoutes(version int, call string) error {
 	file := fmt.Sprintf("routes/v%d.go", version)
 
-	code, err := p.versionCode(file, version)
+	source, err := p.versionSource(file, version)
 	if err != nil {
 		return err
 	}
 
-	source, err := parseGo(file, code)
-	if err != nil {
+	if err := source.appendToFunction(fmt.Sprintf("V%d", version), call); err != nil {
 		return err
 	}
-
-	function := source.function(fmt.Sprintf("V%d", version))
-
-	if function == nil {
-		return fmt.Errorf("%s has no func V%d", file, version)
-	}
-
-	source.appendTo(function, call)
 
 	return p.writeSource(file, source)
+}
+
+// versionSource is the parsed code of the routes of the version.
+func (p project) versionSource(file string, version int) (*goSource, error) {
+	code, err := p.versionCode(file, version)
+	if err != nil {
+		return nil, err
+	}
+
+	return parseGo(file, code)
 }
 
 // versionCode is the code of the routes of the version, new when the file does not exist yet.

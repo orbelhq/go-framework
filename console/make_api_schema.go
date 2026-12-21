@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/internal/noun"
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
@@ -36,43 +35,57 @@ func schemaFields(body schema) []field {
 	var fields []field
 
 	for _, name := range slices.Sorted(maps.Keys(body.Properties)) {
-		if !noun.IsSnake(name) || name == "id" {
-			continue
-		}
-
-		property := body.Properties[name]
-		schemaType, nullable := property.kind()
-		kind, format := validation.FromSchema(schemaType, property.Format)
-		rule := cmp.Or(format.Rule(), kind.Rule())
-
-		f := field{Go: goName(name), JSON: name, Required: slices.Contains(body.Required, name), Nullable: nullable}
-		f.Type, f.Example = cmp.Or(goTypes[rule], "string"), property.example(rule)
-		f.Tag = strings.Join(slices.Concat(nullableRule(nullable), formatTag(format), property.bounds()), ",")
-		fields = append(fields, f)
+		fields = append(fields, body.field(name)...)
 	}
 
 	return fields
 }
 
+// field is the field of the property, none for a property that cannot be a field, such as id.
+func (s schema) field(name string) []field {
+	if !isFieldName(name) {
+		return nil
+	}
+
+	return []field{s.Properties[name].fieldOf(name, slices.Contains(s.Required, name))}
+}
+
+// fieldOf is the field that the property schema describes.
+func (s schema) fieldOf(name string, required bool) field {
+	schemaType, nullable := s.kind()
+	kind, format := validation.FromSchema(schemaType, s.Format)
+	rule := cmp.Or(format.Rule(), kind.Rule())
+
+	return field{
+		Go: goName(name), JSON: name, Required: required, Nullable: nullable,
+		Type: cmp.Or(goTypes[rule], "string"), Example: s.example(rule),
+		Tag: strings.Join(slices.Concat(nullableRule(nullable), formatTag(format), s.bounds()), ","),
+	}
+}
+
 // kind is the type of the schema without null, and whether null is allowed: "string" or ["string", "null"].
 func (s schema) kind() (string, bool) {
 	types, ok := s.Type.([]any)
-
 	if !ok {
 		types = []any{s.Type}
 	}
 
-	kind, nullable := "string", false
+	kind := "string"
 
 	for _, element := range types {
-		if name, ok := element.(string); ok && name == "null" {
-			nullable = true
-		} else if ok {
-			kind = name
-		}
+		kind = typeName(element, kind)
 	}
 
-	return kind, nullable
+	return kind, slices.Contains(types, any("null"))
+}
+
+// typeName is the name of a type of the schema other than null, or kind.
+func typeName(element any, kind string) string {
+	if name, ok := element.(string); ok && name != "null" {
+		return name
+	}
+
+	return kind
 }
 
 // formatTag is the validate tag of a format such as email; the other rules come from the Go type.
@@ -84,72 +97,110 @@ func formatTag(format validation.Format) []string {
 	return []string{format.Rule()}
 }
 
+// schemaBound is a bound of a schema and the rule that checks it.
+type schemaBound struct {
+	rule  string
+	value *float64
+}
+
+// tag is the validate tag of the bound, none when the schema does not set it.
+func (b schemaBound) tag() []string {
+	if b.value == nil {
+		return nil
+	}
+
+	return []string{b.rule + "=" + strconv.FormatFloat(*b.value, 'f', -1, 64)}
+}
+
 // bounds are the min, max and oneof rules of the schema, as validate tags.
 func (s schema) bounds() []string {
 	var rules []string
 
-	for _, bound := range []struct {
-		rule  string
-		value *float64
-	}{
+	for _, bound := range []schemaBound{
 		{"min", s.MinLength}, {"min", s.Minimum}, {"min", s.MinEntries},
 		{"max", s.MaxLength}, {"max", s.Maximum}, {"max", s.MaxEntries},
 	} {
-		if bound.value != nil {
-			rules = append(rules, bound.rule+"="+strconv.FormatFloat(*bound.value, 'f', -1, 64))
-		}
+		rules = append(rules, bound.tag()...)
 	}
 
-	if values := s.enum(); len(values) > 0 {
-		rules = append(rules, "oneof="+strings.Join(values, " "))
+	return append(rules, oneOfTag(s.enum())...)
+}
+
+// oneOfTag is the oneof rule of the values, none without values.
+func oneOfTag(values []string) []string {
+	if len(values) == 0 {
+		return nil
 	}
 
-	return rules
+	return []string{"oneof=" + strings.Join(values, " ")}
 }
 
 // enum is the values of the enum as text, when every one is a word or a finite number; nil otherwise, as a value
 // written in the generated code must never be code.
 func (s schema) enum() []string {
-	values := make([]string, len(s.Enum))
+	values := make([]string, 0, len(s.Enum))
 
-	for i, value := range s.Enum {
-		switch value := value.(type) {
-		case string:
-			if !enumText.MatchString(value) {
-				return nil
-			}
+	for _, value := range s.Enum {
+		values = append(values, enumValue(value)...)
+	}
 
-			values[i] = value
-		case float64:
-			values[i] = strconv.FormatFloat(value, 'f', -1, 64)
-		default:
-			return nil
-		}
+	if len(values) < len(s.Enum) {
+		return nil
 	}
 
 	return values
 }
 
+// enumValue is the text of a value of an enum, none when it cannot be written in code.
+func enumValue(value any) []string {
+	switch value := value.(type) {
+	case string:
+		return enumWord(value)
+	case float64:
+		return []string{strconv.FormatFloat(value, 'f', -1, 64)}
+	}
+
+	return nil
+}
+
+// enumWord is the word, none when it is not one.
+func enumWord(value string) []string {
+	if !enumText.MatchString(value) {
+		return nil
+	}
+
+	return []string{value}
+}
+
+// boundedExamples write the example of the rules that the bounds of the schema change.
+var boundedExamples = map[string]func(s schema) string{
+	"integer": func(s schema) string { return strconv.Itoa(int(within(1, s.Minimum, s.Maximum))) },
+	"numeric": func(s schema) string { return strconv.FormatFloat(within(1.5, s.Minimum, s.Maximum), 'f', -1, 64) },
+	"string": func(s schema) string {
+		return strconv.Quote(strings.Repeat("a", int(min(max(within(3, s.MinLength, s.MaxLength), 0), maxExample))))
+	},
+}
+
 // example is a Go value that passes the rules of the schema.
 func (s schema) example(rule string) string {
 	if values := s.enum(); len(values) > 0 {
-		if _, isText := s.Enum[0].(string); isText {
-			return strconv.Quote(values[0])
-		}
-
-		return values[0]
+		return s.enumExample(values[0])
 	}
 
-	switch rule {
-	case "integer":
-		return strconv.Itoa(int(within(1, s.Minimum, s.Maximum)))
-	case "numeric":
-		return strconv.FormatFloat(within(1.5, s.Minimum, s.Maximum), 'f', -1, 64)
-	case "string":
-		return strconv.Quote(strings.Repeat("a", int(min(max(within(3, s.MinLength, s.MaxLength), 0), maxExample))))
+	if write, ok := boundedExamples[rule]; ok {
+		return write(s)
 	}
 
 	return examples[rule]
+}
+
+// enumExample is the first value of the enum, quoted when it is text.
+func (s schema) enumExample(first string) string {
+	if _, isText := s.Enum[0].(string); isText {
+		return strconv.Quote(first)
+	}
+
+	return first
 }
 
 // within keeps value between the bounds that are set.

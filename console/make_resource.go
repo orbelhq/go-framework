@@ -41,56 +41,9 @@ type domain struct {
 	Version                                                                         int
 }
 
-// field is one field of the model: Tag holds its validate tag without required, which Required adds on creation.
-type field struct {
-	Go, Type, JSON, Tag, Example string
-	Required, Nullable           bool
-}
-
-// CreateType is the type of the field in CreateParams: a pointer when null is allowed.
-func (f field) CreateType() string {
-	if f.Nullable {
-		return "*" + f.Type
-	}
-
-	return f.Type
-}
-
-// UpdateType is the type of the field in UpdateParams, where every field is optional: a pointer, or a slice, or a
-// nullable.Value when null clears it.
-func (f field) UpdateType() string {
-	if f.Nullable {
-		return "nullable.Value[" + f.Type + "]"
-	}
-
-	if strings.HasPrefix(f.Type, "[]") {
-		return f.Type
-	}
-
-	return "*" + f.Type
-}
-
-// Omit is the json option that leaves a field out of UpdateParams when the client does not send it.
-func (f field) Omit() string {
-	if f.Nullable {
-		return "omitzero"
-	}
-
-	return "omitempty"
-}
-
 // Nullable tells whether a field of the domain takes null, which UpdateParams writes with nullable.Value.
 func (d domain) Nullable() bool {
 	return slices.ContainsFunc(d.Fields, func(f field) bool { return f.Nullable })
-}
-
-// CreateTag is the validate tag of the field in CreateParams.
-func (f field) CreateTag() string {
-	if f.Required {
-		return strings.Trim("required,"+f.Tag, ",")
-	}
-
-	return f.Tag
 }
 
 // madeResource is the result of orbel make resource.
@@ -145,59 +98,39 @@ func newDomain(name string, fields []field) (domain, error) {
 		return domain{}, fmt.Errorf("give a model in PascalCase and its fields, not %q", name)
 	}
 
+	return namedDomain(name, fields), nil
+}
+
+// namedDomain is the domain of the model name: Product gives the package products.
+func namedDomain(name string, fields []field) domain {
 	snake := strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}"))
-	d := domain{
+	singular := strings.ReplaceAll(snake, "_", " ")
+	variable := strings.ToLower(name[:1]) + name[1:]
+
+	return domain{
 		Name: name, Package: strings.ReplaceAll(noun.Plural(snake), "_", ""), Table: noun.Plural(snake),
-		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),
-		Variable: strings.ToLower(name[:1]) + name[1:], Fields: fields, Version: 1,
+		Singular: singular, Plural: noun.Plural(singular), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),
+		Variable: unreserved(variable), File: snake, A: article(singular) + " " + singular,
+		Routes: variable + "Routes", Fields: fields, Version: 1,
 	}
-	d.Plural, d.File, d.A = noun.Plural(d.Singular), snake, "a "+d.Singular
-	d.Routes = d.Variable + "Routes"
-
-	if strings.ContainsAny(snake[:1], "aeio") {
-		d.A = "an " + d.Singular
-	}
-
-	if token.IsKeyword(d.Variable) {
-		d.Variable = "item"
-	}
-
-	return d, nil
 }
 
-// parseFields reads name:string price:float.
-func parseFields(definitions []string) ([]field, error) {
-	var fields []field
-
-	for _, definition := range definitions {
-		json, kind, _ := strings.Cut(definition, ":")
-		types, ok := fieldTypes[kind]
-
-		if !ok || !noun.IsSnake(json) || json == "id" {
-			return nil, fmt.Errorf("%q is not a field such as name:string", definition)
-		}
-
-		fields = append(fields, field{
-			Go: goName(json), Type: types[0], JSON: json, Example: types[1], Required: true,
-		})
+// article is the indefinite article of the noun.
+func article(noun string) string {
+	if strings.ContainsAny(noun[:1], "aeio") {
+		return "an"
 	}
 
-	return fields, nil
+	return "a"
 }
 
-// goName turns user_id into UserID.
-func goName(snake string) string {
-	var name strings.Builder
-
-	for word := range strings.SplitSeq(snake, "_") {
-		if upper, ok := initialism[word]; ok {
-			name.WriteString(upper)
-		} else if word != "" {
-			name.WriteString(strings.ToUpper(word[:1]) + word[1:])
-		}
+// unreserved is the variable, or record when the variable is a Go keyword, such as type.
+func unreserved(variable string) string {
+	if token.IsKeyword(variable) {
+		return "record"
 	}
 
-	return name.String()
+	return variable
 }
 
 // create writes the domain in the Go module of the project and adds its routes to its version.
@@ -221,7 +154,7 @@ func (p project) create(d domain) ([]string, error) {
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
-	if _, err := p.root.Stat(dir); err == nil {
+	if p.exists(dir) {
 		return nil, fmt.Errorf("%s already exists", dir)
 	}
 
@@ -229,24 +162,47 @@ func (p project) writeDomain(d domain) ([]string, error) {
 		return nil, err
 	}
 
-	files := []string{}
+	targets := domainTargets(d, dir)
 
-	for _, stub := range [][2]string{
+	return targetFiles(targets), p.renderAll(d, targets)
+}
+
+// stubTarget is a stub and the file of the project it fills.
+type stubTarget struct {
+	stub string
+	file string
+}
+
+// domainTargets are the files of the domain in dir and in routes/.
+func domainTargets(d domain, dir string) []stubTarget {
+	return []stubTarget{
 		{"model", filepath.Join(dir, d.File+".go")}, {"params", filepath.Join(dir, "params.go")},
 		{"response", filepath.Join(dir, "response.go")}, {"handler", filepath.Join(dir, "handler.go")},
 		{"test", filepath.Join(dir, d.Package+"_test.go")},
 		{"routes", filepath.Join("routes", d.Table+".go")},
-	} {
-		path := stub[1]
+	}
+}
 
-		if err := p.render(d, stub[0], path); err != nil {
-			return files, err
-		}
+// targetFiles are the files of the targets.
+func targetFiles(targets []stubTarget) []string {
+	files := make([]string, len(targets))
 
-		files = append(files, path)
+	for i, target := range targets {
+		files[i] = target.file
 	}
 
-	return files, nil
+	return files
+}
+
+// renderAll writes each target until one fails.
+func (p project) renderAll(d domain, targets []stubTarget) error {
+	var err error
+
+	for i := 0; i < len(targets) && err == nil; i++ {
+		err = p.render(d, targets[i].stub, targets[i].file)
+	}
+
+	return err
 }
 
 // render writes the stub filled with the domain, formatted, at the path of the project.
@@ -267,13 +223,28 @@ func (p project) module() (string, error) {
 		return "", err
 	}
 
-	for line := range strings.SplitSeq(string(content), "\n") {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
-			name, _, _ = strings.Cut(name, "//")
+	return moduleOf(strings.Split(string(content), "\n"))
+}
 
-			return strings.Trim(strings.TrimSpace(name), `"`), nil
-		}
+// moduleOf is the path that the module line of go.mod names.
+func moduleOf(lines []string) (string, error) {
+	index := slices.IndexFunc(lines, isModuleLine)
+	if index < 0 {
+		return "", errors.New("go.mod names no module")
 	}
 
-	return "", errors.New("go.mod names no module")
+	return modulePath(lines[index]), nil
+}
+
+// isModuleLine tells whether the line of go.mod is its module line.
+func isModuleLine(line string) bool {
+	return strings.HasPrefix(strings.TrimSpace(line), "module ")
+}
+
+// modulePath is the path of the module line, without its comment and quotes.
+func modulePath(line string) string {
+	name := strings.TrimPrefix(strings.TrimSpace(line), "module ")
+	name, _, _ = strings.Cut(name, "//")
+
+	return strings.Trim(strings.TrimSpace(name), `"`)
 }

@@ -26,7 +26,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- MCP `tools/list` answers an empty list, not `null`, to an agent that may call no tool.
+- MCP `tools/list` answers an empty list, not `null`, to an agent that may call no tool, in `orbel mcp` too.
+- `make resource` names the variable of a model named after a Go keyword (`Type`) `record`, not the vague `item`
+  that `internal/strictlint` refuses in the project.
 - A SQL table name is quoted in every statement, as its columns already were: a model whose table is a reserved
   word (`order`) works.
 - `Table.First` and the `unique` rule read at most one or two rows, without `COUNT(*)` over every matching row.
