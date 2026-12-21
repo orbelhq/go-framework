@@ -17,7 +17,7 @@ func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
 		}
 
 		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/ping", func(*orbel.Request) (any, error) { return orbel.JSON{"pong": true}, nil })
+			orbel.Get(r, "/ping", func(*orbel.Request, orbel.None) (any, error) { return orbel.JSON{"pong": true}, nil })
 		})
 		app.Deprecate(1, day(2026, time.December, 20), day(2027, time.July, 1))
 

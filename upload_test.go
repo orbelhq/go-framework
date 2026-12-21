@@ -39,18 +39,17 @@ func avatars(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		r.Post("/avatars", func(r *orbel.Request) (any, error) {
-			in := orbel.Input[Avatar](r)
+		orbel.Post(r, "/avatars", func(r *orbel.Request, in Avatar) (any, error) {
 			path, err := app.Upload(in.Avatar, "avatars")
 
 			return orbel.JSON{"name": in.Name, "rank": in.Rank, "path": path}, err
-		}).Input(Avatar{})
-		r.Post("/documents", func(r *orbel.Request) (any, error) {
-			return app.Upload(orbel.Input[Attachment](r).File, "documents")
-		}).Input(Attachment{})
-		r.Post("/files", func(r *orbel.Request) (any, error) {
-			return app.Upload(orbel.Input[Attachment](r).File, "Bad Folder")
-		}).Input(Attachment{})
+		})
+		orbel.Post(r, "/documents", func(r *orbel.Request, in Attachment) (any, error) {
+			return app.Upload(in.File, "documents")
+		})
+		orbel.Post(r, "/files", func(r *orbel.Request, in Attachment) (any, error) {
+			return app.Upload(in.File, "Bad Folder")
+		})
 	})
 
 	return app, nil

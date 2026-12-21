@@ -43,17 +43,21 @@ func edges(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/infinite", func(*orbel.Request) (any, error) { return orbel.JSON{"ratio": math.Inf(1)}, nil })
-		r.Get("/infinite-problem", func(*orbel.Request) (any, error) {
+		orbel.Get(r, "/infinite", func(*orbel.Request, orbel.None) (any, error) {
+			return orbel.JSON{"ratio": math.Inf(1)}, nil
+		})
+		orbel.Get(r, "/infinite-problem", func(*orbel.Request, orbel.None) (any, error) {
 			taken := problem.New(http.StatusConflict, "Taken.")
 			taken.Extensions = map[string]any{"ratio": math.Inf(1)}
 
 			return nil, taken
 		})
-		r.Delete("/sessions/current", func(r *orbel.Request) (any, error) { return nil, r.CheckPrecondition(nil) })
-		r.Post("/coupons", func(r *orbel.Request) (any, error) {
-			return orbel.JSON{"code": orbel.Input[Coupon](r).Code}, nil
-		}).Input(Coupon{})
+		orbel.Delete(r, "/sessions/current", func(r *orbel.Request, _ orbel.None) (any, error) {
+			return nil, r.CheckPrecondition(nil)
+		})
+		orbel.Post(r, "/coupons", func(r *orbel.Request, in Coupon) (any, error) {
+			return orbel.JSON{"code": in.Code}, nil
+		})
 	})
 
 	return app, nil
@@ -160,7 +164,7 @@ func numbers(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Post("/numbers", func(r *orbel.Request) (any, error) { return orbel.Input[Price](r), nil }).Input(Price{})
+		orbel.Post(r, "/numbers", func(r *orbel.Request, in Price) (any, error) { return in, nil })
 	})
 
 	return app, nil

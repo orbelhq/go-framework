@@ -32,13 +32,13 @@ orbel serve
 
 Without the orbel command, `git clone https://github.com/orbelhq/go my-api`, then `go run ./cmd/orbel serve`.
 
-A route is one line in `routes/users.go`, with the struct of its input:
+A route is one line in `routes/users.go`:
 
 ```go
-r.Post("/users", user.Create).
-	Summary("Create a user").
-	Input(users.CreateParams{})
+orbel.Post(r, "/users", user.Create).Summary("Create a user")
 ```
+
+Its handler takes the struct of its input, validated before the call:
 
 ```go
 type CreateParams struct {
@@ -47,11 +47,9 @@ type CreateParams struct {
 }
 ```
 
-and its handler returns a response:
-
 ```go
-func (h *Handler) Create(r *orbel.Request) (any, error) {
-	user, err := h.users.Create(r.Context(), orbel.Input[CreateParams](r))
+func (h *Handler) Create(r *orbel.Request, params CreateParams) (*orbel.Response, error) {
+	user, err := h.users.Create(r.Context(), params)
 	if err != nil {
 		return nil, err
 	}

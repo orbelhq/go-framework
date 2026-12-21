@@ -49,8 +49,18 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - In `data`: `data.Paginated[T]` is `data.Page[T]`, whose `Page` field is `Request`; the page asked,
   `data.Page`, is `data.PageRequest` (`r.Page()` returns it); `data.DefaultSize` and `data.MaxSize` are
   `data.DefaultPageSize` and `data.MaxPageSize`; `store.Get(ctx, id)` is `store.Find(ctx, id)`.
-- A route that answers a page adds `.Paginated()`: `r.Get("/users", user.List).Paginated()`; without it,
-  `r.Page()` is the first page of 20 whatever the query says.
+- Routes are declared by typed handlers: `orbel.Get(r, "/users/{id}", user.Get)` replaces
+  `r.Get("/users/{id}", user.Get)`, and likewise `orbel.Post`, `Put`, `Patch` and `Delete`. A handler takes its
+  validated input and returns its output: `func (h *Handler) Create(r *orbel.Request, params CreateParams)
+  (*orbel.Response, error)`. `.Input(...)` and `orbel.Input[T](r)` are gone: the type of `params` gives the
+  rules. A handler without input takes `orbel.None` (`func (h *Handler) Get(r *orbel.Request, _ orbel.None)
+  (Response, error)`), and one that answers 204 returns `orbel.None{}`; a nil pointer also answers 204.
+- `.Paginated()` is gone: a handler that returns a `data.Page[T]` answers a page, reads `?page=` and `?per_page=`
+  and documents them; any other route leaves them to its input. `Returns(example)` only gives the example: the
+  schema of the response comes from the output type of the handler, or from the example for `any` and
+  `*orbel.Response`.
+- `orbel.Handler` is gone: a handler is an `orbel.HandlerFunc[In, Out]`. Regenerate a resource with
+  `orbel make resource` to see the new handler and routes.
 - A `PATCH`, `PUT` or `DELETE` that must honour `If-Match` reads the resource and calls
   `r.CheckPrecondition(NewResponse(user))` before it changes it (see the handler of `make resource`).
 - `users.Paginate(ctx, r.Page(), map[string]any{"name": name, "sort": sort})` becomes

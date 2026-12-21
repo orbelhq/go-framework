@@ -19,7 +19,7 @@ func trace(name string) orbel.Middleware {
 	}
 }
 
-func ok(*orbel.Request) (any, error) {
+func ok(*orbel.Request, orbel.None) (any, error) {
 	return orbel.JSON{"ok": true}, nil
 }
 
@@ -31,17 +31,19 @@ func grouped(cfg orbel.Config) (*orbel.App, error) {
 
 	app.Use(trace("app"))
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/open", ok)
+		orbel.Get(r, "/open", ok)
 		r.Use(trace("router"))
-		r.Get("/public", ok).Use(trace("route"))
+		orbel.Get(r, "/public", ok).Use(trace("route"))
 		r.Group("/admin/", func(admin *orbel.Router) {
 			admin.Use(trace("admin"))
-			admin.Get("/stats", ok).MCP()
+			orbel.Get(admin, "/stats", ok).MCP()
 			admin.Group("reports", func(reports *orbel.Router) {
-				reports.Get("/{id}", func(r *orbel.Request) (any, error) { return orbel.JSON{"id": r.ID()}, nil })
+				orbel.Get(reports, "/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
+					return orbel.JSON{"id": r.ID()}, nil
+				})
 			})
 		})
-		r.Get("/after", ok)
+		orbel.Get(r, "/after", ok)
 	})
 
 	return app, nil
@@ -97,7 +99,7 @@ func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
 		}
 
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/stats", ok).MCP().Use(refuse)
+			orbel.Get(r, "/stats", ok).MCP().Use(refuse)
 		})
 
 		return app, nil
@@ -118,8 +120,8 @@ func TestEachThrottleCountsOnItsOwn(t *testing.T) {
 
 		app.Use(app.Throttle("api", 10, time.Minute))
 		app.Version(1, func(r *orbel.Router, app *orbel.App) {
-			r.Post("/login", ok).Use(app.Throttle("login", 2, time.Minute))
-			r.Get("/home", ok)
+			orbel.Post(r, "/login", ok).Use(app.Throttle("login", 2, time.Minute))
+			orbel.Get(r, "/home", ok)
 		})
 
 		return app, nil
@@ -162,7 +164,7 @@ func TestARouteMiddlewareIsBuiltOnce(t *testing.T) {
 		}
 
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/home", func(*orbel.Request) (any, error) { return "home", nil }).Use(counted)
+			orbel.Get(r, "/home", func(*orbel.Request, orbel.None) (any, error) { return "home", nil }).Use(counted)
 		})
 
 		return app, nil

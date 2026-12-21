@@ -16,22 +16,22 @@ func NewHandler(storage *data.Storage) *Handler {
 }
 
 // List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
-func (h *Handler) List(r *orbel.Request) (any, error) {
+func (h *Handler) List(r *orbel.Request, _ orbel.None) (data.Page[Response], error) {
 	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), nil)
 
 	return data.MapPage({{.Package}}, NewResponse), err
 }
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
-func (h *Handler) Get(r *orbel.Request) (any, error) {
+func (h *Handler) Get(r *orbel.Request, _ orbel.None) (Response, error) {
 	{{.Variable}}, err := h.{{.Package}}.Find(r.Context(), r.ID())
 
 	return NewResponse({{.Variable}}), err
 }
 
 // Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body, answers 201 with its Location.
-func (h *Handler) Create(r *orbel.Request) (any, error) {
-	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), orbel.Input[CreateParams](r))
+func (h *Handler) Create(r *orbel.Request, params CreateParams) (*orbel.Response, error) {
+	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), params)
 	if err != nil {
 		return nil, err
 	}
@@ -40,23 +40,23 @@ func (h *Handler) Create(r *orbel.Request) (any, error) {
 }
 
 // Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent, unless If-Match names another version.
-func (h *Handler) Update(r *orbel.Request) (any, error) {
+func (h *Handler) Update(r *orbel.Request, params UpdateParams) (Response, error) {
 	if err := h.unchanged(r); err != nil {
-		return nil, err
+		return Response{}, err
 	}
 
-	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), orbel.Input[UpdateParams](r))
+	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), params)
 
 	return NewResponse({{.Variable}}), err
 }
 
 // Delete answers DELETE /v{{.Version}}/{{.Path}}/1: deletes the {{.Singular}}, answers 204.
-func (h *Handler) Delete(r *orbel.Request) (any, error) {
+func (h *Handler) Delete(r *orbel.Request, _ orbel.None) (orbel.None, error) {
 	if err := h.unchanged(r); err != nil {
-		return nil, err
+		return orbel.None{}, err
 	}
 
-	return nil, h.{{.Package}}.Delete(r.Context(), r.ID())
+	return orbel.None{}, h.{{.Package}}.Delete(r.Context(), r.ID())
 }
 
 // unchanged answers 412 when the If-Match of the request does not name the {{.Singular}} as GET answers it now.

@@ -20,7 +20,7 @@ func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users", func(*orbel.Request) (any, error) { return nil, nil })
+		orbel.Get(r, "/users", func(*orbel.Request, orbel.None) (any, error) { return nil, nil })
 	})
 
 	var out bytes.Buffer

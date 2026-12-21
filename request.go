@@ -11,8 +11,8 @@ import (
 	"github.com/orbelhq/go-framework/problem"
 )
 
-// Request is what a handler receives: the HTTP request, with its path parameters in PathValue, its validated
-// input (read with orbel.Input) and its page.
+// Request is what a handler receives beside its input: the HTTP request, with its path parameters in PathValue,
+// and its page.
 type Request struct {
 	*http.Request
 
@@ -41,24 +41,9 @@ func (r *Request) Int(name string) int {
 	return number
 }
 
-// Page is the page asked by ?page=2&per_page=20 on a route declared Paginated: 20 items by default, 100 at most.
+// Page is the page asked by ?page=2&per_page=20 on a route that answers a data.Page: 20 items by default, 100 at most.
 func (r *Request) Page() data.PageRequest {
 	return r.page
-}
-
-// Input is the validated input of the route, the struct that the route declares with Input:
-//
-//	params := orbel.Input[users.CreateParams](r)
-//
-// It panics when the route declares no input of this type.
-func Input[T any](r *Request) T {
-	input, ok := r.input.(T)
-
-	if !ok {
-		panic(fmt.Sprintf("orbel: %s %s declares no input of type %T", r.Method, r.URL.Path, *new(T)))
-	}
-
-	return input
 }
 
 // readPage reads ?page= and ?per_page= of a paginated route, and answers 400 for a page out of range.

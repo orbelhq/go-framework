@@ -12,8 +12,8 @@ import (
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-// Handler answers a route: it returns what goes in {"data": ...}, or an error.
-type Handler func(r *Request) (any, error)
+// handler answers a route: the typed handler wrapped by declare, which returns what goes in {"data": ...}.
+type handler func(r *Request) (any, error)
 
 // Router declares the routes of one version of the API, served under /v{n}.
 type Router struct {
@@ -28,7 +28,9 @@ type Route struct {
 	Method          string
 	Path            string
 	Version         int
-	handler         Handler
+	handler         handler
+	function        any
+	output          reflect.Type
 	summary         string
 	rules           validation.Rules
 	input           *binder
@@ -43,36 +45,11 @@ type Route struct {
 	chain           http.Handler
 }
 
-// Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
-func (r *Router) Get(path string, handler Handler) *Route {
-	return r.add(http.MethodGet, path, handler)
-}
-
-// Post declares a POST route; a handler that creates a resource returns orbel.Created, for 201 with its Location.
-func (r *Router) Post(path string, handler Handler) *Route {
-	return r.add(http.MethodPost, path, handler)
-}
-
-// Put declares a PUT route.
-func (r *Router) Put(path string, handler Handler) *Route {
-	return r.add(http.MethodPut, path, handler)
-}
-
-// Patch declares a PATCH route.
-func (r *Router) Patch(path string, handler Handler) *Route {
-	return r.add(http.MethodPatch, path, handler)
-}
-
-// Delete declares a DELETE route; a handler that returns nil answers 204.
-func (r *Router) Delete(path string, handler Handler) *Route {
-	return r.add(http.MethodDelete, path, handler)
-}
-
 // Group declares routes under a prefix, with the middlewares of the router and those the group adds with Use:
 //
 //	r.Group("/admin", func(admin *orbel.Router) {
 //		admin.Use(adminOnly)
-//		admin.Get("/stats", stats.Show) // GET /v1/admin/stats
+//		orbel.Get(admin, "/stats", stats.Show) // GET /v1/admin/stats
 //	})
 func (r *Router) Group(prefix string, routes func(group *Router)) {
 	routes(&Router{
@@ -87,10 +64,10 @@ func (r *Router) Use(middlewares ...Middleware) {
 	r.middlewares = append(r.middlewares, middlewares...)
 }
 
-func (r *Router) add(method, path string, handler Handler) *Route {
+func (r *Router) add(method, path string, serve handler) *Route {
 	full := fmt.Sprintf("/v%d%s/%s", r.version, r.prefix, strings.Trim(path, "/"))
 	route := &Route{
-		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler, app: r.app,
+		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: serve, app: r.app,
 		middlewares: slices.Clone(r.middlewares),
 	}
 	route.segments = compilePath(route.Path)
@@ -99,17 +76,8 @@ func (r *Router) add(method, path string, handler Handler) *Route {
 	return route
 }
 
-// Paginated declares that the route answers a page: it reads ?page= and ?per_page=, which the handler gets with
-// r.Page() and the OpenAPI document and the MCP tool declare. A page out of range answers 400. Another route never
-// reads them, so its input may have a field named page.
-func (route *Route) Paginated() *Route {
-	route.paginated = true
-
-	return route
-}
-
 // Use adds middlewares around this route only, inside those of app.Use and of its router, the first one
-// outermost: r.Post("/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)).
+// outermost: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)).
 func (route *Route) Use(middlewares ...Middleware) *Route {
 	route.middlewares = append(route.middlewares, middlewares...)
 
@@ -123,15 +91,10 @@ func (route *Route) Summary(summary string) *Route {
 	return route
 }
 
-// Input declares the input of the route, a struct with validate tags: the JSON body, or the query string of a
-// GET. Its fields are validated, an invalid input answers 422, and the handler reads it with orbel.Input:
-//
-//	r.Post("/users", user.Create).Input(users.CreateParams{})
-func (route *Route) Input(input any) *Route {
-	route.rules = validation.RulesOf(input)
-	route.input = newBinder(reflect.TypeOf(input))
-
-	return route
+// setInput reads the rules and the binding plan of the input struct of a typed handler.
+func (route *Route) setInput(input reflect.Type) {
+	route.rules = validation.RulesOf(reflect.Zero(input).Interface())
+	route.input = newBinder(input)
 }
 
 // Description tells what a route does, for orbel routes.
@@ -147,7 +110,7 @@ type Description struct {
 
 // Describe tells what the route does, for orbel routes.
 func (route *Route) Describe() Description {
-	name := runtime.FuncForPC(reflect.ValueOf(route.handler).Pointer()).Name()
+	name := runtime.FuncForPC(reflect.ValueOf(route.function).Pointer()).Name()
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)
 

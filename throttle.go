@@ -24,14 +24,14 @@ type RateCounter interface {
 }
 
 // Throttle limits each client, by IP address, to a number of requests per window: app.Use(app.Throttle("api", 60,
-// time.Minute)), or on one route: r.Post("/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)). The name
-// keys the counts of this Throttle, apart from the others, in the counter that instances of the API share: keep it
+// time.Minute)), or on one route: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)). The
+// name keys the counts of this Throttle, apart from the others, in the counter that instances of the API share: keep it
 // when the code moves. Behind a load balancer, TRUSTED_PROXIES names it, so that each client is counted by its own
 // address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit, the API answers 429
-// with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers.
-// The requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request
-// answers 500 and the error is logged. Throttle panics on a name that is not snake_case or already taken, on
-// fewer than one request and on a window that is not a whole number of seconds.
+// with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The
+// requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request answers
+// 500 and the error is logged. Throttle panics on a name that is not snake_case or already taken, on fewer than one
+// request and on a window that is not a whole number of seconds.
 func (a *App) Throttle(name string, requests int, window time.Duration) Middleware {
 	switch {
 	case !noun.IsSnake(name):

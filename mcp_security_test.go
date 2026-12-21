@@ -42,14 +42,14 @@ func guarded(cfg orbel.Config) (*orbel.App, error) {
 		})
 	})
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Post("/admin/reset", func(*orbel.Request) (any, error) { return "reset", nil }).MCP()
-		r.Get("/me", func(r *orbel.Request) (any, error) {
+		orbel.Post(r, "/admin/reset", func(*orbel.Request, orbel.None) (any, error) { return "reset", nil }).MCP()
+		orbel.Get(r, "/me", func(r *orbel.Request, _ orbel.None) (any, error) {
 			var me orbel.JSON
 
 			return me, r.Session().Decode(&me)
 		}).RequireSession().MCP()
-		r.Get("/report", func(*orbel.Request) (any, error) { return strings.Repeat("a", 4096), nil }).MCP()
-		r.Get("/private", func(*orbel.Request) (any, error) { return "not a tool", nil })
+		orbel.Get(r, "/report", func(*orbel.Request, orbel.None) (any, error) { return strings.Repeat("a", 4096), nil }).MCP()
+		orbel.Get(r, "/private", func(*orbel.Request, orbel.None) (any, error) { return "not a tool", nil })
 	})
 
 	return app, nil

@@ -74,7 +74,7 @@ func echo(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Post("/echo", func(r *orbel.Request) (any, error) {
+		orbel.Post(r, "/echo", func(r *orbel.Request, _ orbel.None) (any, error) {
 			return orbel.JSON{"a": r.Header.Get("A"), "b": r.Header.Get("B")}, nil
 		})
 	})

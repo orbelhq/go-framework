@@ -62,9 +62,11 @@ func vault(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/vault/{id}", func(*orbel.Request) (any, error) { return orbel.JSON{"pin": "4242"}, nil }).RequireSession()
-		r.Delete("/vault/{id}", func(*orbel.Request) (any, error) { return nil, nil })
-		r.Put("/notes", func(*orbel.Request) (any, error) { return nil, nil })
+		orbel.Get(r, "/vault/{id}", func(*orbel.Request, orbel.None) (any, error) {
+			return orbel.JSON{"pin": "4242"}, nil
+		}).RequireSession()
+		orbel.Delete(r, "/vault/{id}", func(*orbel.Request, orbel.None) (any, error) { return nil, nil })
+		orbel.Put(r, "/notes", func(*orbel.Request, orbel.None) (any, error) { return nil, nil })
 	})
 
 	return app, nil

@@ -55,10 +55,6 @@ func (r *Response) WithCookie(cookie *http.Cookie) *Response {
 func responseOf(result any) *Response {
 	switch typed := result.(type) {
 	case *Response:
-		if typed == nil {
-			return &Response{}
-		}
-
 		return typed
 	case Response:
 		return &typed

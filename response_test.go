@@ -17,16 +17,16 @@ func responses(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Post("/notes", func(r *orbel.Request) (any, error) {
+		orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (any, error) {
 			return orbel.Created(r.Location(7), orbel.JSON{"id": 7}), nil
 		})
-		r.Post("/jobs", func(*orbel.Request) (any, error) {
+		orbel.Post(r, "/jobs", func(*orbel.Request, orbel.None) (any, error) {
 			return orbel.Response{Status: http.StatusAccepted, Data: orbel.JSON{"queued": true}}, nil
 		})
-		r.Put("/flags", func(*orbel.Request) (any, error) {
+		orbel.Put(r, "/flags", func(*orbel.Request, orbel.None) (any, error) {
 			return (*orbel.Response)(nil), nil
 		})
-		r.Post("/logout", func(*orbel.Request) (any, error) {
+		orbel.Post(r, "/logout", func(*orbel.Request, orbel.None) (any, error) {
 			cookie := &http.Cookie{
 				Name: "seen", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 			}
@@ -41,12 +41,12 @@ func responses(cfg orbel.Config) (*orbel.App, error) {
 
 // ratioRoutes answer a value that encoding/json cannot encode.
 func ratioRoutes(r *orbel.Router) {
-	r.Get("/ratio", func(*orbel.Request) (any, error) {
+	orbel.Get(r, "/ratio", func(*orbel.Request, orbel.None) (any, error) {
 		return orbel.Created("/v1/ratio", orbel.JSON{"value": math.Inf(1)}).WithCookie(&http.Cookie{
 			Name: "a", Value: "1", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		}), nil
 	})
-	r.Patch("/ratio", func(r *orbel.Request) (any, error) {
+	orbel.Patch(r, "/ratio", func(r *orbel.Request, _ orbel.None) (any, error) {
 		return nil, r.CheckPrecondition(orbel.JSON{"value": math.Inf(1)})
 	})
 }

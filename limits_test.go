@@ -24,10 +24,10 @@ func limits(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/items", func(*orbel.Request) (any, error) { return []string{}, nil }).Returns([]Label{})
-		r.Post("/pings", func(*orbel.Request) (any, error) { return orbel.JSON{"name": "pong"}, nil })
-		r.Post("/labels", func(*orbel.Request) (any, error) { return orbel.JSON{"id": nil}, nil }).Input(Label{})
-		r.Get("/text/{size}", func(r *orbel.Request) (any, error) {
+		orbel.Get(r, "/items", func(*orbel.Request, orbel.None) (any, error) { return []string{}, nil }).Returns([]Label{})
+		orbel.Post(r, "/pings", func(*orbel.Request, orbel.None) (any, error) { return orbel.JSON{"name": "pong"}, nil })
+		orbel.Post(r, "/labels", func(_ *orbel.Request, _ Label) (any, error) { return orbel.JSON{"id": nil}, nil })
+		orbel.Get(r, "/text/{size}", func(r *orbel.Request, _ orbel.None) (any, error) {
 			return strings.Repeat("a", r.Int("size")), nil
 		})
 	})

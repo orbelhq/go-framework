@@ -11,11 +11,12 @@ import (
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-// Returns documents the response of the route in the OpenAPI document with an example: its schema is read from
-// the example. A route declared Paginated documents the items of its page, with its meta:
+// Returns gives the example of the response of the route in the OpenAPI document. The schema comes from the
+// output type of the handler, or from the example when the handler returns any or a *Response. A handler that
+// answers a data.Page documents the items of its page, with its meta, and takes the items as example:
 //
-//	r.Get("/users/{id}", user.Get).Returns(users.Response{ID: 1, Name: "Ada"})
-//	r.Get("/users", user.List).Paginated().Returns([]users.Response{{ID: 1, Name: "Ada"}})
+//	orbel.Get(r, "/users/{id}", user.Get).Returns(users.Response{ID: 1, Name: "Ada"})
+//	orbel.Get(r, "/users", user.List).Returns([]users.Response{{ID: 1, Name: "Ada"}})
 func (route *Route) Returns(example any) *Route {
 	route.example = example
 
@@ -30,25 +31,28 @@ func pageParameters() map[string]JSON {
 	}
 }
 
-// responseSchema is the schema of the data envelope of the example, nil without example or for a type that JSON
-// cannot hold. The schema comes from the Go type of the example, never from its values: a nil pointer is the
-// nullable schema of what it points to, an empty slice still has its items. The example itself is given as is.
+// responseSchema is the schema of the data envelope, nil when neither the output of the handler nor an example
+// tells it, or for a type that JSON cannot hold. The schema comes from the Go type of the output, else of the
+// example, never from its values: a nil pointer is the nullable schema of what it points to, an empty slice still
+// has its items. The example itself is given as is.
 func (route *Route) responseSchema() JSON {
-	if route.example == nil {
-		return nil
+	value := reflect.ValueOf(route.example)
+
+	if route.output != nil {
+		value = reflect.Zero(route.output)
 	}
 
-	value := reflect.ValueOf(route.example)
+	if !value.IsValid() {
+		return nil
+	}
 
 	schema, ok := valueSchema(value, map[reflect.Type]bool{})
 	if !ok {
 		return nil
 	}
 
-	if sample, ok := decoded(route.example); ok && value.Kind() != reflect.Slice {
-		schema["examples"] = []any{sample}
-	} else if items, isList := sample.([]any); ok && isList && len(items) > 0 {
-		schema["items"].(JSON)["examples"] = []any{items[0]}
+	if route.example != nil {
+		addExample(schema, route.example)
 	}
 
 	properties := JSON{"data": schema}
@@ -58,6 +62,21 @@ func (route *Route) responseSchema() JSON {
 	}
 
 	return JSON{"type": "object", "properties": properties}
+}
+
+// addExample gives the schema its example, or the first item of a list to the schema of its items.
+func addExample(schema JSON, example any) {
+	sample, ok := decoded(example)
+	items, _ := sample.([]any)
+
+	switch {
+	case ok && reflect.ValueOf(example).Kind() != reflect.Slice:
+		schema["examples"] = []any{sample}
+	case ok && len(items) > 0:
+		if itemSchema, hasItems := schema["items"].(JSON); hasItems {
+			itemSchema["examples"] = []any{items[0]}
+		}
+	}
 }
 
 // decoded is the example as JSON reads it back, for the examples of the schema.

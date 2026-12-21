@@ -58,12 +58,6 @@ func TestErrorsAreProblemDetails(t *testing.T) {
 	want(t, client.Get("/v1/panic"), 500, body("detail", nil), header("X-Content-Type-Options", "nosniff"))
 }
 
-func TestReadingAnInputTheRouteDoesNotDeclareIsAnError(t *testing.T) {
-	client := orbeltest.New(t, api)
-
-	want(t, client.Get("/v1/wrong-input"), http.StatusInternalServerError)
-}
-
 func TestDebugShowsTheMessageOfAnInternalError(t *testing.T) {
 	t.Setenv("APP_DEBUG", "true")
 	t.Setenv("APP_ENV", "local")
@@ -77,7 +71,7 @@ func TestAnAbortedHandlerStillAbortsTheConnection(t *testing.T) {
 	for _, abort := range []error{http.ErrAbortHandler, fmt.Errorf("client gone: %w", http.ErrAbortHandler)} {
 		app := built(t, orbel.New)
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			r.Get("/abort", func(*orbel.Request) (any, error) { panic(abort) })
+			orbel.Get(r, "/abort", func(*orbel.Request, orbel.None) (any, error) { panic(abort) })
 		})
 
 		aborts(t, app)
@@ -111,10 +105,10 @@ func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
 		}
 
 		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			measure := func(r *orbel.Request) (any, error) { return orbel.Input[Measure](r), nil }
+			measure := func(_ *orbel.Request, in Measure) (any, error) { return in, nil }
 
-			r.Get("/measures", measure).Input(Measure{})
-			r.Post("/measures", measure).Input(Measure{})
+			orbel.Get(r, "/measures", measure)
+			orbel.Post(r, "/measures", measure)
 		})
 
 		return app, nil
@@ -162,11 +156,11 @@ func TestTheCauseOfAServerProblemIsLoggedNotShown(t *testing.T) {
 
 // causedRoutes answer problems with a cause: a 503 whose cause is logged, a 409 whose cause is not.
 func causedRoutes(r *orbel.Router, _ *orbel.App) {
-	r.Get("/busy", func(*orbel.Request) (any, error) {
+	orbel.Get(r, "/busy", func(*orbel.Request, orbel.None) (any, error) {
 		return nil, problem.New(http.StatusServiceUnavailable, "Try again later.").
 			WithHeader("Retry-After", "30").WithCause(errors.New("the disk is full"))
 	})
-	r.Get("/taken", func(*orbel.Request) (any, error) {
+	orbel.Get(r, "/taken", func(*orbel.Request, orbel.None) (any, error) {
 		return nil, problem.New(http.StatusConflict, "Taken.").WithCause(errors.New("unique email"))
 	})
 }

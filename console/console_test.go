@@ -12,7 +12,7 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func show(*orbel.Request) (any, error) { return nil, nil }
+func show(*orbel.Request, query) (any, error) { return nil, nil }
 
 // query is the input of the route of the tests.
 type query struct {
@@ -26,7 +26,7 @@ func app(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users/{id}", show).Summary("Show a user").Input(query{})
+		orbel.Get(r, "/users/{id}", show).Summary("Show a user")
 	})
 
 	return app, nil

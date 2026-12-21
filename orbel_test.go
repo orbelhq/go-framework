@@ -65,45 +65,44 @@ func api(cfg orbel.Config) (*orbel.App, error) {
 
 // userRoutes are the routes of the users, stored in a JSON table.
 func userRoutes(r *orbel.Router, users *data.Store[User]) {
-	r.Get("/users", func(r *orbel.Request) (any, error) {
-		params := orbel.Input[ListParams](r)
+	orbel.Get(r, "/users", func(r *orbel.Request, params ListParams) (data.Page[UserResponse], error) {
 		page, err := users.Paginate(r.Context(), r.Page(), UserFilter{Name: params.Name}, data.SortBy(params.Sort))
 
 		return data.MapPage(page, newResponse), err
-	}).Input(ListParams{}).Paginated()
-	r.Get("/users/{id}", func(r *orbel.Request) (any, error) {
+	})
+	orbel.Get(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (UserResponse, error) {
 		user, err := users.Find(r.Context(), r.ID())
 
 		return newResponse(user), err
 	}).Summary("Show a user")
-	r.Post("/users", func(r *orbel.Request) (any, error) {
-		user, err := users.Create(r.Context(), orbel.Input[CreateParams](r))
+	orbel.Post(r, "/users", func(r *orbel.Request, params CreateParams) (*orbel.Response, error) {
+		user, err := users.Create(r.Context(), params)
 		if err != nil {
 			return nil, err
 		}
 
 		return orbel.Created(r.Location(user.ID), newResponse(user)), nil
-	}).Input(CreateParams{})
+	})
 	userWrites(r, users)
 }
 
 // userWrites are the routes that change or delete a user, unless If-Match names another version of it.
 func userWrites(r *orbel.Router, users *data.Store[User]) {
-	r.Patch("/users/{id}", func(r *orbel.Request) (any, error) {
+	orbel.Patch(r, "/users/{id}", func(r *orbel.Request, params UpdateParams) (UserResponse, error) {
 		if err := unchanged(r, users); err != nil {
-			return nil, err
+			return UserResponse{}, err
 		}
 
-		user, err := users.Update(r.Context(), r.ID(), orbel.Input[UpdateParams](r))
+		user, err := users.Update(r.Context(), r.ID(), params)
 
 		return newResponse(user), err
-	}).Input(UpdateParams{})
-	r.Delete("/users/{id}", func(r *orbel.Request) (any, error) {
+	})
+	orbel.Delete(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (orbel.None, error) {
 		if err := unchanged(r, users); err != nil {
-			return nil, err
+			return orbel.None{}, err
 		}
 
-		return nil, users.Delete(r.Context(), r.ID())
+		return orbel.None{}, users.Delete(r.Context(), r.ID())
 	})
 }
 
@@ -119,11 +118,14 @@ func unchanged(r *orbel.Request, users *data.Store[User]) error {
 
 // failingRoutes are routes whose handler fails, each in its own way.
 func failingRoutes(r *orbel.Router) {
-	r.Get("/conflict", func(*orbel.Request) (any, error) { return nil, problem.New(409, "Taken.") })
-	r.Get("/taken", func(*orbel.Request) (any, error) { return nil, fmt.Errorf("insert: %w", data.ErrConflict) })
-	r.Get("/crash", func(*orbel.Request) (any, error) { return nil, errors.New("database password leaked") })
-	r.Get("/panic", func(*orbel.Request) (any, error) { panic("index out of range") })
-	r.Get("/wrong-input", func(r *orbel.Request) (any, error) { return orbel.Input[CreateParams](r), nil })
+	orbel.Get(r, "/conflict", func(*orbel.Request, orbel.None) (any, error) { return nil, problem.New(409, "Taken.") })
+	orbel.Get(r, "/taken", func(*orbel.Request, orbel.None) (any, error) {
+		return nil, fmt.Errorf("insert: %w", data.ErrConflict)
+	})
+	orbel.Get(r, "/crash", func(*orbel.Request, orbel.None) (any, error) {
+		return nil, errors.New("database password leaked")
+	})
+	orbel.Get(r, "/panic", func(*orbel.Request, orbel.None) (any, error) { panic("index out of range") })
 }
 
 func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {
@@ -238,14 +240,12 @@ func TestTheRequestGivesItsParametersAndInput(t *testing.T) {
 		}
 
 		app.Version(2, func(r *orbel.Router, _ *orbel.App) {
-			r.Put("/posts/{post_id}/tags/{slug}", func(r *orbel.Request) (any, error) {
-				in := orbel.Input[Tag](r)
-
+			orbel.Put(r, "/posts/{post_id}/tags/{slug}", func(r *orbel.Request, in Tag) (any, error) {
 				return orbel.JSON{
 					"post": r.Int("post_id"), "slug": r.PathValue("slug"),
 					"name": in.Name, "rank": in.Rank, "pinned": in.Pinned,
 				}, nil
-			}).Input(Tag{})
+			})
 		})
 
 		return app, nil

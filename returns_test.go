@@ -8,6 +8,7 @@ import (
 	"time"
 
 	orbel "github.com/orbelhq/go-framework"
+	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/nullable"
 )
 
@@ -15,10 +16,10 @@ func TestReturnsDocumentsTheResponse(t *testing.T) {
 	ada := newResponse(User{ID: 1, Email: "ada@example.com", Name: "Ada"})
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users/{id}", nil).Returns(ada)
-		r.Get("/users", nil).Paginated().Returns([]UserResponse{ada})
-		r.Post("/scores", nil).Returns(orbel.JSON{"score": 9.5, "tags": []string{}, "best": true, "note": nil})
-		r.Get("/broken", nil).Returns(func() {})
+		orbel.Get(r, "/users/{id}", ok).Returns(ada)
+		orbel.Get(r, "/users", listUsers).Returns([]UserResponse{ada})
+		orbel.Post(r, "/scores", ok).Returns(orbel.JSON{"score": 9.5, "tags": []string{}, "best": true, "note": nil})
+		orbel.Get(r, "/broken", ok).Returns(func() {})
 	})
 
 	encoded, _ := json.Marshal(app.OpenAPI())
@@ -66,7 +67,7 @@ func TestTheSchemaOfAResponseComesFromItsTypes(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
 		// An example with zero values: a nil pointer, an empty slice, a whole price.
-		r.Get("/events/{id}", nil).Returns(Event{Title: "Jazz", Price: 10, internal: 1})
+		orbel.Get(r, "/events/{id}", ok).Returns(Event{Title: "Jazz", Price: 10, internal: 1})
 	})
 
 	encoded, _ := json.Marshal(app.OpenAPI())
@@ -107,10 +108,10 @@ type (
 func TestAnExampleJSONCannotEncodeHasNoSchemaOrNoExample(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/ratio", nil).Returns(orbel.JSON{"ratio": math.Inf(1)})
-		r.Get("/callback", nil).Returns(orbel.JSON{"callback": func() {}})
-		r.Get("/stream", nil).Returns(Stream{})
-		r.Get("/feed", nil).Returns(Feed{})
+		orbel.Get(r, "/ratio", ok).Returns(orbel.JSON{"ratio": math.Inf(1)})
+		orbel.Get(r, "/callback", ok).Returns(orbel.JSON{"callback": func() {}})
+		orbel.Get(r, "/stream", ok).Returns(Stream{})
+		orbel.Get(r, "/feed", ok).Returns(Feed{})
 	})
 
 	encoded, _ := json.Marshal(app.OpenAPI())
@@ -127,4 +128,9 @@ func TestAnExampleJSONCannotEncodeHasNoSchemaOrNoExample(t *testing.T) {
 			t.Errorf("%s has a schema: %s", path, document)
 		}
 	}
+}
+
+// listUsers answers a page of users, for the schema of a page.
+func listUsers(*orbel.Request, orbel.None) (data.Page[UserResponse], error) {
+	return data.Page[UserResponse]{}, nil
 }
