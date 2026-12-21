@@ -5,8 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/problem"
@@ -26,24 +26,34 @@ func gzipTag(tag string) string {
 	return strings.TrimSuffix(tag, `"`) + `-gzip"`
 }
 
-// entityTags reads the list of an If-Match or If-None-Match header (RFC 9110 §8.8.3): each tag with its quotes, and
-// whether it is weak (W/). A comma inside the quotes of a tag is part of it; "*" is a tag of its own.
-func entityTags(header string) iter.Seq2[string, bool] {
-	return func(yield func(string, bool) bool) {
-		for rest := header; rest != ""; {
-			rest = strings.TrimLeft(rest, " \t,")
-			weak := strings.HasPrefix(rest, "W/")
-			rest = strings.TrimPrefix(rest, "W/")
+// listedTag is one tag of an If-Match or If-None-Match header, with its quotes, and whether it is weak (W/).
+type listedTag struct {
+	value string
+	weak  bool
+}
 
-			var tag string
+// entityTags reads the list of an If-Match or If-None-Match header (RFC 9110 §8.8.3). A comma inside the quotes of
+// a tag is part of it; "*" is a tag of its own; text that is no tag is skipped.
+func entityTags(header string) []listedTag {
+	var tags []listedTag
 
-			tag, rest = nextTag(rest)
+	for rest := header; rest != ""; {
+		var tag listedTag
 
-			if tag != "" && !yield(tag, weak) {
-				return
-			}
-		}
+		tag, rest = nextListed(rest)
+		tags = append(tags, tag)
 	}
+
+	return slices.DeleteFunc(tags, func(tag listedTag) bool { return tag.value == "" })
+}
+
+// nextListed cuts the first entry of a list: its tag, empty when it is no tag, and whether it is weak.
+func nextListed(list string) (listedTag, string) {
+	rest := strings.TrimLeft(list, " \t,")
+	weak := strings.HasPrefix(rest, "W/")
+	value, rest := nextTag(strings.TrimPrefix(rest, "W/"))
+
+	return listedTag{value: value, weak: weak}, rest
 }
 
 // nextTag cuts the first tag of a list: "*", or a quoted tag; the text up to the next comma is no tag.
@@ -52,10 +62,8 @@ func nextTag(list string) (tag, rest string) {
 		return "*", after
 	}
 
-	if strings.HasPrefix(list, `"`) {
-		if end := strings.IndexByte(list[1:], '"'); end >= 0 {
-			return list[:end+2], list[end+2:]
-		}
+	if end := quotedEnd(list); end > 0 {
+		return list[:end], list[end:]
 	}
 
 	_, rest, _ = strings.Cut(list, ",")
@@ -63,16 +71,33 @@ func nextTag(list string) (tag, rest string) {
 	return "", rest
 }
 
+// quotedEnd is the length of the quoted tag that starts the list, 0 when it starts with none.
+func quotedEnd(list string) int {
+	if !strings.HasPrefix(list, `"`) {
+		return 0
+	}
+
+	closing := strings.IndexByte(list[1:], '"')
+	if closing < 0 {
+		return 0
+	}
+
+	return closing + 2
+}
+
 // matchesTag tells whether an If-Match or If-None-Match header names tag, or its gzip tag, or is "*". A strong
 // comparison (If-Match, RFC 9110 §8.8.3.2) never matches a weak W/ tag; a weak one (If-None-Match) ignores W/.
 func matchesTag(header, tag string, strong bool) bool {
-	for candidate, weak := range entityTags(header) {
-		if (!strong || !weak) && (candidate == "*" || candidate == tag || candidate == gzipTag(tag)) {
-			return true
-		}
-	}
+	gzipped := gzipTag(tag)
 
-	return false
+	return slices.ContainsFunc(entityTags(header), func(candidate listedTag) bool {
+		return (!strong || !candidate.weak) && namesTag(candidate.value, tag, gzipped)
+	})
+}
+
+// namesTag tells whether a tag of a header is "*", the tag of the body, or its gzip tag.
+func namesTag(candidate, tag, gzipped string) bool {
+	return candidate == "*" || candidate == tag || candidate == gzipped
 }
 
 // notModified sets the ETag of the body of a GET, the gzip one when the body is gzipped, and answers 304 without
@@ -82,11 +107,7 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzipped boo
 		return false
 	}
 
-	w.Header().Set("ETag", tag)
-
-	if gzipped {
-		w.Header().Set("ETag", gzipTag(tag))
-	}
+	w.Header().Set("ETag", representationTag(tag, gzipped))
 
 	if !matchesTag(r.Header.Get("If-None-Match"), tag, false) {
 		return false
@@ -96,6 +117,15 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzipped boo
 	w.WriteHeader(http.StatusNotModified)
 
 	return true
+}
+
+// representationTag is the ETag of the body as it is sent: its gzip tag when it is gzipped.
+func representationTag(tag string, gzipped bool) string {
+	if gzipped {
+		return gzipTag(tag)
+	}
+
+	return tag
 }
 
 // CheckPrecondition answers 412 when the If-Match of the request does not name the ETag of current, the resource
@@ -121,32 +151,59 @@ func (r *Request) CheckPrecondition(current any) error {
 		return nil
 	}
 
-	tag := ""
-
-	if current != nil {
-		content, err := json.Marshal(envelope(current))
-		if err != nil {
-			return fmt.Errorf("orbel: the resource cannot be JSON: %w", err)
-		}
-
-		tag = entityTag(content)
+	tag, err := currentTag(current)
+	if err != nil {
+		return err
 	}
 
 	return failedPrecondition(ifMatch, ifNoneMatch, tag)
 }
 
+// currentTag is the ETag of the resource as a GET answers it, "" for a resource that does not exist.
+func currentTag(current any) (string, error) {
+	if current == nil {
+		return "", nil
+	}
+
+	content, err := json.Marshal(envelope(current))
+	if err != nil {
+		return "", fmt.Errorf("orbel: the resource cannot be JSON: %w", err)
+	}
+
+	return entityTag(content), nil
+}
+
 // failedPrecondition is the 412 of a write whose If-Match does not name tag, or whose If-None-Match does; tag is
 // "" when the path has no resource.
 func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
-	switch {
-	case ifMatch != "" && (tag == "" || !matchesTag(ifMatch, tag, true)):
+	if matchFails(ifMatch, tag) {
 		// One message whether the resource changed or does not exist: a 412 never tells which ids exist.
 		return problem.New(http.StatusPreconditionFailed,
 			"If-Match does not name the current version of the resource: read it again, then send its ETag.")
-	case ifNoneMatch != "" && tag != "" && matchesTag(ifNoneMatch, tag, false):
+	}
+
+	if noneMatchFails(ifNoneMatch, tag) {
 		return problem.New(http.StatusPreconditionFailed,
 			"If-None-Match matches the current resource: it was not changed.")
 	}
 
 	return nil
+}
+
+// matchFails tells whether If-Match is set and names neither the current resource nor any resource that exists.
+func matchFails(ifMatch, tag string) bool {
+	if ifMatch == "" {
+		return false
+	}
+
+	return tag == "" || !matchesTag(ifMatch, tag, true)
+}
+
+// noneMatchFails tells whether If-None-Match names the current resource, which exists.
+func noneMatchFails(ifNoneMatch, tag string) bool {
+	if tag == "" {
+		return false
+	}
+
+	return matchesTag(ifNoneMatch, tag, false)
 }

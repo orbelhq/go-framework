@@ -45,12 +45,7 @@ func (a *App) Run(ctx context.Context) error {
 func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	server := a.server(listener.Addr().String())
-	failed := make(chan error, 1)
-
-	var tasks sync.WaitGroup
-
-	tasks.Go(func() { failed <- server.Serve(listener) })
-	tasks.Go(func() { a.pruneCache(ctx, pruneInterval) })
+	tasks, failed := a.startTasks(ctx, server, listener)
 	a.config.Logger.InfoContext(ctx, "serving", "name", a.config.Name, "address", "http://"+listener.Addr().String())
 
 	served := waitServed(ctx, server, failed)
@@ -59,6 +54,19 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	tasks.Wait()
 
 	return errors.Join(served, a.closeDB())
+}
+
+// startTasks serves on the listener and prunes the cache in the background: the error of the server comes on
+// failed.
+func (a *App) startTasks(
+	ctx context.Context, server *http.Server, listener net.Listener,
+) (tasks *sync.WaitGroup, failed <-chan error) {
+	served := make(chan error, 1)
+	tasks = &sync.WaitGroup{}
+	tasks.Go(func() { served <- server.Serve(listener) })
+	tasks.Go(func() { a.pruneCache(ctx, pruneInterval) })
+
+	return tasks, served
 }
 
 // waitServed waits until the server fails, or until ctx ends: then it shuts the server down.
@@ -76,26 +84,33 @@ func waitServed(ctx context.Context, server *http.Server, failed <-chan error) e
 
 // server serves the API with timeouts, so that a slow client cannot hold a connection forever.
 func (a *App) server(address string) *http.Server {
-	var handler http.Handler = a
-
 	host, _, _ := net.SplitHostPort(address)
-
-	switch {
-	case loopback(host) && a.config.Debug:
-		handler = a.localOnly()
-	case !loopback(host) && a.config.Debug:
-		a.config.Logger.Warn("Debug (APP_DEBUG) shows /docs, /openapi.json and the internal errors to every network: " +
-			"turn it off (APP_ENV=production), or listen on 127.0.0.1 (HOST)")
-	}
 
 	return &http.Server{
 		Addr:              address,
-		Handler:           handler,
+		Handler:           a.handlerOn(loopback(host)),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
 	}
+}
+
+// handlerOn is the handler of the server: in debug, it only answers this computer on a local address, and warns
+// on another one.
+func (a *App) handlerOn(local bool) http.Handler {
+	if !a.config.Debug {
+		return a
+	}
+
+	if local {
+		return a.localOnly()
+	}
+
+	a.config.Logger.Warn("Debug (APP_DEBUG) shows /docs, /openapi.json and the internal errors to every network: " +
+		"turn it off (APP_ENV=production), or listen on 127.0.0.1 (HOST)")
+
+	return a
 }
 
 // localOnly answers 421 to a request whose Host is not this computer: in debug on 127.0.0.1, a page of another
@@ -131,16 +146,25 @@ func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	for {
-		if err := a.cache.Prune(ctx); err != nil && ctx.Err() == nil {
-			a.config.Logger.WarnContext(ctx, "The expired entries of the cache could not be removed.", "error", err)
-		}
+	for running := true; running; running = nextTick(ctx, ticker) {
+		a.prune(ctx)
+	}
+}
 
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+// prune removes the expired entries of the cache, and warns when it cannot while the API runs.
+func (a *App) prune(ctx context.Context) {
+	if err := a.cache.Prune(ctx); err != nil && ctx.Err() == nil {
+		a.config.Logger.WarnContext(ctx, "The expired entries of the cache could not be removed.", "error", err)
+	}
+}
+
+// nextTick waits for the next tick, and tells whether it came before ctx ended.
+func nextTick(ctx context.Context, ticker *time.Ticker) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-ticker.C:
+		return true
 	}
 }
 

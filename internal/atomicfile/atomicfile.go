@@ -33,6 +33,15 @@ func write(folder *os.Root, name string, content []byte) error {
 
 	defer func() { _ = entries.Close() }()
 
+	if err := replace(folder, name, content); err != nil {
+		return err
+	}
+
+	return entries.Sync()
+}
+
+// replace writes the content in a new temporary file, then renames it to name; a file it cannot rename is removed.
+func replace(folder *os.Root, name string, content []byte) error {
 	temporary := rand.Text() + ".tmp"
 
 	if err := create(folder, temporary, content); err != nil {
@@ -43,7 +52,7 @@ func write(folder *os.Root, name string, content []byte) error {
 		return errors.Join(err, folder.Remove(temporary))
 	}
 
-	return entries.Sync()
+	return nil
 }
 
 // create creates the file with the content, flushed to the disk; a file it cannot fill is removed.

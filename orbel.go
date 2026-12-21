@@ -3,6 +3,7 @@
 package orbel
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -59,18 +60,7 @@ func New(cfg Config) (*App, error) {
 		return nil, err
 	}
 
-	app := &App{
-		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
-		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
-	}
-	app.sessions = &Sessions{store: cfg.SessionStore, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
-
-	if app.sessions.store == nil {
-		app.sessions.store = app.cache
-	}
-	app.entries = app.builtins()
-	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
-
+	app := assemble(cfg)
 	if err := app.useDatabase(); err != nil {
 		return nil, err
 	}
@@ -78,6 +68,22 @@ func New(cfg Config) (*App, error) {
 	app.validator = validation.Validator{Unique: app.storage.Unique, Exists: app.storage.Exists}
 
 	return app, nil
+}
+
+// assemble is the API of a checked configuration, without its database.
+func assemble(cfg Config) *App {
+	app := &App{
+		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
+		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
+	}
+	app.sessions = &Sessions{
+		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),
+		lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
+	}
+	app.entries = app.builtins()
+	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
+
+	return app
 }
 
 // useDatabase opens DatabaseURL, if set, and stores the tables in it with StoreInDatabase.
@@ -92,12 +98,16 @@ func (a *App) useDatabase() error {
 	}
 
 	a.db, a.dialect = db, dialect
-
-	if a.config.StoreInDatabase {
-		a.storage = store.NewSQLStorage(db, dialect)
-	}
+	a.storeInDatabase()
 
 	return nil
+}
+
+// storeInDatabase keeps the tables of the stores in the database with StoreInDatabase.
+func (a *App) storeInDatabase() {
+	if a.config.StoreInDatabase {
+		a.storage = store.NewSQLStorage(a.db, a.dialect)
+	}
 }
 
 // Config returns the configuration of the API, its defaults given.
@@ -155,13 +165,13 @@ func (a *App) AddSeeds(seeds ...func(ctx context.Context, seed *store.Seeder) er
 func (a *App) Seed(ctx context.Context) (map[string]int, error) {
 	seeder := store.NewSeeder(a.storage)
 
-	for _, seed := range a.seeds {
-		if err := seed(ctx, seeder); err != nil {
-			return seeder.Counts(), err
-		}
+	var err error
+
+	for i := 0; i < len(a.seeds) && err == nil; i++ {
+		err = a.seeds[i](ctx, seeder)
 	}
 
-	return seeder.Counts(), nil
+	return seeder.Counts(), err
 }
 
 // Routes gives the routes in the order they were declared.

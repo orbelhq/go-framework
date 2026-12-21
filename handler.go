@@ -3,6 +3,7 @@ package orbel
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -40,11 +41,18 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// An abort, even wrapped, goes on to net/http, which stops the connection.
-	if err, ok := value.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+	if isAbort(value) {
 		panic(value)
 	}
 
 	a.writeError(w, r, &panicError{value: value, stack: debug.Stack()})
+}
+
+// isAbort tells whether a panic is http.ErrAbortHandler, even wrapped.
+func isAbort(value any) bool {
+	err, ok := value.(error)
+
+	return ok && errors.Is(err, http.ErrAbortHandler)
 }
 
 // builtins are the entry points of the framework by path, answered to GET and HEAD before the middlewares and the
@@ -53,11 +61,18 @@ func (a *App) builtins() map[string]http.HandlerFunc {
 	entries := map[string]http.HandlerFunc{"/health": a.serveHealth}
 
 	if a.config.Debug {
-		entries["/openapi.json"] = a.serveOpenAPI
+		maps.Copy(entries, a.debugEntries())
+	}
 
-		for path := range docsAssets {
-			entries[path] = a.serveDocs
-		}
+	return entries
+}
+
+// debugEntries are /openapi.json and the /docs page with its files.
+func (a *App) debugEntries() map[string]http.HandlerFunc {
+	entries := map[string]http.HandlerFunc{"/openapi.json": a.serveOpenAPI}
+
+	for path := range docsAssets {
+		entries[path] = a.serveDocs
 	}
 
 	return entries
@@ -82,26 +97,50 @@ func (a *App) serveHealth(w http.ResponseWriter, r *http.Request) {
 // serveRoute answers with the route that matches the path and the method; else OPTIONS on a known path answers 204
 // with Allow, another method 405, and an unknown path 404.
 func (a *App) serveRoute(w http.ResponseWriter, r *http.Request) {
-	if a.serveMCP(w, r) {
+	if !a.serveMCP(w, r) {
+		a.serveMatched(w, r)
+	}
+}
+
+// serveMatched serves the route that matches the path and the method of the request.
+func (a *App) serveMatched(w http.ResponseWriter, r *http.Request) {
+	path := resolveVersion(r)
+
+	route, parts, allow := a.match(r.Method, path)
+	if route == nil {
+		a.answerUnmatched(w, r, path, allow)
+
 		return
 	}
 
-	path := resolveVersion(r)
-	route, parts, allow := a.match(r.Method, path)
+	route.setPathValues(r, parts)
+	route.served(a).ServeHTTP(w, r)
+}
 
-	switch {
-	case route != nil:
-		route.setPathValues(r, parts)
-		route.served(a).ServeHTTP(w, r)
-	case len(allow) == 0:
-		a.writeError(w, r, problem.Newf(http.StatusNotFound, "No route matches %q.", path))
-	case r.Method == http.MethodOptions:
+// answerUnmatched answers a request that no route matches: 404 on an unknown path, 204 with Allow to OPTIONS on a
+// known one, 405 with Allow to another method.
+func (a *App) answerUnmatched(w http.ResponseWriter, r *http.Request, path string, allow []string) {
+	if len(allow) == 0 {
+		a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", path)))
+
+		return
+	}
+
+	if r.Method == http.MethodOptions {
 		w.Header().Set("Allow", strings.Join(allow, ", "))
 		w.WriteHeader(http.StatusNoContent)
-	default:
-		a.writeError(w, r, problem.Newf(http.StatusMethodNotAllowed, "Method %s is not allowed on %q.", r.Method, path).
-			WithHeader("Allow", strings.Join(allow, ", ")))
+
+		return
 	}
+
+	a.writeError(w, r, methodNotAllowed(r.Method, path, allow))
+}
+
+// methodNotAllowed is the 405 of a method that no route of the path takes, with the methods it takes in Allow.
+func methodNotAllowed(method, path string, allow []string) *problem.Error {
+	detail := fmt.Sprintf("Method %s is not allowed on %q.", method, path)
+
+	return problem.New(http.StatusMethodNotAllowed, detail).WithHeader("Allow", strings.Join(allow, ", "))
 }
 
 // served is the route inside its own middlewares, built once, at its first request: a middleware is called once,
@@ -133,10 +172,15 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route) error 
 		return err
 	}
 
-	result, err := route.handler(request)
+	return respond(w, request)
+}
+
+// respond calls the handler of the route and writes its result.
+func respond(w http.ResponseWriter, request *Request) error {
+	result, err := request.route.handler(request)
 	if err != nil {
 		return err
 	}
 
-	return writeResult(w, r, result)
+	return writeResult(w, request.Request, result)
 }

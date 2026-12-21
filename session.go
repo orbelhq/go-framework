@@ -174,41 +174,80 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 // cookie without its CSRF token on a request that changes something, the error of the cache when it fails.
 func (a *App) session(r *http.Request) (*Session, error) {
 	token, byCookie := a.sessionToken(r)
-
 	if token == "" {
 		return nil, problem.New(http.StatusUnauthorized, "A bearer token is required.").
 			WithHeader("WWW-Authenticate", "Bearer")
 	}
 
-	session, err := a.sessions.Find(r.Context(), token)
-	if errors.Is(err, ErrNoSession) {
-		return nil, invalidToken()
-	}
+	return a.verifiedSession(r, token, byCookie)
+}
 
+// verifiedSession is the session of the token, with its CSRF token checked when it came by cookie; nil on error.
+func (a *App) verifiedSession(r *http.Request, token string, byCookie bool) (*Session, error) {
+	session, err := a.findSession(r, token)
 	if err != nil {
 		return nil, err
 	}
 
-	if byCookie && !isSafeMethod(r.Method) && !hmac.Equal([]byte(session.CSRFToken()), []byte(r.Header.Get(csrfHeader))) {
-		return nil, problem.New(http.StatusForbidden, "The "+csrfHeader+" header is missing or does not match the session.")
+	if err := checkCSRF(r, session, byCookie); err != nil {
+		return nil, err
 	}
 
 	return session, nil
 }
 
-// sessionToken is the bearer token of the request, or else its session cookie, when cookies are on.
-func (a *App) sessionToken(r *http.Request) (string, bool) {
-	fields := strings.Fields(r.Header.Get("Authorization"))
-	if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") {
-		return fields[1], false
+// findSession is the session of the token: 401 when it is unknown or expired.
+func (a *App) findSession(r *http.Request, token string) (*Session, error) {
+	session, err := a.sessions.Find(r.Context(), token)
+	if errors.Is(err, ErrNoSession) {
+		return nil, invalidToken()
 	}
 
-	cookie, err := r.Cookie(SessionCookieName)
-	if err != nil || !a.sessions.cookies || cookie.Value == "" {
+	return session, err
+}
+
+// checkCSRF is the 403 of a request by cookie that changes something without the CSRF token of its session.
+func checkCSRF(r *http.Request, session *Session, byCookie bool) error {
+	if needsCSRF(r, byCookie) && !hmac.Equal([]byte(session.CSRFToken()), []byte(r.Header.Get(csrfHeader))) {
+		return problem.New(http.StatusForbidden, "The "+csrfHeader+" header is missing or does not match the session.")
+	}
+
+	return nil
+}
+
+// needsCSRF tells whether the request must carry the CSRF token: it came by cookie and may change something.
+func needsCSRF(r *http.Request, byCookie bool) bool {
+	return byCookie && !isSafeMethod(r.Method)
+}
+
+// sessionToken is the bearer token of the request, or else its session cookie, when cookies are on; true for the
+// cookie.
+func (a *App) sessionToken(r *http.Request) (string, bool) {
+	if token, ok := bearerToken(r); ok {
+		return token, false
+	}
+
+	return a.cookieToken(r)
+}
+
+// bearerToken is the token of Authorization: Bearer <token>.
+func bearerToken(r *http.Request) (string, bool) {
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") {
 		return "", false
 	}
 
-	return cookie.Value, true
+	return fields[1], true
+}
+
+// cookieToken is the token of the session cookie, when cookies are on; false without one.
+func (a *App) cookieToken(r *http.Request) (string, bool) {
+	cookie, err := r.Cookie(SessionCookieName)
+	if err != nil || !a.sessions.cookies {
+		return "", false
+	}
+
+	return cookie.Value, cookie.Value != ""
 }
 
 // invalidToken is the 401 of RFC 6750 §3 for a token that is wrong or expired; without a token, the challenge is

@@ -23,11 +23,6 @@ func New(status int, detail string) *Error {
 	return &Error{Status: status, Detail: detail}
 }
 
-// Newf is New with a format: problem.Newf(404, "User %d does not exist.", id).
-func Newf(status int, format string, args ...any) *Error {
-	return New(status, fmt.Sprintf(format, args...))
-}
-
 func (e *Error) Error() string {
 	return fmt.Sprintf("%d %s: %s", e.Status, http.StatusText(e.Status), e.Detail)
 }

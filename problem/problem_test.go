@@ -45,8 +45,4 @@ func TestAProblemCarriesHeadersAndACause(t *testing.T) {
 	if got := err.Error(); got != "503 Service Unavailable: Try again later." {
 		t.Errorf("Error = %q", got)
 	}
-
-	if got := problem.Newf(http.StatusNotFound, "User %d does not exist.", 9).Detail; got != "User 9 does not exist." {
-		t.Errorf("Newf = %q", got)
-	}
 }

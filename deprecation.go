@@ -25,11 +25,17 @@ func (a *App) Deprecate(version int, since, sunset time.Time) {
 		panic(fmt.Sprintf("orbel: Deprecate(%d, ...) before app.Version(%d, ...)", version, version))
 	}
 
-	if !sunset.IsZero() && sunset.Before(since) {
+	policy := deprecation{since: since, sunset: sunset}
+	if policy.sunsetsEarly() {
 		panic(fmt.Sprintf("orbel: version %d has a sunset before it was deprecated", version))
 	}
 
-	a.deprecated[version] = deprecation{since: since, sunset: sunset}
+	a.deprecated[version] = policy
+}
+
+// sunsetsEarly tells whether the sunset is set before the version was deprecated.
+func (d deprecation) sunsetsEarly() bool {
+	return !d.sunset.IsZero() && d.sunset.Before(d.since)
 }
 
 // announceDeprecation adds the Deprecation and Sunset headers when the version of the route is deprecated.
