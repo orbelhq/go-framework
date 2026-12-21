@@ -34,8 +34,8 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 		client.Get("/health", "X-Request-Id", "no spaces allowed"),
 		client.Get("/v1/missing"),
 	} {
-		if id := response.Header.Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(id) {
-			t.Errorf("X-Request-Id = %q, want 16 hexadecimal characters", id)
+		if id := response.Header.Get("X-Request-Id"); !regexp.MustCompile(`^[A-Z2-7]{26}$`).MatchString(id) {
+			t.Errorf("X-Request-Id = %q, want 26 base32 characters", id)
 		}
 	}
 }
@@ -45,13 +45,12 @@ func loggedAPI(log *bytes.Buffer) func(cfg orbel.Config) (*orbel.App, error) {
 	return configured(api, func(cfg *orbel.Config) { cfg.Logger = slog.New(slog.NewTextHandler(log, nil)) })
 }
 
-func TestDebugLogsOneLinePerRequest(t *testing.T) {
-	t.Setenv("APP_DEBUG", "true")
-	t.Setenv("APP_ENV", "local")
-
+func TestTheDebugLevelLogsOneLinePerRequest(t *testing.T) {
 	var log bytes.Buffer
 
-	client := orbeltest.New(t, loggedAPI(&log))
+	client := orbeltest.New(t, configured(api, func(cfg *orbel.Config) {
+		cfg.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}))
 
 	want(t, client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123"), http.StatusOK)
 	want(t, client.Get("/v1/missing"), http.StatusNotFound)
@@ -67,5 +66,33 @@ func TestDebugLogsOneLinePerRequest(t *testing.T) {
 
 	if len(lines) != 2 || !strings.Contains(lines[0], "request_id=abc-123") {
 		t.Errorf("log = %q, want two lines and request_id=abc-123", log.String())
+	}
+}
+
+func TestTheInfoLevelLogsNoRequest(t *testing.T) {
+	t.Setenv("APP_DEBUG", "true")
+	t.Setenv("APP_ENV", "local")
+
+	var log bytes.Buffer
+
+	want(t, orbeltest.New(t, loggedAPI(&log)).Get("/v1/users"), http.StatusOK)
+
+	if log.Len() != 0 {
+		t.Errorf("log = %q, want nothing below the debug level", log.String())
+	}
+}
+
+func TestARequestIDHoldsSafeBytesOnly(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	for id, kept := range map[string]bool{
+		"Abc.9_z-Z": true, strings.Repeat("a", 64): true, strings.Repeat("a", 65): false, "a/b": false, "é": false,
+		"a b": false,
+	} {
+		got := client.Get("/health", "X-Request-Id", id).Header.Get("X-Request-Id")
+
+		if (got == id) != kept {
+			t.Errorf("X-Request-Id %q gives %q, kept = %v", id, got, kept)
+		}
 	}
 }

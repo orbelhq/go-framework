@@ -198,10 +198,10 @@ func TestALargeProblemOrDocumentIsGzipped(t *testing.T) {
 	}
 }
 
-func TestAMiddlewareCanFlushInDebug(t *testing.T) {
-	t.Setenv("APP_DEBUG", "true")
-	t.Setenv("APP_ENV", "local")
-	app := built(t, api)
+func TestAMiddlewareCanFlushThroughTheAccessLog(t *testing.T) {
+	app := built(t, configured(api, func(cfg *orbel.Config) {
+		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}))
 	app.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			next.ServeHTTP(w, r)

@@ -79,7 +79,7 @@ func TestAValueExpires(t *testing.T) {
 func TestRememberComputesOnce(t *testing.T) {
 	store := cache.New(t.TempDir())
 	calls := 0
-	compute := func() (int, error) {
+	compute := func(context.Context) (int, error) {
 		calls++
 
 		return 42, nil
@@ -97,7 +97,9 @@ func TestRememberComputesOnce(t *testing.T) {
 
 	failure := errors.New("down")
 
-	_, err := cache.Remember(t.Context(), store, "other", time.Minute, func() (int, error) { return 0, failure })
+	failing := func(context.Context) (int, error) { return 0, failure }
+
+	_, err := cache.Remember(t.Context(), store, "other", time.Minute, failing)
 	if !errors.Is(err, failure) {
 		t.Errorf("Remember error = %v, want %v", err, failure)
 	}
@@ -224,5 +226,34 @@ func TestAnEntryThatIsAFolderIsAnError(t *testing.T) {
 
 	if err := store.Clear(t.Context()); err == nil {
 		t.Error("Clear removed a folder that is not empty")
+	}
+}
+
+func TestGetLeavesAnExpiredEntryToPrune(t *testing.T) {
+	dir := t.TempDir()
+	store := cache.New(dir)
+
+	if err := store.Set(t.Context(), "count", 3, time.Nanosecond); err != nil {
+		t.Fatal(err)
+	}
+
+	time.Sleep(time.Millisecond)
+
+	var count int
+
+	if found, err := store.Get(t.Context(), "count", &count); found || err != nil {
+		t.Fatalf("Get of an expired key = %v, %v", found, err)
+	}
+
+	if files, _ := os.ReadDir(dir); len(files) != 1 {
+		t.Errorf("Get removed the expired entry: %d files", len(files))
+	}
+
+	if err := store.Prune(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Errorf("Prune left %d files", len(files))
 	}
 }

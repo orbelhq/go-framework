@@ -48,6 +48,15 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `database.Open` returns a `database.Dialect` instead of a string, and `database.Migrate`,
   `data.NewSQLStorage` and `app.Dialect()` use it: `data.NewSQLStorage(db, "sqlite")` becomes
   `data.NewSQLStorage(db, database.SQLite)`; read its name with `app.Dialect().Name()`.
+- `err.Headers = map[string]string{"Retry-After": "30"}` on a `problem.Error` becomes
+  `problem.New(503, "...").WithHeader("Retry-After", "30")`; `err.Extensions = ...` can become
+  `.WithExtension(name, value)`. `err.Body()` is `err.Document()`; `problem.Title` is gone.
+- `cache.Remember(ctx, c, key, ttl, func() (T, error) {...})` takes `func(ctx context.Context) (T, error)`.
+- The request log needs `LOG_LEVEL=debug` (the skeleton's `.env.example` sets it); `APP_DEBUG` no longer turns it
+  on.
+- `app.Deprecate(n, ...)` comes after `app.Version(n, ...)`, as `orbel version deprecate` writes it; a sunset
+  before the deprecation date panics.
+- A test that gave `orbeltest` an odd number of header strings fails: give each header its value.
 - `app.Throttle` takes a name first: `app.Use(app.Throttle("api", 60, time.Minute))`,
   `.Use(app.Throttle("login", 5, time.Minute))`. Give each throttle its own snake_case name; its window is a whole
   number of seconds.

@@ -202,12 +202,8 @@ func bind(input reflect.Type, valid map[string]any) (any, error) {
 // invalidField answers 422 for a value that passed the rules but does not fit the Go type of its field, such as
 // ["a", 1] for a []string.
 func invalidField(field string) error {
-	invalid := problem.New(http.StatusUnprocessableEntity, "The request is invalid.")
-	invalid.Extensions = map[string]any{"errors": map[string][]string{
-		field: {fmt.Sprintf("The %s field holds a value of the wrong type.", field)},
-	}}
-
-	return invalid
+	return problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors",
+		map[string][]string{field: {fmt.Sprintf("The %s field holds a value of the wrong type.", field)}})
 }
 
 // splitFiles separates the uploaded files, set by reflection, from the values decoded through json.

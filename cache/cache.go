@@ -24,11 +24,10 @@ type Cache struct {
 	dir string
 }
 
-// entry is what a cache file holds: the value and when it expires (zero for never).
-// Set writes an entry[any]; readers decode an entry[json.RawMessage].
-type entry[T any] struct {
-	Expires time.Time `json:"expires"`
-	Value   T         `json:"value"`
+// entry is what a cache file holds: the value as JSON and when it expires (zero for never).
+type entry struct {
+	Expires time.Time       `json:"expires"`
+	Value   json.RawMessage `json:"value"`
 }
 
 // New returns the cache stored in dir; the folder is created on the first Set.
@@ -37,28 +36,15 @@ func New(dir string) *Cache {
 }
 
 // Get reads the value of key into target, as json.Unmarshal does. It returns false when the key is missing,
-// expired or its file is damaged: the next Set replaces it.
+// expired or its file is damaged: the next Set replaces it, and Prune removes it. Get never removes a file, so that
+// it cannot remove the entry that a concurrent Set has just written.
 func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 	found := false
 
 	err := c.inFolder(ctx, func(folder *os.Root) error {
-		content, err := folder.ReadFile(name(key))
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-
-		if err != nil {
+		stored, ok, err := readEntry(folder, name(key))
+		if !ok || err != nil || stored.expired(time.Now()) {
 			return err
-		}
-
-		var stored entry[json.RawMessage]
-
-		if json.Unmarshal(content, &stored) != nil {
-			return nil
-		}
-
-		if stored.expired() {
-			return removeFile(folder, name(key))
 		}
 
 		found = true
@@ -69,22 +55,41 @@ func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
 	return found, err
 }
 
+// readEntry reads the entry of a file: false for a file that is missing or damaged.
+func readEntry(folder *os.Root, file string) (entry, bool, error) {
+	content, err := folder.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return entry{}, false, nil
+	}
+
+	if err != nil {
+		return entry{}, false, err
+	}
+
+	var stored entry
+
+	return stored, json.Unmarshal(content, &stored) == nil, nil
+}
+
 // Set stores the value of key for ttl, or forever when ttl is 0.
 func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	stored := entry[any]{Value: value}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+
+	stored := entry{Value: encoded}
 
 	if ttl > 0 {
 		stored.Expires = time.Now().Add(ttl)
 	}
 
-	content, err := json.Marshal(stored)
-	if err != nil {
-		return err
-	}
+	// An entry of a time and a valid JSON value always encodes.
+	content, _ := json.Marshal(stored)
 
 	return atomicfile.Write(c.dir, name(key), content)
 }
@@ -104,8 +109,8 @@ func (c *Cache) Clear(ctx context.Context) error {
 	})
 }
 
-// Prune removes the expired and damaged entries, which Get only removes when it reads them: a session never used
-// again or the counter of a client gone would stay on disk until orbel cache clear.
+// Prune removes the expired and damaged entries, which Get leaves on disk: without it, a session never used again
+// would stay there until orbel cache clear.
 func (c *Cache) Prune(ctx context.Context) error {
 	return c.inFolder(ctx, func(folder *os.Root) error {
 		return removeEntries(ctx, folder, expired)
@@ -167,19 +172,14 @@ func every(*os.Root, string) bool {
 
 // expired tells whether the entry in the file is past its time, or damaged.
 func expired(folder *os.Root, name string) bool {
-	content, err := folder.ReadFile(name)
-	if err != nil {
-		return false
-	}
+	stored, ok, err := readEntry(folder, name)
 
-	var stored entry[json.RawMessage]
-
-	return json.Unmarshal(content, &stored) != nil || stored.expired()
+	return err == nil && (!ok || stored.expired(time.Now()))
 }
 
-// expired tells whether the entry is past its time.
-func (e entry[T]) expired() bool {
-	return !e.Expires.IsZero() && !time.Now().Before(e.Expires)
+// expired tells whether the entry is past its time at now.
+func (e entry) expired(now time.Time) bool {
+	return !e.Expires.IsZero() && !now.Before(e.Expires)
 }
 
 // removeFile removes a file of the cache; a file already gone is not an error.
@@ -191,10 +191,11 @@ func removeFile(folder *os.Root, name string) error {
 	return nil
 }
 
-// Remember returns the cached value of key, or computes it, stores it for ttl and returns it:
-// cache.Remember(ctx, app.Cache(), "stats", time.Hour, countUsers).
+// Remember returns the cached value of key, or computes it with the context, stores it for ttl and returns it:
+// cache.Remember(ctx, app.Cache(), "stats", time.Hour, countUsers). Two calls at the same time on a missing key
+// both compute it, and the last one to finish stays cached.
 func Remember[T any](
-	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func() (T, error),
+	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func(ctx context.Context) (T, error),
 ) (T, error) {
 	var value T
 
@@ -203,7 +204,7 @@ func Remember[T any](
 		return value, err
 	}
 
-	value, err = compute()
+	value, err = compute(ctx)
 	if err != nil {
 		return value, err
 	}

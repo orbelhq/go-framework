@@ -100,7 +100,7 @@ func (a *App) writeJSON(w http.ResponseWriter, r *http.Request, status int, valu
 
 // writeProblem writes the problem as application/problem+json (RFC 9457).
 func (a *App) writeProblem(w http.ResponseWriter, r *http.Request, failure *problem.Error) {
-	a.writeEncoded(w, r, failure.Status, "application/problem+json", failure.Body())
+	a.writeEncoded(w, r, failure.Status, "application/problem+json", failure.Document())
 }
 
 // writeEncoded writes the value encoded as JSON under the content type. A value that encoding/json cannot encode,
@@ -123,16 +123,17 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	known, ok := toProblem(err)
 
 	if !ok {
-		a.config.Logger.ErrorContext(r.Context(), "internal error", slog.Any("error", err),
-			slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
+		a.logInternal(r, err)
 
 		if a.config.Debug {
 			known.Detail = err.Error()
 		}
+	} else if known.Status >= http.StatusInternalServerError && known.Cause != nil {
+		a.logInternal(r, known.Cause)
 	}
 
-	for name, value := range known.Headers {
-		w.Header().Set(name, value)
+	for name, values := range known.Header {
+		w.Header()[http.CanonicalHeaderKey(name)] = values
 	}
 
 	if known.Status == http.StatusUnauthorized {
@@ -140,6 +141,12 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 
 	a.writeProblem(w, r, known)
+}
+
+// logInternal logs the error behind a 500 or more, which the client never reads outside debug.
+func (a *App) logInternal(r *http.Request, err error) {
+	a.config.Logger.ErrorContext(r.Context(), "internal error", slog.Any("error", err),
+		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
 }
 
 // toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a conflict

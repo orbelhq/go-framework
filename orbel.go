@@ -5,6 +5,7 @@ package orbel
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"iter"
 	"net/http"
 	"slices"
@@ -31,7 +32,9 @@ type App struct {
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder) error
 	chain       http.Handler
+	access      http.Handler
 	throttles   map[string]bool
+	versions    map[int]bool
 }
 
 // New returns the API of the configuration, each empty field given its default: it opens the database of
@@ -48,10 +51,11 @@ func New(cfg Config) (*App, error) {
 
 	app := &App{
 		config: cfg, storage: data.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
-		throttles: map[string]bool{},
+		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{},
 	}
 	app.sessions = &Sessions{cache: app.cache, lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie}
 	app.chain = http.HandlerFunc(app.route)
+	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
 
 	if err := app.useDatabase(); err != nil {
 		return nil, err
@@ -115,7 +119,14 @@ func (a *App) Sessions() *Sessions {
 }
 
 // Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
+//
+// It panics on a version below 1 or declared twice.
 func (a *App) Version(n int, routes func(r *Router, app *App)) {
+	if n < 1 || a.versions[n] {
+		panic(fmt.Sprintf("orbel: version %d is below 1 or declared twice", n))
+	}
+
+	a.versions[n] = true
 	routes(&Router{version: n, app: a}, a)
 }
 

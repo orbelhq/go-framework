@@ -3,6 +3,7 @@ package orbel
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -81,7 +82,7 @@ func (s *Sessions) Start(ctx context.Context, data any) (*Session, error) {
 		return nil, fmt.Errorf("orbel: the data of a session must be JSON: %w", err)
 	}
 
-	session := &Session{Token: hex.EncodeToString(randomBytes(32)), data: content}
+	session := &Session{Token: newToken(), data: content}
 
 	return session, s.cache.Set(ctx, sessionKey(session.Token), session.data, s.lifetime)
 }
@@ -156,8 +157,8 @@ func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
 // cookie without its CSRF token on a request that changes something, the error of the cache when it fails.
 func (a *App) session(r *http.Request) (*Session, error) {
 	token, byCookie := a.sessionToken(r)
-	unauthorized := problem.New(http.StatusUnauthorized, "A bearer token is required.")
-	unauthorized.Headers = map[string]string{"WWW-Authenticate": "Bearer"}
+	unauthorized := problem.New(http.StatusUnauthorized, "A bearer token is required.").
+		WithHeader("WWW-Authenticate", "Bearer")
 
 	if token == "" {
 		return nil, unauthorized
@@ -197,10 +198,8 @@ func (a *App) sessionToken(r *http.Request) (string, bool) {
 // Bearer alone.
 func invalidToken() *problem.Error {
 	detail := "The token is invalid or expired."
-	err := problem.New(http.StatusUnauthorized, detail)
-	err.Headers = map[string]string{"WWW-Authenticate": `Bearer error="invalid_token", error_description="` + detail + `"`}
-
-	return err
+	return problem.New(http.StatusUnauthorized, detail).
+		WithHeader("WWW-Authenticate", `Bearer error="invalid_token", error_description="`+detail+`"`)
 }
 
 func safe(method string) bool {
@@ -210,4 +209,13 @@ func safe(method string) bool {
 // reads tells whether the method only reads: GET or HEAD.
 func reads(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead
+}
+
+// newToken is a session token: 256 random bits in hexadecimal. crypto/rand.Read never fails: it stops the program
+// rather than return an error.
+func newToken() string {
+	token := make([]byte, 32)
+	_, _ = rand.Read(token)
+
+	return hex.EncodeToString(token)
 }

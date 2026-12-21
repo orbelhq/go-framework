@@ -1,10 +1,13 @@
 package orbel_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -130,4 +133,40 @@ func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
 func TestAWriteThatAConstraintRefusesAnswers409(t *testing.T) {
 	want(t, orbeltest.New(t, api).Get("/v1/taken"), http.StatusConflict,
 		body("detail", "The data conflicts with a stored row, such as a value that must be unique."))
+}
+
+func TestTheCauseOfAServerProblemIsLoggedNotShown(t *testing.T) {
+	var log bytes.Buffer
+
+	logged := configured(api, func(cfg *orbel.Config) { cfg.Logger = slog.New(slog.NewTextHandler(&log, nil)) })
+	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := logged(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		app.Version(2, causedRoutes)
+
+		return app, nil
+	})
+
+	response := client.Get("/v2/busy")
+	want(t, response, http.StatusServiceUnavailable, header("Retry-After", "30"), body("detail", "Try again later."))
+	want(t, client.Get("/v2/taken"), http.StatusConflict)
+
+	if strings.Contains(string(response.Body), "disk") || !strings.Contains(log.String(), "the disk is full") ||
+		strings.Contains(log.String(), "unique email") {
+		t.Errorf("body %s, log %q", response.Body, log.String())
+	}
+}
+
+// causedRoutes answer problems with a cause: a 503 whose cause is logged, a 409 whose cause is not.
+func causedRoutes(r *orbel.Router, _ *orbel.App) {
+	r.Get("/busy", func(*orbel.Request) (any, error) {
+		return nil, problem.New(http.StatusServiceUnavailable, "Try again later.").
+			WithHeader("Retry-After", "30").WithCause(errors.New("the disk is full"))
+	})
+	r.Get("/taken", func(*orbel.Request) (any, error) {
+		return nil, problem.New(http.StatusConflict, "Taken.").WithCause(errors.New("unique email"))
+	})
 }

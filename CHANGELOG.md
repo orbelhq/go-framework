@@ -14,6 +14,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `array` that takes an object.
 - A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
   API when it starts.
+- `App.Version` panics on a version below 1 or declared twice, and `App.Deprecate` on a version not declared yet or
+  a sunset before the deprecation, instead of serving a wrong or silent configuration.
+
 - The middlewares of a route are built once, at its first request, instead of at every request: a middleware that
   keeps state from its constructor (a counter, a `sync.Once`) works.
 - A response that `encoding/json` cannot encode is a logged `500` in `application/problem+json`, instead of an
@@ -108,6 +111,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   mentions `app.Version(...)` or `app.Deprecate(...)`, and a `/v1` inside a string or a comment of the body no
   longer lead to a wrong edit. An error of syntax in `routes/*.go` gives its line and column.
 - `orbel mcp` ends with an error on an input line longer than 1 MiB instead of stopping without a word.
+- The access log writes one line per request at the debug level of the logger (`LOG_LEVEL=debug`), whatever
+  `APP_DEBUG` says, instead of at the info level when `APP_DEBUG=true`; below that level it costs nothing.
+- Request ids and upload names come from `crypto/rand.Text`: 26 characters of base32 (130 bits) instead of 16
+  hexadecimal ones. Session tokens stay 256 random bits.
+- `problem.Error` takes `Header http.Header` (several values, canonical names) instead of `Headers
+  map[string]string`, and builds with `WithHeader`, `WithExtension` and `WithCause`. A 5xx problem with a cause
+  logs it, never shows it. `Body` is `Document`, where no extension can replace `type`, `title`, `status` or
+  `detail`; `Title` is no longer exported.
+- `cache.Remember` gives the context to its compute function: `func(ctx context.Context) (T, error)`. `Get`
+  leaves an expired entry on disk for `Prune`, so that it can never remove the entry a concurrent `Set` has just
+  written.
+- `orbeltest` fails the test on headers that do not come in pairs, and `Client.App()` gives the API of the client.
 
 - A `POST` that returns a plain value answers `200`: a handler that creates a resource returns
   `orbel.Created(r.Location(user.ID), NewResponse(user))` for `201` with its `Location`. The result is no longer

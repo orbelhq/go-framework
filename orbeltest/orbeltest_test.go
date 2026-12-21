@@ -41,6 +41,13 @@ func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
 	client.Post("/v1/ratios", orbel.JSON{"ratio": math.Inf(1)})
 	test.failed(t, "cannot encode the body: json: unsupported value: +Inf")
 
+	client.Get("/health", "X-Request-Id")
+	test.failed(t, `GET /health: the headers come in pairs, name then value: ["X-Request-Id"]`)
+
+	if client.App() == nil {
+		t.Error("the client has no API")
+	}
+
 	var number int
 
 	client.Get("/missing").Decode(&number)
@@ -82,7 +89,7 @@ func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
 		Data map[string]string `json:"data"`
 	}
 
-	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2", "C")
+	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2")
 	response.Decode(&echoed)
 
 	if response.Status != http.StatusOK || echoed.Data["a"] != "1" || echoed.Data["b"] != "2" {
