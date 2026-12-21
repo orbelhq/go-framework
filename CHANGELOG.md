@@ -18,6 +18,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Each middleware of `app.Use` is built once, at the first request, whatever the number of `Use` calls (each call
+  built them all again); `app.Use` after the first request panics, as that middleware would never run.
+- The memory counter of `Throttle` keeps 100,000 clients apart per window at most: beyond, new clients share one
+  count, so that a flood of addresses cannot grow the memory of the process without end.
+- An upload whose copy fails removes the partial file it wrote.
 - Routing walks a tree of segments: O(segments) per request whatever the number of routes, without a regular
   expression on the path. A fixed segment wins over a parameter and an integer parameter over a text one, whatever
   the order of declaration (`/tags/me` was shadowed by an earlier `/tags/{slug}`); a text parameter no longer matches

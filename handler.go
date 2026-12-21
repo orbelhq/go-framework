@@ -70,7 +70,7 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.chain.ServeHTTP(w, r)
+	a.routesHandler().ServeHTTP(w, r)
 }
 
 // serveHealth answers GET /health, for a load balancer or an orchestrator.

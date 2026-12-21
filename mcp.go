@@ -171,7 +171,7 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 	}
 
 	response := newResponseBuffer()
-	t.app.chain.ServeHTTP(response, request)
+	t.app.routesHandler().ServeHTTP(response, request)
 
 	result := mcp.Text(response.body.String(), response.status >= http.StatusBadRequest)
 

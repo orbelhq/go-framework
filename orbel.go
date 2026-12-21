@@ -9,6 +9,8 @@ import (
 	"iter"
 	"net/http"
 	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/data"
@@ -38,6 +40,8 @@ type App struct {
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *data.Seeder) error
 	chain       http.Handler
+	buildChain  sync.Once
+	chainBuilt  atomic.Bool
 	access      http.Handler
 	throttles   map[string]bool
 	versions    map[int]bool
@@ -64,7 +68,6 @@ func New(cfg Config) (*App, error) {
 	if app.sessions.store == nil {
 		app.sessions.store = app.cache
 	}
-	app.chain = http.HandlerFunc(app.serveRoute)
 	app.entries = app.builtins()
 	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
 
