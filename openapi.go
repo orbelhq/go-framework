@@ -203,12 +203,12 @@ func bodySchema(rules validation.Rules) JSON {
 	return schema
 }
 
-// fieldSchema turns "required|string|max:80" into a JSON schema, and tells whether the field is required.
-func fieldSchema(rule string) (bool, JSON) {
+// fieldSchema turns the rules of a field into a JSON schema, and tells whether the field is required.
+func fieldSchema(fieldRules []validation.Rule) (bool, JSON) {
 	rules := map[string][]string{}
 
-	for _, parsed := range validation.Parse(rule) {
-		rules[parsed.Name] = parsed.Arguments
+	for _, rule := range fieldRules {
+		rules[rule.Name] = rule.Arguments
 	}
 
 	kind := schemaType(rules)
@@ -220,7 +220,7 @@ func fieldSchema(rule string) (bool, JSON) {
 		}
 	}
 
-	if values, ok := rules["in"]; ok {
+	if values, ok := rules["oneof"]; ok {
 		schema["enum"] = values
 	}
 
@@ -251,12 +251,8 @@ func schemaType(rules map[string][]string) string {
 
 // mediaType is multipart/form-data when a field is a file, application/json otherwise.
 func mediaType(rules validation.Rules) string {
-	for _, rule := range rules {
-		for _, parsed := range validation.Parse(rule) {
-			if parsed.Name == "file" || parsed.Name == "image" {
-				return "multipart/form-data"
-			}
-		}
+	if rules.TakesFiles() {
+		return "multipart/form-data"
 	}
 
 	return "application/json"

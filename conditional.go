@@ -87,11 +87,10 @@ func (a *App) precondition(w http.ResponseWriter, r *http.Request) error {
 // "" when the path has no resource.
 func failedPrecondition(ifMatch, ifNoneMatch, tag string) error {
 	switch {
-	case ifMatch != "" && tag == "":
-		return problem.New(http.StatusPreconditionFailed, "The resource of If-Match does not exist.")
-	case ifMatch != "" && !matchesTag(ifMatch, tag):
+	case ifMatch != "" && (tag == "" || !matchesTag(ifMatch, tag)):
+		// One message whether the resource changed or does not exist: a 412 never tells which ids exist.
 		return problem.New(http.StatusPreconditionFailed,
-			"The resource changed since its ETag was read: read it again, then send its new ETag in If-Match.")
+			"If-Match does not name the current version of the resource: read it again, then send its ETag.")
 	case ifNoneMatch != "" && tag != "" && matchesTag(strings.ReplaceAll(ifNoneMatch, "W/", ""), tag):
 		return problem.New(http.StatusPreconditionFailed,
 			"If-None-Match matches the current resource: it was not changed.")

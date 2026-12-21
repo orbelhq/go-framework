@@ -20,7 +20,7 @@ func png(size int) []byte {
 
 func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
 	input := map[string]any{"name": "Ad", "tags": []any{"a", "b", "c"}, "score": 10.0, "age": 18.0}
-	rules := validation.Rules{"name": "min:2", "tags": "max:3", "score": "numeric|max:10", "age": "integer|min:18"}
+	rules := ruleset(map[string]string{"name": "min=2", "tags": "max=3", "score": "numeric,max=10", "age": "integer,min=18"})
 
 	if _, errors, _ := (validation.Validator{}).Validate(t.Context(), input, rules, 0); len(errors) > 0 {
 		t.Errorf("errors at the limits = %v", errors)
@@ -37,7 +37,7 @@ func TestANumberIsFinite(t *testing.T) {
 
 func TestOnlyAnExactWholeNumberIsAnInteger(t *testing.T) {
 	input := map[string]any{"age": 36.0, "big": float64(1 << 53), "name": "x"}
-	rules := validation.Rules{"age": "integer", "big": "integer", "name": "integer"}
+	rules := ruleset(map[string]string{"age": "integer", "big": "integer", "name": "integer"})
 	valid, errors, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
 	if valid["age"] != 36 {
@@ -52,7 +52,7 @@ func TestOnlyAnExactWholeNumberIsAnInteger(t *testing.T) {
 
 func TestNullableDoesNotExcuseAnEmptyText(t *testing.T) {
 	_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"name": ""},
-		validation.Rules{"name": "required|nullable"}, 0)
+		ruleset(map[string]string{"name": "required,nullable"}), 0)
 
 	if len(errors["name"]) != 1 {
 		t.Errorf("errors = %v, want the empty text required", errors)
@@ -61,7 +61,7 @@ func TestNullableDoesNotExcuseAnEmptyText(t *testing.T) {
 
 func TestCastKeepsTheTextThatItsRulesDoNotRead(t *testing.T) {
 	values := map[string][]string{"name": {"true"}, "active": {"yes"}, "on": {"false"}, "empty": {}}
-	got := validation.Cast(values, validation.Rules{"name": "string", "active": "boolean", "on": "boolean"})
+	got := validation.Cast(values, ruleset(map[string]string{"name": "string", "active": "boolean", "on": "boolean"}))
 	want := map[string]any{"name": "true", "active": "yes", "on": false}
 
 	if !reflect.DeepEqual(got, want) {
@@ -73,7 +73,7 @@ func TestAnImageIsKnownByItsContent(t *testing.T) {
 	for _, size := range []int{100, 2048} {
 		file, _ := upload(t, png(size))
 		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": file},
-			validation.Rules{"photo": "image"}, 0)
+			ruleset(map[string]string{"photo": "image"}), 0)
 
 		if len(errors) > 0 {
 			t.Errorf("a PNG of %d bytes: errors = %v", size, errors)

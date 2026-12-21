@@ -27,13 +27,20 @@ func withSessions(t *testing.T) func() (*orbel.App, error) {
 
 		app.Version(1, func(r *orbel.Router, app *orbel.App) {
 			r.Post("/sessions", func(r *orbel.Request) (any, error) {
-				session, err := app.Sessions.Start(r.Context(), orbel.JSON{"name": orbel.Input[Login](r).Name})
+				session, err := app.Sessions.Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
+
+				if err != nil {
+					return nil, err
+				}
+
 				r.SetCookie(app.Sessions.Cookie(session))
 
-				return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, err
+				return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, nil
 			}).Input(Login{})
 			r.Get("/me", func(r *orbel.Request) (any, error) {
-				return r.Session().Data, nil
+				var login Login
+
+				return login, r.Session().Decode(&login)
 			}).RequireSession()
 			r.Put("/sessions", func(r *orbel.Request) (any, error) {
 				session, err := app.Sessions.Rotate(r.Context(), r.Session())
@@ -143,5 +150,13 @@ func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 
 	if session, err := built(t, orbel.New).Sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
+	}
+}
+
+func TestTheDataOfASessionIsJSON(t *testing.T) {
+	t.Setenv("CACHE_PATH", t.TempDir())
+
+	if session, err := built(t, orbel.New).Sessions.Start(t.Context(), make(chan int)); err == nil {
+		t.Errorf("Start = %v, want an error for data that is not JSON", session)
 	}
 }

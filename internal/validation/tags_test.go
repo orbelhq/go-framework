@@ -1,8 +1,8 @@
 package validation_test
 
 import (
-	"maps"
 	"mime/multipart"
+	"reflect"
 	"testing"
 
 	"github.com/orbelhq/go-framework/internal/validation"
@@ -24,13 +24,13 @@ func TestRulesOfReadsTheTypesAndTheTags(t *testing.T) {
 		hidden  string
 	}
 
-	want := validation.Rules{
-		"email": "string|required|email|unique:users", "name": "string|max:80", "rank": "integer",
-		"price": "numeric|min:0.5", "active": "boolean", "tags": "array", "status": "string|in:draft,live",
+	want := ruleset(map[string]string{
+		"email": "string,required,email,unique=users", "name": "string,max=80", "rank": "integer",
+		"price": "numeric,min=0.5", "active": "boolean", "tags": "array", "status": "string,oneof=draft live",
 		"avatar": "image", "file": "file", "Note": "string",
-	}
+	})
 
-	if got := validation.RulesOf(params{hidden: ""}); !maps.Equal(got, want) {
+	if got := validation.RulesOf(params{hidden: ""}); !reflect.DeepEqual(got, want) {
 		t.Errorf("RulesOf = %v, want %v", got, want)
 	}
 }

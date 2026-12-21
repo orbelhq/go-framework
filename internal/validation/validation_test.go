@@ -26,14 +26,14 @@ func TestEachRuleReportsItsMessage(t *testing.T) {
 		{"url", "ftp://example.com", "The field field must be a valid http or https URL."},
 		{"date", "2026-02-30", "The field field must be a date such as 2026-12-31."},
 		{"uuid", "123", "The field field must be a UUID."},
-		{"in:a,b", "c", "The field field must be one of: a, b."},
-		{"min:3", "ab", "The field field must be at least 3 characters."},
-		{"max:2", []any{1.0, 2.0, 3.0}, "The field field must be at most 2 items."},
-		{"max:10", 11.0, "The field field must be at most 10."},
+		{"oneof=a b", "c", "The field field must be one of: a, b."},
+		{"min=3", "ab", "The field field must be at least 3 characters."},
+		{"max=2", []any{1.0, 2.0, 3.0}, "The field field must be at most 2 items."},
+		{"max=10", 11.0, "The field field must be at most 10."},
 	}
 
 	for _, test := range cases {
-		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"field": test.value}, validation.Rules{"field": test.rule}, 0)
+		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"field": test.value}, ruleset(map[string]string{"field": test.rule}), 0)
 
 		if got := errors["field"]; len(got) != 1 || got[0] != test.want {
 			t.Errorf("%s with %v: %v, want %q", test.rule, test.value, got, test.want)
@@ -47,11 +47,11 @@ func TestValidValuesPass(t *testing.T) {
 		"site": "https://example.com", "born": "1815-12-10", "key": "123e4567-e89b-12d3-a456-426614174000",
 		"role": "admin", "extra": "dropped",
 	}
-	rules := validation.Rules{
-		"name": "required|string|min:2|max:80", "age": "integer|min:18", "score": "numeric|max:10",
-		"admin": "boolean", "tags": "array|max:3", "email": "email", "site": "url", "born": "date", "key": "uuid",
-		"role": "in:admin,user", "missing": "string",
-	}
+	rules := ruleset(map[string]string{
+		"name": "required,string,min=2,max=80", "age": "integer,min=18", "score": "numeric,max=10",
+		"admin": "boolean", "tags": "array,max=3", "email": "email", "site": "url", "born": "date", "key": "uuid",
+		"role": "oneof=admin user", "missing": "string",
+	})
 
 	valid, errors, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
@@ -65,10 +65,15 @@ func TestValidValuesPass(t *testing.T) {
 }
 
 func TestRequiredAndNullable(t *testing.T) {
-	rules := validation.Rules{"a": "required", "b": "required|nullable", "c": "nullable|string"}
-	_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"a": "", "b": nil, "c": nil}, rules, 0)
+	rules := ruleset(map[string]string{
+		"a": "required", "b": "required,nullable", "c": "nullable,string", "d": "string", "e": "required,string",
+	})
+	input := map[string]any{"a": "", "b": nil, "c": nil, "d": nil, "e": nil}
+	_, errors, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
 
-	want := validation.Errors{"a": {"The a field is required."}}
+	want := validation.Errors{
+		"a": {"The a field is required."}, "d": {"The d field must not be null."}, "e": {"The e field is required."},
+	}
 
 	if !reflect.DeepEqual(errors, want) {
 		t.Errorf("errors = %v, want %v", errors, want)
@@ -84,7 +89,7 @@ func TestUniqueAsksTheStorage(t *testing.T) {
 		return false, nil
 	}}
 
-	_, errors, _ := validator.Validate(t.Context(), map[string]any{"email": "a@b.co"}, validation.Rules{"email": "unique:users"}, 7)
+	_, errors, _ := validator.Validate(t.Context(), map[string]any{"email": "a@b.co"}, ruleset(map[string]string{"email": "unique=users"}), 7)
 
 	if !reflect.DeepEqual(asked, []any{"users", "email", "a@b.co", 7}) || len(errors["email"]) != 1 {
 		t.Errorf("asked = %v, errors = %v", asked, errors)
@@ -99,7 +104,7 @@ func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
 
 		return true, nil
 	}}
-	rules := validation.Rules{"email": "string|email|unique:users"}
+	rules := ruleset(map[string]string{"email": "string,email,unique=users"})
 
 	for _, value := range []any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"} {
 		_, errors, err := validator.Validate(t.Context(), map[string]any{"email": value}, rules, 0)
@@ -111,7 +116,7 @@ func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
 
 	tags := map[string]any{"tags": []any{"a"}}
 
-	if _, errors, err := validator.Validate(t.Context(), tags, validation.Rules{"tags": "array|unique:posts"}, 0); err != nil ||
+	if _, errors, err := validator.Validate(t.Context(), tags, ruleset(map[string]string{"tags": "array,unique=posts"}), 0); err != nil ||
 		len(errors) > 0 {
 		t.Errorf("Validate(array) = %v, %v", errors, err)
 	}
@@ -123,7 +128,7 @@ func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
 
 func TestQueryCastsTextToTheTypeOfTheRules(t *testing.T) {
 	query := map[string][]string{"id": {"3"}, "price": {"9.5"}, "active": {"true"}, "name": {"7"}, "page": {"x"}}
-	rules := validation.Rules{"id": "integer", "price": "numeric", "active": "boolean", "name": "string"}
+	rules := ruleset(map[string]string{"id": "integer", "price": "numeric", "active": "boolean", "name": "string"})
 
 	got := validation.Cast(query, rules)
 	want := map[string]any{"id": 3, "price": 9.5, "active": true, "name": "7", "page": "x"}
@@ -140,25 +145,25 @@ func TestAnUnknownRulePanics(t *testing.T) {
 		}
 	}()
 
-	validation.Parse("required|strin")
+	validation.Tag("required,strin")
 }
 
 func TestAWrongArgumentPanics(t *testing.T) {
-	for _, rules := range []string{"max", "max:eighty", "max:Inf", "min:NaN", "min:1,2", "in", "unique"} {
+	for _, rules := range []string{"max", "max=eighty", "max=Inf", "min=NaN", "min=1 2", "oneof", "unique"} {
 		t.Run(rules, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
-					t.Errorf("Parse(%q) did not panic", rules)
+					t.Errorf("Tag(%q) did not panic", rules)
 				}
 			}()
 
-			validation.Parse(rules)
+			validation.Tag(rules)
 		})
 	}
 }
 
 func TestUniqueIsSkippedWithoutStorageAndStopsOnItsError(t *testing.T) {
-	input, rules := map[string]any{"email": "a@b.co"}, validation.Rules{"email": "unique:users"}
+	input, rules := map[string]any{"email": "a@b.co"}, ruleset(map[string]string{"email": "unique=users"})
 
 	if valid, errors, err := (validation.Validator{}).Validate(t.Context(), input, rules, 0); err != nil ||
 		len(errors) != 0 || valid["email"] != "a@b.co" {
@@ -182,7 +187,7 @@ func TestAnImageIsReadFromTheFile(t *testing.T) {
 
 	for name, file := range map[string]*multipart.FileHeader{"an empty file": empty, "a removed file": removed} {
 		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": file},
-			validation.Rules{"photo": "image"}, 0)
+			ruleset(map[string]string{"photo": "image"}), 0)
 
 		if len(errors["photo"]) != 1 {
 			t.Errorf("%s: errors = %v, want it refused as an image", name, errors)
@@ -221,4 +226,15 @@ func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 	t.Cleanup(func() { _ = form.RemoveAll() })
 
 	return form.File["photo"][0], func() { _ = form.RemoveAll() }
+}
+
+// ruleset reads the rules of each field from its validate tag.
+func ruleset(tags map[string]string) validation.Rules {
+	rules := validation.Rules{}
+
+	for field, tag := range tags {
+		rules[field] = validation.Tag(tag)
+	}
+
+	return rules
 }

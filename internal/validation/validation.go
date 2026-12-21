@@ -1,4 +1,5 @@
-// Package validation checks the input of a route against its rules: "required|string|max:80".
+// Package validation checks the input of a route against the rules of its struct: the type of each field and its
+// validate tag, "required,max=80".
 package validation
 
 import (
@@ -13,21 +14,32 @@ import (
 
 var integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
 
-// Rules maps a field to its rules: {"email": "required|email", "name": "string|max:80"}.
-type Rules map[string]string
+// Rules maps a field, by its JSON name, to its rules.
+type Rules map[string][]Rule
+
+// TakesFiles tells whether a field is a file or an image.
+func (r Rules) TakesFiles() bool {
+	for _, rules := range r {
+		if has(rules, "file") || has(rules, "image") {
+			return true
+		}
+	}
+
+	return false
+}
 
 // Errors maps each invalid field to its messages.
 type Errors map[string][]string
 
-// Unique tells whether no other row than id holds the value in the column of the table, for unique:users. It reads
+// Unique tells whether no other row than id holds the value in the column of the table, for unique=users. It reads
 // the storage before the handler writes: two requests at once can both pass, so give the column a UNIQUE constraint
 // in its migration.
 type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
 
-// Exists tells whether the table holds a row of that id, for exists:venues.
+// Exists tells whether the table holds a row of that id, for exists=venues.
 type Exists func(ctx context.Context, table string, id int) (bool, error)
 
-// Validator checks input against rules. Unique reads the tables of unique:users and Exists those of exists:venues;
+// Validator checks input against rules. Unique reads the tables of unique=users and Exists those of exists=venues;
 // nil skips that rule.
 type Validator struct {
 	Unique Unique
@@ -41,8 +53,7 @@ func (v Validator) Validate(
 ) (map[string]any, Errors, error) {
 	valid, errors := map[string]any{}, Errors{}
 
-	for field, fieldRules := range rules {
-		parsed := Parse(fieldRules)
+	for field, parsed := range rules {
 		value, present := input[field]
 		messages := missing(field, "", parsed)
 		var err error
@@ -138,10 +149,13 @@ func failing(fails bool, message string, err error) (string, error) {
 }
 
 func missing(field string, value any, rules []Rule) []string {
-	nullAllowed := value == nil && has(rules, "nullable")
-
-	if has(rules, "required") && !nullAllowed {
+	switch {
+	case value == nil && has(rules, "nullable"):
+		return nil
+	case has(rules, "required"):
 		return []string{fmt.Sprintf("The %s field is required.", field)}
+	case value == nil:
+		return []string{fmt.Sprintf("The %s field must not be null.", field)}
 	}
 
 	return nil
@@ -178,19 +192,17 @@ func Cast(values map[string][]string, rules Rules) map[string]any {
 	return input
 }
 
-func cast(value, fieldRules string) any {
-	names := strings.Split(fieldRules, "|")
-
+func cast(value string, rules []Rule) any {
 	switch {
-	case slices.Contains(names, "integer") && integerPattern.MatchString(value):
+	case has(rules, "integer") && integerPattern.MatchString(value):
 		if number, err := strconv.Atoi(value); err == nil {
 			return number
 		}
-	case slices.Contains(names, "numeric"):
+	case has(rules, "numeric"):
 		if number, err := strconv.ParseFloat(value, 64); err == nil {
 			return number
 		}
-	case slices.Contains(names, "boolean") && (value == "true" || value == "false"):
+	case has(rules, "boolean") && (value == "true" || value == "false"):
 		return value == "true"
 	}
 

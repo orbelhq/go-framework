@@ -129,7 +129,8 @@ type Description struct {
 	Summary string
 	// Handler is the name of the function that answers, such as users.Handler.Get.
 	Handler string
-	// Rules are the rules of each field of the input, as text such as "required|string|max:80".
+	// Rules are the rules of each field of the input, as a validate tag writes them, after the rule of the type of
+	// the field: "string,required,max=80".
 	Rules map[string]string
 }
 
@@ -139,7 +140,19 @@ func (route *Route) Describe() Description {
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)
 
-	return Description{Summary: route.summary, Handler: name, Rules: route.rules}
+	rules := map[string]string{}
+
+	for field, fieldRules := range route.rules {
+		texts := make([]string, len(fieldRules))
+
+		for i, rule := range fieldRules {
+			texts[i] = rule.String()
+		}
+
+		rules[field] = strings.Join(texts, ",")
+	}
+
+	return Description{Summary: route.summary, Handler: name, Rules: rules}
 }
 
 // match returns the parameters of the path, or false when the path is not this route.

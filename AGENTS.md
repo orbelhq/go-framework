@@ -37,9 +37,13 @@ an error or a command. Read it before a change and update it when a package or a
 - The `Mutation` workflow runs Gremlins every Monday and lists the mutants the tests let live
   (`go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2 unleash .`). A living mutant means a test that does
   not check the result: assert it. The workflow informs and blocks no pull request.
-- Every behaviour change has a test. The HTTP behaviour is the same as the PHP core: same paths, statuses,
-  bodies and messages. The code is not: it follows the conventions of Go (structs with tags rather than maps,
-  explicit dependencies, the names of the Go ecosystem), never a port of the PHP code or of its names.
+- Every behaviour change has a test.
+- The wire contract is shared and owned by no core: statuses, headers, the problem+json and {data, meta} shapes
+  and the security defaults follow the RFCs; a divergence there is a bug in whichever core breaks the standard.
+- Everything else is native: API design, names, CLI, validation syntax, error handling, runtime model, `detail`
+  wording and debug output follow the conventions of Go.
+- Never port from another core or cite it as a reference: design each feature from the standard and the idioms of
+  Go, and test it against the standard.
 - An error that reaches the client is a `*problem.Error` and renders as RFC 9457.
 - Code, comments and messages in English. Commits follow Conventional Commits.
 - A pull request holds exactly one commit: squash before pushing for review (the `Single commit` check enforces it).

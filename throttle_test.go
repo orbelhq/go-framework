@@ -1,16 +1,16 @@
 package orbel_test
 
 import (
+	"context"
+	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
@@ -78,50 +78,50 @@ func TestThrottleCountsConcurrentRequests(t *testing.T) {
 	}
 }
 
-func TestThrottleKeepsOneEntryPerClient(t *testing.T) {
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
-
-		if err != nil {
-			return nil, err
-		}
-
-		app.Use(app.Throttle(5, time.Second))
-
-		return app, nil
-	})
-
-	dir := os.Getenv("CACHE_PATH")
-	want(t, client.Get("/v1/users"), http.StatusOK)
-	time.Sleep(1100 * time.Millisecond)
-	want(t, client.Get("/v1/users"), http.StatusOK, header("RateLimit-Remaining", "4"))
-
-	if files, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(files) != 1 {
-		t.Errorf("cache files = %v, want one", files)
-	}
+// counter is a RateCounter of a test: it gives the count it is told, or its error, and keeps the keys it saw.
+type counter struct {
+	count int
+	err   error
+	keys  []string
 }
 
-func TestThrottleAnswers500WhenTheCacheFails(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "cache")
+func (c *counter) Hit(_ context.Context, key string, window time.Duration) (int, error) {
+	c.keys = append(c.keys, key+" "+window.String())
 
-	if err := os.WriteFile(file, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return c.count, c.err
+}
 
-	client := orbeltest.New(t, func() (*orbel.App, error) {
+func throttledBy(rates orbel.RateCounter) func() (*orbel.App, error) {
+	return func() (*orbel.App, error) {
 		app, err := api()
 
 		if err != nil {
 			return nil, err
 		}
 
-		app.Cache = cache.New(file)
+		app.RateCounter = rates
 		app.Use(app.Throttle(2, time.Hour))
 
 		return app, nil
-	})
+	}
+}
 
-	want(t, client.Get("/v1/users"), 500, header("RateLimit-Limit", ""))
+func TestThrottleCountsWithTheRateCounterOfTheApp(t *testing.T) {
+	shared := &counter{count: 3}
+	client := orbeltest.New(t, throttledBy(shared))
+
+	want(t, client.Get("/v1/users"), http.StatusTooManyRequests, header("RateLimit-Remaining", "0"))
+
+	if len(shared.keys) != 1 || !strings.HasPrefix(shared.keys[0], "throttle.1.") ||
+		!strings.HasSuffix(shared.keys[0], " 1h0m0s") {
+		t.Errorf("keys = %v, want one key of the first Throttle, in a window of an hour", shared.keys)
+	}
+}
+
+func TestThrottleAnswers500WhenTheCounterFails(t *testing.T) {
+	client := orbeltest.New(t, throttledBy(&counter{err: errors.New("the store is down")}))
+
+	want(t, client.Get("/v1/users"), http.StatusInternalServerError, header("RateLimit-Limit", ""))
 }
 
 func TestThrottleCountsEachClientBehindATrustedProxy(t *testing.T) {

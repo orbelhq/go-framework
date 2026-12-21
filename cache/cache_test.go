@@ -266,3 +266,17 @@ func TestAValueThatJSONCannotEncodeIsNotStored(t *testing.T) {
 		t.Error("Set stored +Inf")
 	}
 }
+
+func TestGetStopsWhenTheFolderIsAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cache")
+
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var value string
+
+	if found, err := cache.New(file).Get(t.Context(), "key", &value); err == nil || found {
+		t.Errorf("Get = %v, %v, want the error of the folder", found, err)
+	}
+}

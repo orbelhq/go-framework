@@ -7,6 +7,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `null` on a field that is not nullable answers `422` "must not be null", instead of binding a zero value.
+- Only `application/json` and the `+json` types of RFC 6839 are read as JSON: `text/json` answers `415`.
+- A `412` of `If-Match` gives one message whether the resource changed or does not exist, so that it never tells
+  which ids exist.
+- The `title` of a problem is the reason phrase of RFC 9110: `Content Too Large` for `413`, `URI Too Long`,
+  `Range Not Satisfiable`.
 - A word that ends in `z` takes `es` in the plural, like `s`, `x`, `ch` and `sh`.
 - PostgreSQL: an id too big for an `int4` answers `404`, not `500`; MySQL: a column named after a reserved word
   (`rank`) is quoted.
@@ -51,12 +57,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The rules of an input are read from its validate tags into typed rules, without the text form
+  `required|string|max:80`; `orbel routes` shows them as tags, `string,required,max=80`.
 - The exported API is reduced to what a project uses, before 1.0 freezes it (see `UPGRADE.md`): `validation` and
   `mcp` move under `internal/`; `data.Table`, `data.Row`, `Storage.Table`, `console.New`, `console.Console` and
   `console.Runner` are no longer exported; `Route.Describe()` returns a `Description`; `database.Create` is
   `database.NewMigration`.
+- `Sessions.Start` takes the data of the session as any value, such as a struct, kept as JSON; the handler reads it
+  with `r.Session().Decode(&account)` instead of the map `Session.Data`.
 - `Sessions.End` takes the session, as `Cookie` and `Rotate` do, instead of its token.
-- Each `Throttle` counts on its own, so that one on a route adds to the one of `app.Use`.
+- Each `Throttle` counts on its own, so that one on a route adds to the one of `app.Use`, and counts in the memory
+  of the process instead of `storage/cache`: exact under any load, with no file per client. `App.RateCounter`
+  takes a counter on a shared store for several instances.
 - `RELEASES.md`, `SECURITY.md` and `UPGRADE.md` give the release and support policy, the security model and
   the changes to make for each version.
 - The session cookie is `__Host-orbel_session` (prefix of RFC 6265bis: `Secure`, path `/`, no domain); a cookie

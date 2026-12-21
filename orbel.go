@@ -39,6 +39,8 @@ type App struct {
 	Cache    *cache.Cache
 	Sessions *Sessions
 	Log      *slog.Logger
+	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
+	RateCounter RateCounter
 
 	routes      []*Route
 	middlewares []Middleware
