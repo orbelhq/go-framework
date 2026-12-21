@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -78,9 +79,22 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.serve(w, r, route, params); err != nil {
-		a.writeError(w, r, err)
+	a.wrap(route, params).ServeHTTP(w, r)
+}
+
+// wrap is the route served inside its own middlewares.
+func (a *App) wrap(route *Route, params map[string]string) http.Handler {
+	var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := a.serve(w, r, route, params); err != nil {
+			a.writeError(w, r, err)
+		}
+	})
+
+	for _, middleware := range slices.Backward(route.middlewares) {
+		handler = middleware(handler)
 	}
+
+	return handler
 }
 
 // resolveVersion adds the /v{n} prefix of the Accept-Version header to a path that has none.

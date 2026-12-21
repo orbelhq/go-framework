@@ -24,6 +24,8 @@ type record = map[string]any
 type rowTable interface {
 	// Find returns the row, or nil when it does not exist.
 	Find(ctx context.Context, id int) (record, error)
+	// FindMany returns the rows of the ids that exist, in no particular order.
+	FindMany(ctx context.Context, ids []int) ([]record, error)
 	// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 	// "-name" for descending, "id" by default.
 	Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error)
@@ -49,6 +51,23 @@ func (t jsonTable) Find(ctx context.Context, id int) (record, error) {
 	rows, err := t.read(ctx)
 
 	return withID(id, rows[id]), err
+}
+
+// FindMany returns the rows of the ids that exist.
+func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
+	t.lock.Lock()
+	defer t.lock.Unlock()
+
+	rows, err := t.read(ctx)
+	found := []record{}
+
+	for _, id := range ids {
+		if row := withID(id, rows[id]); row != nil {
+			found = append(found, row)
+		}
+	}
+
+	return found, err
 }
 
 // Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or

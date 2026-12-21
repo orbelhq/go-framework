@@ -29,6 +29,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Middlewares on a route, `route.Use(...)`, and on a router, `r.Use(...)`; groups of routes under a prefix,
+  `r.Group("/admin", func(admin *orbel.Router) {...})`. A tool of `/mcp` goes through the middlewares of its route.
+- `Sessions.Rotate(ctx, session)`: a new token for the same data, the old one ended, after a login or a change of
+  password.
+- `Store.First(ctx, filter)` and `Store.FindMany(ctx, ids)`: the first model of a filter, and the models of many ids
+  in one read of the table.
+- `orbel version:new` copies the last `routes/vN.go` to `routes/vN+1.go` and registers it; `orbel version:deprecate
+  1 --sunset=2027-07-01` writes `app.Deprecate(...)` in `routes/api.go`.
+- Fuzz tests of the JSON body and of `If-Match` and `If-None-Match`.
 - `orbel.CORSWithCredentials(origin, more...)`: CORS with `Access-Control-Allow-Credentials: true`, for listed
   origins only (`*` panics).
 - Rules `datetime` (RFC 3339), `lowercase` (stores the text in lower case, for `unique` emails) and `exists=table`
@@ -46,6 +55,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `mcp` move under `internal/`; `data.Table`, `data.Row`, `Storage.Table`, `console.New`, `console.Console` and
   `console.Runner` are no longer exported; `Route.Describe()` returns a `Description`; `database.Create` is
   `database.NewMigration`.
+- `Sessions.End` takes the session, as `Cookie` and `Rotate` do, instead of its token.
+- Each `Throttle` counts on its own, so that one on a route adds to the one of `app.Use`.
 - `RELEASES.md`, `SECURITY.md` and `UPGRADE.md` give the release and support policy, the security model and
   the changes to make for each version.
 - The session cookie is `__Host-orbel_session` (prefix of RFC 6265bis: `Secure`, path `/`, no domain); a cookie

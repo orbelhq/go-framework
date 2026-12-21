@@ -2,6 +2,8 @@ package orbel_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -33,10 +35,19 @@ func withSessions(t *testing.T) func() (*orbel.App, error) {
 			r.Get("/me", func(r *orbel.Request) (any, error) {
 				return r.Session().Data, nil
 			}).RequireSession()
+			r.Put("/sessions", func(r *orbel.Request) (any, error) {
+				session, err := app.Sessions.Rotate(r.Context(), r.Session())
+
+				if err != nil {
+					return nil, err
+				}
+
+				return orbel.JSON{"token": session.Token}, nil
+			}).RequireSession()
 			r.Delete("/sessions", func(r *orbel.Request) (any, error) {
 				r.SetCookie(app.Sessions.Cookie(nil))
 
-				return nil, app.Sessions.End(r.Context(), r.Session().Token)
+				return nil, app.Sessions.End(r.Context(), r.Session())
 			}).RequireSession()
 		})
 
@@ -53,6 +64,21 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), http.StatusOK, body("data.name", "Ada"))
 	want(t, client.Delete("/v1/sessions", "Authorization", "bearer "+token), http.StatusNoContent)
 	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), 401, body("detail", "The token is invalid or expired."))
+}
+
+func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
+	client := orbeltest.New(t, withSessions(t))
+	old, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
+	rotated := client.Put("/v1/sessions", nil, "Authorization", "Bearer "+old)
+	want(t, rotated, http.StatusOK)
+	token, _ := jsonPath(t, rotated, "data.token").(string)
+
+	if token == "" || token == old {
+		t.Fatalf("token = %q, old %q", token, old)
+	}
+
+	want(t, client.Get("/v1/me", "Authorization", "Bearer "+old), http.StatusUnauthorized)
+	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), http.StatusOK, body("data.name", "Ada"))
 }
 
 func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
@@ -103,5 +129,19 @@ func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {
 
 	if got := (&orbel.Session{Token: "token"}).CSRF(); got != want {
 		t.Errorf("CSRF() = %s", got)
+	}
+}
+
+func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "cache")
+
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("CACHE_PATH", file)
+
+	if session, err := built(t, orbel.New).Sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
+		t.Errorf("Rotate = %v, want the error of the cache", session)
 	}
 }

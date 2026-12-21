@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 )
 
@@ -27,6 +27,22 @@ func (t sqlTable) Find(ctx context.Context, id int) (record, error) {
 	}
 
 	return rows[0], nil
+}
+
+// FindMany reads the rows of the ids in one query.
+func (t sqlTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
+	if len(ids) == 0 {
+		return []record{}, nil
+	}
+
+	in := strings.Repeat(", "+t.idParameter(), len(ids))[2:]
+	args := make([]any, len(ids))
+
+	for i, id := range ids {
+		args[i] = id
+	}
+
+	return t.query(ctx, "SELECT * FROM "+t.name+" WHERE id IN ("+in+")", args...)
 }
 
 func (t sqlTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
@@ -138,45 +154,6 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]r
 	return scanRows(rows)
 }
 
-// quote quotes a snake_case column name for the dialect, so that a column may bear a reserved word, such as rank or
-// order: `rank` on MySQL, "rank" elsewhere.
-func (t sqlTable) quote(column string) string {
-	if t.dialect == "mysql" {
-		return "`" + column + "`"
-	}
-
-	return `"` + column + `"`
-}
-
-// idIs is the condition on the id of a row. PostgreSQL reads the id as a BIGINT, so that an id too large for an
-// INTEGER column, such as /users/9999999999, finds no row instead of failing.
-func (t sqlTable) idIs() string {
-	if t.dialect == "postgres" {
-		return "id = CAST(? AS BIGINT)"
-	}
-
-	return "id = ?"
-}
-
-// placeholders turns each ? into $1, $2... on PostgreSQL.
-func (t sqlTable) placeholders(statement string) string {
-	if t.dialect != "postgres" {
-		return statement
-	}
-
-	var out strings.Builder
-
-	for i, part := range strings.Split(statement, "?") {
-		if i > 0 {
-			out.WriteString("$" + strconv.Itoa(i))
-		}
-
-		out.WriteString(part)
-	}
-
-	return out.String()
-}
-
 func scanRows(rows *sql.Rows) ([]record, error) {
 	columns, err := rows.Columns()
 	result := []record{}
@@ -202,17 +179,24 @@ func toRow(columns []string, values []any) record {
 	row := record{}
 
 	for i, column := range columns {
-		switch value := values[i].(type) {
-		case []byte:
-			row[column] = string(value)
-		case int64:
-			row[column] = int(value)
-		default:
-			row[column] = value
-		}
+		row[column] = scanned(values[i])
 	}
 
 	return row
+}
+
+// scanned is a value read from the database as a JSON table holds it: text as a string, and every integer, an
+// int64 of SQLite or MySQL as an int32 of a PostgreSQL INTEGER, as an int.
+func scanned(value any) any {
+	if text, ok := value.([]byte); ok {
+		return string(text)
+	}
+
+	if number := reflect.ValueOf(value); number.CanInt() {
+		return int(number.Int())
+	}
+
+	return value
 }
 
 // conditions is the WHERE of the query: every field but sort must equal its value.

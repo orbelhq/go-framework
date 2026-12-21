@@ -36,14 +36,14 @@ Any error                           → application/problem+json (response.go), 
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
-| `data` | `storage.go`, `table.go`, `sql.go`, `conflict.go`, `store.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
+| `data` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
 | `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | `env.go` | Reads `.env`; the process environment wins |
 | `internal/file` | `file.go` | Writes a file through a temporary file and a rename, for the cache and the JSON tables |
 | `internal/noun` | `noun.go` | The plural and the singular of an English noun, for table names and `make:*` |
 | `orbeltest` | `orbeltest.go` | Requests without a server; the response gives its status, headers and body |
-| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go` + `stubs/` | The project command: `about`, `ai:install`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `make:api`, `mcp`, `check`, `serve`, with `--json` |
+| `console` | `console.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go` + `stubs/` | The project command: `about`, `ai:install`, `list`, `routes`, `openapi`, `cache:clear`, `db:seed`, `up`, `down`, `logs`, `migrate`, `migrate:status`, `make:migration`, `make:resource`, `make:api`, `mcp`, `check`, `serve`, `version:new`, `version:deprecate`, with `--json` |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.

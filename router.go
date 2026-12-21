@@ -19,8 +19,10 @@ type Handler func(r *Request) (any, error)
 
 // Router declares the routes of one version of the API, served under /v{n}.
 type Router struct {
-	version int
-	app     *App
+	version     int
+	app         *App
+	prefix      string
+	middlewares []Middleware
 }
 
 // Route is one method and path of the API, with its handler, summary and input.
@@ -36,6 +38,7 @@ type Route struct {
 	isTool          bool
 	example         any
 	segments        []string
+	middlewares     []Middleware
 }
 
 // Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
@@ -63,11 +66,41 @@ func (r *Router) Delete(path string, handler Handler) *Route {
 	return r.add(http.MethodDelete, path, handler)
 }
 
+// Group declares routes under a prefix, with the middlewares of the router and those the group adds with Use:
+//
+//	r.Group("/admin", func(admin *orbel.Router) {
+//		admin.Use(adminOnly)
+//		admin.Get("/stats", stats.Show) // GET /v1/admin/stats
+//	})
+func (r *Router) Group(prefix string, routes func(r *Router)) {
+	routes(&Router{
+		version: r.version, app: r.app, prefix: r.prefix + "/" + strings.Trim(prefix, "/"),
+		middlewares: slices.Clone(r.middlewares),
+	})
+}
+
+// Use adds middlewares around the routes the router declares after it, inside those of app.Use, the first one
+// outermost. A group starts with the middlewares of its router.
+func (r *Router) Use(middlewares ...Middleware) {
+	r.middlewares = append(r.middlewares, middlewares...)
+}
+
 func (r *Router) add(method, path string, handler Handler) *Route {
-	full := fmt.Sprintf("/v%d/%s", r.version, strings.Trim(path, "/"))
-	route := &Route{Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler}
+	full := fmt.Sprintf("/v%d%s/%s", r.version, r.prefix, strings.Trim(path, "/"))
+	route := &Route{
+		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler,
+		middlewares: slices.Clone(r.middlewares),
+	}
 	route.segments = strings.Split(route.Path, "/")
 	r.app.routes = append(r.app.routes, route)
+
+	return route
+}
+
+// Use adds middlewares around this route only, inside those of app.Use and of its router, the first one
+// outermost: r.Post("/login", auth.Login).Use(app.Throttle(5, time.Minute)).
+func (route *Route) Use(middlewares ...Middleware) *Route {
+	route.middlewares = append(route.middlewares, middlewares...)
 
 	return route
 }
