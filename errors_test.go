@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,22 +122,12 @@ func TestAProblemIsAnError(t *testing.T) {
 }
 
 func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
-	app := func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
+	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
+		measure := func(_ *orbel.Request, in Measure) (any, error) { return in, nil }
 
-		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			measure := func(_ *orbel.Request, in Measure) (any, error) { return in, nil }
-
-			orbel.Get(r, "/measures", measure)
-			orbel.Post(r, "/measures", measure)
-		})
-
-		return app, nil
-	}
-	client := orbeltest.New(t, app)
+		orbel.Get(r, "/measures", measure)
+		orbel.Post(r, "/measures", measure)
+	}))
 
 	want(t, client.Get("/v1/measures?weight=Inf"), http.StatusUnprocessableEntity,
 		body("errors.weight", []any{"The weight field must be a number."}))
@@ -156,24 +146,15 @@ func TestAWriteThatAConstraintRefusesAnswers409(t *testing.T) {
 func TestTheCauseOfAServerProblemIsLoggedNotShown(t *testing.T) {
 	var log bytes.Buffer
 
-	logged := configured(api, func(cfg *orbel.Config) { cfg.Logger = slog.New(slog.NewTextHandler(&log, nil)) })
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := logged(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Version(2, causedRoutes)
-
-		return app, nil
-	})
-
+	client := orbeltest.New(t, extended(logged(api, &log), func(app *orbel.App) { app.Version(2, causedRoutes) }))
 	response := client.Get("/v2/busy")
 	want(t, response, http.StatusServiceUnavailable, header("Retry-After", "30"), body("detail", "Try again later."))
 	want(t, client.Get("/v2/taken"), http.StatusConflict)
 
-	if strings.Contains(string(response.Body), "disk") || !strings.Contains(log.String(), "the disk is full") ||
-		strings.Contains(log.String(), "unique email") {
+	// The body never shows the cause; the log holds the cause of the 503, not the one of the 409.
+	got := []bool{strings.Contains(string(response.Body), "disk"), strings.Contains(log.String(), "the disk is full"),
+		strings.Contains(log.String(), "unique email")}
+	if !slices.Equal(got, []bool{false, true, false}) {
 		t.Errorf("body %s, log %q", response.Body, log.String())
 	}
 }

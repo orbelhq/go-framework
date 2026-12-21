@@ -1,9 +1,12 @@
 package orbel_test
 
 import (
+	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -16,17 +19,14 @@ import (
 func TestLoadConfig(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	cfg, err := orbel.LoadConfig(".env")
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	cfg := loaded(t)
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.StoragePath, cfg.CachePath,
-		cfg.UploadPath, cfg.DatabaseURL, cfg.StoreInDatabase, cfg.SessionLifetime, cfg.SessionCookie}
+		cfg.UploadPath, cfg.DatabaseURL, cfg.StoreInDatabase, cfg.SessionLifetime, cfg.SessionCookie,
+		cfg.Logger != nil, cfg.TrustedProxies}
 	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", "", false, 2 * time.Hour, false}
+		"storage/uploads", "", false, 2 * time.Hour, false, true, []netip.Prefix(nil)}
 
-	if !slices.Equal(got, want) || cfg.Logger == nil || cfg.TrustedProxies != nil {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
 	}
 }
@@ -37,41 +37,28 @@ func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 		"TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\n")
 	t.Setenv("PORT", "9001")
 
-	cfg, err := orbel.LoadConfig(".env")
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := loaded(t)
+	got := []any{cfg.Name, cfg.Address, cfg.StoreInDatabase, cfg.TrustedProxies}
+	want := []any{"Library", "127.0.0.1:9001", true,
+		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
 
-	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}
-
-	if cfg.Name != "Library" || cfg.Address != "127.0.0.1:9001" || !cfg.StoreInDatabase ||
-		!slices.Equal(cfg.TrustedProxies, proxies) {
-		t.Errorf("LoadConfig() = %+v", cfg)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LoadConfig() = %v, want %v", got, want)
 	}
 }
 
 func TestLoadConfigNeverDebugsInProduction(t *testing.T) {
-	for _, test := range []struct {
-		name, environment, debug string
-		want                     bool
-	}{
-		{"local with APP_DEBUG", "local", "true", true},
-		{"local without APP_DEBUG", "local", "", false},
-		{"production with APP_DEBUG", "production", "true", false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Setenv("APP_ENV", test.environment)
-			t.Setenv("APP_DEBUG", test.debug)
+	t.Chdir(t.TempDir())
 
-			if cfg, err := orbel.LoadConfig(".env"); err != nil || cfg.Debug != test.want {
-				t.Errorf("Debug = %t, %v, want %t", cfg.Debug, err, test.want)
-			}
-		})
+	// Local with APP_DEBUG, local without it, production with it.
+	got := []bool{debugs(t, "local", "true"), debugs(t, "local", ""), debugs(t, "production", "true")}
+	if !slices.Equal(got, []bool{true, false, false}) {
+		t.Errorf("Debug = %v, want only the local environment with APP_DEBUG", got)
 	}
 }
 
 func TestLoadConfigReportsAWrongSetting(t *testing.T) {
-	for _, test := range []struct{ name, value, message string }{
+	for _, setting := range []wrongSetting{
 		{"APP_DEBUG", "ture", `config: APP_DEBUG must be true or false, not "ture"`},
 		{"SESSION_COOKIE", "ture", `config: SESSION_COOKIE must be true or false, not "ture"`},
 		{"SESSION_LIFETIME", "two hours", `config: SESSION_LIFETIME must be an integer, not "two hours"`},
@@ -84,42 +71,22 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"SESSION_LIFETIME", "0", "orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
 		{"SESSION_LIFETIME", "9223372037", "SESSION_LIFETIME"},
 	} {
-		t.Run(test.name+"="+test.value, func(t *testing.T) {
-			t.Setenv(test.name, test.value)
-
-			// Beyond 9223372036 seconds, a 32-bit int cannot even hold the value: only the variable is the same.
-			if _, err := orbel.LoadConfig(".env"); err == nil || !strings.Contains(err.Error(), test.message) {
-				t.Errorf("LoadConfig() = %v, want %s", err, test.message)
-			}
-		})
+		t.Run(setting.name+"="+setting.value, setting.refused)
 	}
 }
 
 func TestLoadConfigRefusesAFileOutsideTheFolder(t *testing.T) {
 	dir := t.TempDir()
-	outside := filepath.Join(t.TempDir(), "secrets.env")
-
-	if err := os.WriteFile(outside, []byte("APP_KEY=x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := os.Symlink(outside, filepath.Join(dir, ".env")); err != nil {
-		t.Fatal(err)
-	}
-
+	linkOutside(t, filepath.Join(dir, ".env"))
 	t.Chdir(dir)
 
-	if _, err := orbel.LoadConfig(".env"); err == nil || !strings.Contains(err.Error(), "cannot read .env") {
+	if _, err := orbel.LoadConfig(".env"); !strings.Contains(fmt.Sprint(err), "cannot read .env") {
 		t.Errorf("LoadConfig() = %v, want the error of .env", err)
 	}
 }
 
 func TestNewReportsAConfigThatCannotWork(t *testing.T) {
-	for _, test := range []struct {
-		name    string
-		change  func(cfg *orbel.Config)
-		message string
-	}{
+	for _, broken := range []brokenConfig{
 		{"a session lifetime under a second", func(cfg *orbel.Config) { cfg.SessionLifetime = time.Millisecond },
 			"orbel: SessionLifetime must be 1 second or more, not 1ms"},
 		{"a negative session lifetime", func(cfg *orbel.Config) { cfg.SessionLifetime = -time.Minute },
@@ -129,30 +96,20 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 		{"an unknown database", func(cfg *orbel.Config) { cfg.DatabaseURL = "oracle://localhost/shop" },
 			`orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			app, err := configured(orbel.New, test.change)(orbeltest.Config(t))
-			if app != nil || err == nil || err.Error() != test.message {
-				t.Errorf("New() = %v, %v, want the error %q", app, err, test.message)
-			}
-		})
+		t.Run(broken.name, broken.refused)
 	}
 }
 
 func TestNewGivesEachEmptyFieldItsDefault(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	app, err := orbel.New(orbel.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	cfg := app.Config()
+	cfg := built(t, configured(orbel.New, func(cfg *orbel.Config) { *cfg = orbel.Config{} })).Config()
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Address, cfg.StoragePath, cfg.CachePath, cfg.UploadPath,
-		cfg.SessionLifetime}
+		cfg.SessionLifetime, cfg.Logger != nil}
 	want := []any{"Orbel API", "1.0.0", "production", "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", 2 * time.Hour}
+		"storage/uploads", 2 * time.Hour, true}
 
-	if !slices.Equal(got, want) || cfg.Logger == nil {
+	if !slices.Equal(got, want) {
 		t.Errorf("Config() = %v, want %v", got, want)
 	}
 }
@@ -173,6 +130,65 @@ func writeEnv(t *testing.T, content string) {
 	t.Helper()
 
 	if err := os.WriteFile(".env", []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loaded is the configuration of the .env file and the environment, for a test, which stops on an error.
+func loaded(t *testing.T) orbel.Config {
+	t.Helper()
+
+	cfg, err := orbel.LoadConfig(".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cfg
+}
+
+// debugs tells whether the configuration of an environment debugs, given APP_DEBUG.
+func debugs(t *testing.T, environment, debug string) bool {
+	t.Helper()
+	t.Setenv("APP_ENV", environment)
+	t.Setenv("APP_DEBUG", debug)
+
+	return loaded(t).Debug
+}
+
+// wrongSetting is an environment variable with a value LoadConfig refuses, and the message of the error.
+type wrongSetting struct{ name, value, message string }
+
+// refused fails the test unless LoadConfig refuses the setting with its message.
+func (setting wrongSetting) refused(t *testing.T) {
+	t.Setenv(setting.name, setting.value)
+
+	// Beyond 9223372036 seconds, a 32-bit int cannot even hold the value: only the variable is the same.
+	if _, err := orbel.LoadConfig(".env"); !strings.Contains(fmt.Sprint(err), setting.message) {
+		t.Errorf("LoadConfig() = %v, want %s", err, setting.message)
+	}
+}
+
+// brokenConfig is a change of the configuration New refuses, and the message of the error.
+type brokenConfig struct {
+	name    string
+	change  func(cfg *orbel.Config)
+	message string
+}
+
+// refused fails the test unless New refuses the changed configuration with its message.
+func (broken brokenConfig) refused(t *testing.T) {
+	app, err := configured(orbel.New, broken.change)(orbeltest.Config(t))
+	if app != nil || fmt.Sprint(err) != broken.message {
+		t.Errorf("New() = %v, %v, want the error %q", app, err, broken.message)
+	}
+}
+
+// linkOutside makes link a symbolic link to a file in another folder.
+func linkOutside(t *testing.T, link string) {
+	t.Helper()
+
+	outside := filepath.Join(t.TempDir(), "secrets.env")
+	if err := errors.Join(os.WriteFile(outside, []byte("APP_KEY=x\n"), 0o600), os.Symlink(outside, link)); err != nil {
 		t.Fatal(err)
 	}
 }

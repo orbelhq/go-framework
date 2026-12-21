@@ -1,28 +1,20 @@
 package console_test
 
 import (
-	"bytes"
 	"context"
+	"fmt"
+	"maps"
 	"os/exec"
 	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/console"
 	"github.com/orbelhq/go-framework/store"
 )
 
 func TestAboutShowsTheVersions(t *testing.T) {
-	out, code := run(t, []string{"about", "-json"}, nil)
-
-	if code != 0 || !strings.Contains(out, `"orbel":"`+orbel.Version+`"`) ||
-		!strings.Contains(out, `"database":"none"`) {
-		t.Errorf("about = %d %s", code, out)
-	}
-
-	if text, _ := run(t, []string{"about"}, nil); !strings.Contains(text, "debug        no") {
-		t.Errorf("table = %s", text)
-	}
+	expect(t, []string{"about", "-json"}, nil, 0, `"orbel":"`+orbel.Version+`"`, `"database":"none"`)
+	expect(t, []string{"about"}, nil, 0, "debug        no")
 }
 
 func TestAboutNamesTheDatabase(t *testing.T) {
@@ -37,14 +29,10 @@ func TestAboutNamesTheDatabase(t *testing.T) {
 func seeded(t *testing.T, args []string, seeds ...func(context.Context, *store.Seeder) error) (string, int) {
 	t.Helper()
 
-	var out bytes.Buffer
-
 	app := built(t, orbel.New)
 	app.AddSeeds(seeds...)
 
-	code := console.New(app, args, &out, nil).Run(t.Context())
-
-	return out.String(), code
+	return runOn(t, app, args, nil)
 }
 
 // user is a row of the seeds of the tests, in the table users.
@@ -53,32 +41,22 @@ type user struct {
 	Rank int    `json:"rank"`
 }
 
+// seedUsers fills the table users with 3 rows.
+func seedUsers(ctx context.Context, seed *store.Seeder) error {
+	return seed.Table(ctx, "users", 3, func(fake *store.Fake, n int) any {
+		return user{Name: fake.Name(), Rank: n}
+	})
+}
+
 func TestDbSeedFillsTheTables(t *testing.T) {
-	users := func(ctx context.Context, seed *store.Seeder) error {
-		return seed.Table(ctx, "users", 3, func(fake *store.Fake, n int) any {
-			return user{Name: fake.Name(), Rank: n}
-		})
-	}
-	var out bytes.Buffer
-
 	app := built(t, orbel.New)
-	app.AddSeeds(users)
-
-	if code := console.New(app, []string{"db", "seed"}, &out, nil).Run(t.Context()); code != 0 ||
-		out.String() != "Seeded users: 3 rows\n" {
-		t.Errorf("db seed = %d %s", code, out.String())
-	}
-
-	out.Reset()
-
-	console.New(app, []string{"db", "seed", "-json"}, &out, nil).Run(t.Context())
-	if out.String() != `{"seeded":{"users":3}}`+"\n" {
-		t.Errorf("db seed -json = %s", out.String())
-	}
+	app.AddSeeds(seedUsers)
+	expectOutputOn(t, app, []string{"db", "seed"}, 0, "Seeded users: 3 rows\n")
+	expectOutputOn(t, app, []string{"db", "seed", "-json"}, 0, `{"seeded":{"users":3}}`+"\n")
 
 	page, _ := store.NewTable[user](app.Storage()).Paginate(t.Context(), store.PageRequest{Number: 1, Size: 10}, nil)
 	if page.Total != 6 {
-		t.Errorf("total = %d", page.Total)
+		t.Errorf("total = %d, want 6", page.Total)
 	}
 }
 
@@ -106,24 +84,42 @@ func TestDbSeedStopsAtTheFirstError(t *testing.T) {
 	}
 }
 
+// compose runs docker compose: it keeps the command line and answers done with the exit code 3.
+type compose struct {
+	ran string
+}
+
+func (c *compose) run(process *exec.Cmd) (string, int) {
+	c.ran = strings.Join(process.Args, " ")
+
+	return "done\n", 3
+}
+
 func TestComposeCommandsRunDockerCompose(t *testing.T) {
-	var ran string
+	want := map[string]string{
+		"up":   "docker compose up --build --detach --wait: 3 done\n",
+		"down": "docker compose down: 3 done\n",
+		"logs": "docker compose logs --follow: 3 done\n",
+	}
+	got := map[string]string{}
 
-	runner := func(process *exec.Cmd) (string, int) {
-		ran = strings.Join(process.Args, " ")
-
-		return "done\n", 3
+	for command := range want {
+		got[command] = composed(t, command)
 	}
 
-	for _, test := range []struct{ command, want string }{
-		{command: "up", want: "docker compose up --build --detach --wait"},
-		{command: "down", want: "docker compose down"},
-		{command: "logs", want: "docker compose logs --follow"},
-	} {
-		if out, code := run(t, []string{test.command}, runner); ran != test.want || out != "done\n" || code != 3 {
-			t.Errorf("orbel %s ran %q, %d %s, want %q", test.command, ran, code, out, test.want)
-		}
+	if !maps.Equal(got, want) {
+		t.Errorf("orbel up, down, logs = %q, want %q", got, want)
 	}
+}
+
+// composed runs the command and tells the command line it ran, its exit code and its output.
+func composed(t *testing.T, command string) string {
+	t.Helper()
+
+	docker := &compose{}
+	out, code := run(t, []string{command}, docker.run)
+
+	return fmt.Sprintf("%s: %d %s", docker.ran, code, out)
 }
 
 func TestAboutShowsDebugAsYes(t *testing.T) {

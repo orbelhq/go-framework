@@ -104,11 +104,11 @@ jobs:
           version: v2.16.0
           install-only: true
 
-      # The limits of AGENTS.md on both modules (the root and servers/), outside the files of strict-pending.txt.
+      # The limits of AGENTS.md on both modules (the root and servers/).
       - name: Lint
         run: make lint
 
-      # No linter directive, no exclusion, no loosened limit, no file added to strict-pending.txt, no new skip.
+      # No linter directive, no exclusion, no loosened limit, no new skip.
       - name: Guard
         env:
           BASE: origin/${{ github.base_ref || github.ref_name }}

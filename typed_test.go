@@ -1,9 +1,7 @@
 package orbel_test
 
 import (
-	"encoding/json"
 	"net/http"
-	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -33,18 +31,13 @@ func TestANilPointerAnswers204(t *testing.T) {
 }
 
 func TestTheSchemaOfAResponseComesFromTheOutputOfItsHandler(t *testing.T) {
-	encoded, _ := json.Marshal(built(t, typed).OpenAPI())
-	document := string(encoded)
-
-	for _, want := range []string{
-		`"/v1/profile":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"properties":{"data":` +
+	holdsAll(
+		t,
+		documentOf(t, built(t, typed)),
+		`"/v1/profile":{"get":{"responses":{"200":{"content":{"application/json":{"schema":{"properties":{"data":`+
 			`{"properties":{"email":{"type":"string"},"id":{"type":"integer"},"name":{"type":"string"}}`,
 		`"items":{"examples":["jazz"],"type":"string"}`,
-	} {
-		if !strings.Contains(document, want) {
-			t.Errorf("the document has no %s\n%s", want, document)
-		}
-	}
+	)
 }
 
 func TestAnInputThatIsNotAStructPanicsWhenDeclared(t *testing.T) {

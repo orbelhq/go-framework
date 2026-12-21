@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -17,24 +18,40 @@ func storages(t *testing.T) map[string]*store.Storage {
 }
 
 func TestFindManyReadsTheModelsOfTheIdsThatExist(t *testing.T) {
+	got := map[string][]any{}
+
 	for name, storage := range storages(t) {
-		books := store.NewTable[Book](storage)
-
-		for _, title := range []string{"Dune", "Emma", "Ulysses"} {
-			if _, err := books.Create(t.Context(), Book{Title: title}); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		found, err := books.FindMany(t.Context(), []int{3, 1, 3, 9})
-		if err != nil || len(found) != 2 || found[1].Title != "Dune" || found[3].Title != "Ulysses" {
-			t.Errorf("%s: FindMany = %v, %v", name, found, err)
-		}
-
-		if none, err := books.FindMany(t.Context(), nil); err != nil || len(none) != 0 {
-			t.Errorf("%s: FindMany(nil) = %v, %v", name, none, err)
-		}
+		got[name] = findMany(t, storage)
 	}
+
+	want := []any{map[int]string{1: "Dune", 3: "Ulysses"}, nil, 0, nil}
+	if !reflect.DeepEqual(got, map[string][]any{"json": want, "sqlite": want}) {
+		t.Errorf("FindMany(3, 1, 3, 9), error, FindMany(nil), error = %v, want %v", got, want)
+	}
+}
+
+// findMany stores three books, then finds the ids 3, 1, 3 and 9, then none.
+func findMany(t *testing.T, storage *store.Storage) []any {
+	t.Helper()
+
+	books := store.NewTable[Book](storage)
+	create(t, books, titled("Dune", "Emma", "Ulysses")...)
+
+	found, err := books.FindMany(t.Context(), []int{3, 1, 3, 9})
+	none, noneErr := books.FindMany(t.Context(), nil)
+
+	return []any{titlesByID(found), err, len(none), noneErr}
+}
+
+// titlesByID are the titles of the books, by id.
+func titlesByID(books map[int]Book) map[int]string {
+	titles := make(map[int]string, len(books))
+
+	for id, book := range books {
+		titles[id] = book.Title
+	}
+
+	return titles
 }
 
 func TestFindManyStopsOnAnError(t *testing.T) {
@@ -60,22 +77,27 @@ func TestFindManyStopsOnARowThatDoesNotFitTheModel(t *testing.T) {
 }
 
 func TestFirstFindsTheFirstMatchingModel(t *testing.T) {
+	got := map[string][]any{}
+
 	for name, storage := range storages(t) {
-		books := store.NewTable[Book](storage)
-
-		for _, title := range []string{"Emma", "Dune", "Emma"} {
-			if _, err := books.Create(t.Context(), Book{Title: title}); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		book, found, err := books.First(t.Context(), bookFilter{Title: "Emma"}, store.SortBy("-id"))
-		if err != nil || !found || book.ID != 3 {
-			t.Errorf("%s: First = %v, %v, %v", name, book, found, err)
-		}
-
-		if book, found, err := books.First(t.Context(), bookFilter{Title: "Ulysses"}); err != nil || found {
-			t.Errorf("%s: First = %v, %v, %v, want none", name, book, found, err)
-		}
+		got[name] = firstEmma(t, storage)
 	}
+
+	want := []any{3, true, nil, false, nil}
+	if !reflect.DeepEqual(got, map[string][]any{"json": want, "sqlite": want}) {
+		t.Errorf("First Emma id, found, error, then First Ulysses found, error = %v, want %v", got, want)
+	}
+}
+
+// firstEmma stores Emma, Dune and Emma, then finds the last Emma, then a book that is not there.
+func firstEmma(t *testing.T, storage *store.Storage) []any {
+	t.Helper()
+
+	books := store.NewTable[Book](storage)
+	create(t, books, titled("Emma", "Dune", "Emma")...)
+
+	emma, found, err := books.First(t.Context(), bookFilter{Title: "Emma"}, store.SortBy("-id"))
+	_, missing, missingErr := books.First(t.Context(), bookFilter{Title: "Ulysses"})
+
+	return []any{emma.ID, found, err, missing, missingErr}
 }

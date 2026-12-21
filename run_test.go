@@ -3,6 +3,7 @@ package orbel_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"testing"
@@ -47,23 +48,34 @@ func TestRunServesUntilTheContextEnds(t *testing.T) {
 		cfg.Address, cfg.Logger = "127.0.0.1:0", slog.New(slog.NewJSONHandler(serving, nil))
 	}))
 	ctx, stop := context.WithCancel(t.Context())
+	stopped := running(ctx, app)
+	answersHealth(t, serving.address(t, stopped)+"/health")
+	stop()
+
+	if err := stoppedWithin(stopped, 5*time.Second); err != nil {
+		t.Errorf("Run() = %v after the context ended, want nil", err)
+	}
+}
+
+// errStillRunning is the error of an API that keeps running after its context ended.
+var errStillRunning = errors.New("still running")
+
+// running runs the API in the background, and gives the channel of the error of Run.
+func running(ctx context.Context, app *orbel.App) <-chan error {
 	stopped := make(chan error, 1)
 
 	go func() { stopped <- app.Run(ctx) }()
 
-	if !answers(t, serving.address(t, stopped)+"/health") {
-		t.Fatal("the API does not answer /health")
-	}
+	return stopped
+}
 
-	stop()
-
+// stoppedWithin is the error of Run once it returns, or errStillRunning after the timeout.
+func stoppedWithin(stopped <-chan error, timeout time.Duration) error {
 	select {
 	case err := <-stopped:
-		if err != nil {
-			t.Errorf("Run() = %v after the context ended, want nil", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Error("Run() did not stop when the context ended")
+		return err
+	case <-time.After(timeout):
+		return errStillRunning
 	}
 }
 
@@ -75,21 +87,37 @@ func TestRunReturnsTheErrorOfTheServer(t *testing.T) {
 	}
 }
 
-// answers waits up to two seconds for the server to answer 200 on the URL.
-func answers(t *testing.T, url string) bool {
+// answersHealth waits up to two seconds for the server to answer 200 on the URL, and fails the test otherwise.
+func answersHealth(t *testing.T, url string) {
 	t.Helper()
 
 	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if status := awaitedStatus(request); status != http.StatusOK {
+		t.Fatalf("GET %s = %d, want 200", url, status)
+	}
+}
 
-	for range 40 {
-		if response, err := http.DefaultClient.Do(request); err == nil {
-			_ = response.Body.Close()
+// awaitedStatus is the status of the answer to the request, sent again for up to two seconds while the server does
+// not answer.
+func awaitedStatus(request *http.Request) int {
+	status := statusOf(request)
 
-			return response.StatusCode == http.StatusOK
-		}
-
+	for try := 1; try < 40 && status == 0; try++ {
 		time.Sleep(50 * time.Millisecond)
+		status = statusOf(request)
 	}
 
-	return false
+	return status
+}
+
+// statusOf is the status of the answer to the request, 0 when the server does not answer.
+func statusOf(request *http.Request) int {
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return 0
+	}
+
+	_ = response.Body.Close()
+
+	return response.StatusCode
 }

@@ -32,30 +32,45 @@ func TestA401IsNeverStored(t *testing.T) {
 }
 
 func TestALargeBodyIsGzippedWhenTheClientAcceptsIt(t *testing.T) {
-	client := orbeltest.New(t, api)
-
-	for i := range 20 {
-		client.Post("/v1/users", CreateParams{Email: fmt.Sprintf("user%d@example.com", i), Name: strings.Repeat("a", 60)})
-	}
-
+	client := withManyUsers(t)
 	plain := client.Get("/v1/users")
 	zipped := client.Get("/v1/users", "Accept-Encoding", "br, gzip;q=0.8")
-	tag := plain.Header.Get("ETag")
 
 	want(t, plain, http.StatusOK, header("Content-Encoding", ""), header("Vary", "Accept-Encoding"))
 	want(t, zipped, http.StatusOK, header("Content-Encoding", "gzip"), header("Vary", "Accept-Encoding"),
-		header("ETag", strings.TrimSuffix(tag, `"`)+`-gzip"`))
+		header("ETag", strings.TrimSuffix(plain.Header.Get("ETag"), `"`)+`-gzip"`))
 
 	if got := gunzip(t, zipped.Body); !bytes.Equal(got, plain.Body) {
 		t.Errorf("gunzip(body) = %q, want %q", got, plain.Body)
 	}
+}
+
+func TestTheWeightsOfAcceptEncodingChooseGzip(t *testing.T) {
+	client := withManyUsers(t)
+	tag := client.Get("/v1/users").Header.Get("ETag")
 
 	want(t, client.Get("/v1/users", "Accept-Encoding", "*, gzip;q=0"), http.StatusOK, header("Content-Encoding", ""))
 	want(t, client.Get("/v1/users", "Accept-Encoding", "*"), http.StatusOK, header("Content-Encoding", "gzip"))
 	want(t, client.Get("/v1/users", "Accept-Encoding", "gzip", "If-None-Match", tag), http.StatusNotModified)
+}
+
+func TestASmallBodyIsNeverGzippedButItsGzipTagMatches(t *testing.T) {
+	client, tag := withAda(t)
+
 	want(t, client.Get("/v1/users/1", "Accept-Encoding", "gzip"), http.StatusOK, header("Content-Encoding", ""))
-	one := client.Get("/v1/users/1").Header.Get("ETag")
-	want(t, client.Patch("/v1/users/1", UpdateParams{}, "If-Match", strings.TrimSuffix(one, `"`)+`-gzip"`), http.StatusOK)
+	want(t, client.Patch("/v1/users/1", UpdateParams{}, "If-Match", strings.TrimSuffix(tag, `"`)+`-gzip"`), http.StatusOK)
+}
+
+// withManyUsers is a client of the API of the tests holding 20 users, whose list is large enough to be gzipped.
+func withManyUsers(t *testing.T) *orbeltest.Client {
+	t.Helper()
+
+	client := orbeltest.New(t, api)
+	for i := range 20 {
+		client.Post("/v1/users", CreateParams{Email: fmt.Sprintf("user%d@example.com", i), Name: strings.Repeat("a", 60)})
+	}
+
+	return client
 }
 
 func gunzip(t *testing.T, content []byte) []byte {

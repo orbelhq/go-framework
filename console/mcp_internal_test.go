@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,8 +11,8 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-// serveMCP runs orbel mcp on the requests, one per line, for an API with GET /v1/users, and returns its answers.
-func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
+// usersAPI is an API with GET /v1/users.
+func usersAPI(t *testing.T) *orbel.App {
 	t.Helper()
 
 	app, err := orbel.New(orbeltest.Config(t))
@@ -23,9 +24,16 @@ func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
 		orbel.Get(r, "/users", func(*orbel.Request, orbel.None) (any, error) { return nil, nil })
 	})
 
+	return app
+}
+
+// serveMCP runs orbel mcp on the requests, one per line, for an API with GET /v1/users, and returns its answers.
+func serveMCP(t *testing.T, runner Runner, requests ...string) []string {
+	t.Helper()
+
 	var out bytes.Buffer
 
-	console := New(app, []string{"mcp"}, &out, runner)
+	console := New(usersAPI(t), []string{"mcp"}).WithOutput(&out).WithRunner(runner)
 	console.in = strings.NewReader(strings.Join(requests, "\n"))
 
 	if code := console.Run(t.Context()); code != 0 {
@@ -46,18 +54,11 @@ func TestMCPServesTheDevelopmentTools(t *testing.T) {
 	wants := []string{
 		`"protocolVersion":"2025-06-18"`,
 		`{"name":"routes","description":"List the routes by version, with their rules and handler","inputSchema"`,
-		`\"path\":\"/v1/users\"`,
-		`"error":{"code":-32602,"message":"Unknown tool"}`,
+		`\"path\":\"/v1/users\"`, `"error":{"code":-32602,"message":"Unknown tool"}`,
 	}
 
-	if len(answers) != len(wants) {
-		t.Fatalf("mcp answered %d lines, want %d:\n%s", len(answers), len(wants), strings.Join(answers, "\n"))
-	}
-
-	for i, want := range wants {
-		if !strings.Contains(answers[i], want) {
-			t.Errorf("answer %d has no %s:\n%s", i, want, answers[i])
-		}
+	if !slices.EqualFunc(answers, wants, strings.Contains) {
+		t.Errorf("mcp answered:\n%s\nwant one line holding each of %q", strings.Join(answers, "\n"), wants)
 	}
 }
 
@@ -73,7 +74,7 @@ func TestAFailedCheckIsAnErrorOfTheTool(t *testing.T) {
 func TestAnMCPServerWithoutMessagesPrintsNothing(t *testing.T) {
 	var out bytes.Buffer
 
-	console := New(nil, []string{"mcp", "-json"}, &out, nil)
+	console := New(nil, []string{"mcp", "-json"}).WithOutput(&out)
 	console.in = strings.NewReader("")
 
 	if code := console.Run(t.Context()); code != 0 || out.Len() != 0 {
@@ -84,7 +85,7 @@ func TestAnMCPServerWithoutMessagesPrintsNothing(t *testing.T) {
 func TestAnMCPLineTooLongIsAnError(t *testing.T) {
 	var out bytes.Buffer
 
-	console := New(nil, []string{"mcp", "-json"}, &out, nil)
+	console := New(nil, []string{"mcp", "-json"}).WithOutput(&out)
 	console.in = strings.NewReader(strings.Repeat("x", 1<<20+1))
 
 	code := console.Run(t.Context())

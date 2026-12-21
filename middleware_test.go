@@ -23,22 +23,11 @@ func withMiddlewares(middlewares ...orbel.Middleware) func(cfg orbel.Config) (*o
 }
 
 func TestMiddlewaresWrapTheRoutesInOrder(t *testing.T) {
-	tag := func(name string) orbel.Middleware {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Add("X-Trace", name)
-				next.ServeHTTP(w, r)
-			})
-		}
-	}
-	client := orbeltest.New(t, withMiddlewares(tag("first"), tag("second")))
+	client := orbeltest.New(t, withMiddlewares(trace("first"), trace("second")))
+	users := client.Get("/v1/users")
 
-	traced := client.Get("/v1/users")
-	want(t, traced, http.StatusOK)
-	if got := traced.Header.Values("X-Trace"); len(got) != 2 || got[0] != "first" || got[1] != "second" {
-		t.Errorf("X-Trace = %v, want [first second]", got)
-	}
-
+	want(t, users, http.StatusOK)
+	traced(t, users, "first", "second")
 	want(t, client.Get("/v1/missing"), http.StatusNotFound, header("X-Trace", "first"))
 	want(t, client.Get("/health"), http.StatusOK, header("X-Trace", ""))
 }

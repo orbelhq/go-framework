@@ -2,8 +2,8 @@ package orbel
 
 import (
 	"bytes"
-	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"os"
@@ -25,22 +25,28 @@ var errAccept = errors.New("accept failed")
 func (brokenListener) Accept() (net.Conn, error) { return nil, errAccept }
 
 func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
+	app := newApp(t, func(cfg *Config) { cfg.DatabaseURL = "sqlite:" + filepath.Join(t.TempDir(), "app.db") })
+	serveErr := app.serveOn(t.Context(), brokenListener{localListener(t)})
+	pingErr := app.db.PingContext(t.Context())
+	got := []bool{errors.Is(serveErr, errAccept), strings.Contains(fmt.Sprint(pingErr), "closed")}
+
+	if !slices.Equal(got, []bool{true, true}) {
+		t.Errorf("serveOn() = %v, Ping() = %v, want the error of Accept and the database closed", serveErr, pingErr)
+	}
+}
+
+// localListener listens on a free port of the loopback, until the end of the test.
+func localListener(t *testing.T) net.Listener {
+	t.Helper()
+
 	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	defer func() { _ = listener.Close() }()
+	t.Cleanup(func() { _ = listener.Close() })
 
-	app := newApp(t, func(cfg *Config) { cfg.DatabaseURL = "sqlite:" + filepath.Join(t.TempDir(), "app.db") })
-
-	if err := app.serveOn(t.Context(), brokenListener{listener}); !errors.Is(err, errAccept) {
-		t.Errorf("serveOn() = %v, want the error of Accept", err)
-	}
-
-	if err := app.db.PingContext(t.Context()); err == nil || !strings.Contains(err.Error(), "closed") {
-		t.Errorf("Ping() = %v, want the database closed", err)
-	}
+	return listener
 }
 
 // syncBuffer is a log destination that the pruning goroutine and the test share.
@@ -63,34 +69,48 @@ func (b *syncBuffer) String() string {
 	return b.buffer.String()
 }
 
+// warnings counts the warnings of a cache entry that could not be removed.
+func (b *syncBuffer) warnings() int {
+	return strings.Count(b.String(), "could not be removed")
+}
+
 func TestTheCacheIsPrunedAtEachIntervalAndFailuresAreLogged(t *testing.T) {
-	notADir := filepath.Join(t.TempDir(), "cache")
+	var (
+		logs syncBuffer
+		wait sync.WaitGroup
+	)
 
-	if err := os.WriteFile(notADir, nil, 0o600); err != nil {
-		t.Fatal(err)
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	app := newApp(t, func(cfg *Config) { cfg.Logger, cfg.CachePath = logger, fileAsFolder(t) })
+
+	// The pruning stops with the context of the test, before the cleanups run.
+	wait.Go(func() { app.pruneCache(t.Context(), time.Millisecond) })
+	t.Cleanup(wait.Wait)
+
+	if warnings := waitForWarnings(&logs, 2, 2*time.Second); warnings < 2 {
+		t.Fatalf("logs = %s, want a warning at each interval", logs.String())
 	}
+}
 
-	var logs syncBuffer
-
-	app := newApp(t, func(cfg *Config) { cfg.Logger, cfg.CachePath = slog.New(slog.NewTextHandler(&logs, nil)), notADir })
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-
-	go func() {
-		app.pruneCache(ctx, time.Millisecond)
-		close(done)
-	}()
-
-	for deadline := time.Now().Add(2 * time.Second); strings.Count(logs.String(), "could not be removed") < 2; {
-		if time.Now().After(deadline) {
-			t.Fatalf("logs = %s, want a warning at each interval", logs.String())
-		}
-
+// waitForWarnings waits until the logs hold the count of warnings, or until the timeout, and gives the warnings.
+func waitForWarnings(logs *syncBuffer, count int, timeout time.Duration) int {
+	for deadline := time.Now().Add(timeout); logs.warnings() < count && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
 
-	cancel()
-	<-done
+	return logs.warnings()
+}
+
+// fileAsFolder is the path of an empty file, where a folder is expected.
+func fileAsFolder(t *testing.T) string {
+	t.Helper()
+
+	file := filepath.Join(t.TempDir(), "cache")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return file
 }
 
 func TestTheServerTimesOutASlowClient(t *testing.T) {

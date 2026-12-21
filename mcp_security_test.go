@@ -30,29 +30,35 @@ func guarded(cfg orbel.Config) (*orbel.App, error) {
 		return nil, err
 	}
 
-	app.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(r.URL.Path, "/v1/admin") {
-				w.WriteHeader(http.StatusForbidden)
-
-				return
-			}
-
-			next.ServeHTTP(w, r)
-		})
-	})
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Post(r, "/admin/reset", func(*orbel.Request, orbel.None) (any, error) { return "reset", nil }).MCP()
-		orbel.Get(r, "/me", func(r *orbel.Request, _ orbel.None) (any, error) {
-			var me orbel.JSON
-
-			return me, r.Session().Decode(&me)
-		}).RequireSession().MCP()
-		orbel.Get(r, "/report", func(*orbel.Request, orbel.None) (any, error) { return strings.Repeat("a", 4096), nil }).MCP()
-		orbel.Get(r, "/private", func(*orbel.Request, orbel.None) (any, error) { return "not a tool", nil })
-	})
+	app.Use(adminRefused)
+	app.Version(1, guardedRoutes)
 
 	return app, nil
+}
+
+// adminRefused is a middleware that answers 403 to every path under /v1/admin.
+func adminRefused(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/admin") {
+			w.WriteHeader(http.StatusForbidden)
+
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// guardedRoutes are the routes of guarded.
+func guardedRoutes(r *orbel.Router, _ *orbel.App) {
+	orbel.Post(r, "/admin/reset", func(*orbel.Request, orbel.None) (any, error) { return "reset", nil }).MCP()
+	orbel.Get(r, "/me", func(r *orbel.Request, _ orbel.None) (any, error) {
+		var me orbel.JSON
+
+		return me, r.Session().Decode(&me)
+	}).RequireSession().MCP()
+	orbel.Get(r, "/report", func(*orbel.Request, orbel.None) (any, error) { return strings.Repeat("a", 4096), nil }).MCP()
+	orbel.Get(r, "/private", func(*orbel.Request, orbel.None) (any, error) { return "not a tool", nil })
 }
 
 func call(name string) orbel.JSON {

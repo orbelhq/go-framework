@@ -12,9 +12,7 @@ import (
 
 func TestRunStopsTheCommandOnSIGTERM(t *testing.T) {
 	log := &logs{}
-	done := make(chan int, 1)
-
-	go func() { done <- console.Run(logged(log), []string{"serve"}) }()
+	done := background(func() int { return console.Run(logged(log), []string{"serve"}) })
 
 	waitServing(t, log, done)
 

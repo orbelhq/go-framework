@@ -1,6 +1,7 @@
 package console_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,15 +12,10 @@ func TestMakeResourceAddsItsRoutesToTheFunctionWhateverItsLayout(t *testing.T) {
 	file(t, "routes/v1.go", "package routes\n\n// V1 is version 1.\nfunc V1(r *orbel.Router, _ *orbel.App) {\n"+
 		"\tr.Get(\"/ping\", func(*orbel.Request) (any, error) {\n\t\treturn nil, nil\n\t})\n} // end of V1\n\n"+
 		"func helper() {\n}\n")
-
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 0 {
-		t.Fatalf("make resource = %d %s", code, out)
-	}
-
-	if got := read(t, "routes/v1.go"); !strings.Contains(got, "\t})\n\ttagRoutes(r, app)\n} // end of V1\n") ||
-		!strings.HasSuffix(got, "func helper() {\n}\n") {
-		t.Errorf("routes/v1.go = %s", got)
-	}
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
+	hasText(t, map[string][]string{"routes/v1.go": {
+		"\t})\n\ttagRoutes(r, app)\n} // end of V1\n", "func helper() {\n}\n$",
+	}})
 }
 
 func TestVersionNewRenamesTheFunctionNotItsText(t *testing.T) {
@@ -31,22 +27,14 @@ func TestVersionNewRenamesTheFunctionNotItsText(t *testing.T) {
 	file(t, "routes/v1.go", "package routes\n\n// V1 is version 1 of the API, under /v1; v10 is far.\n"+
 		"func V1(r *orbel.Router, app *orbel.App) {\n\t// V1 keeps the old names.\n\tr.Get(\"/v1\", nil)\n}\n\n"+
 		"var first = V1\n")
-
-	if out, code := run(t, []string{"version", "new"}, nil); code != 0 {
-		t.Fatalf("version new = %d %s", code, out)
-	}
-
-	want := "package routes\n\n// V2 is version 2 of the API, under /v2; v10 is far.\nfunc V2(r *orbel.Router, " +
-		"app *orbel.App) {\n\t// V1 keeps the old names.\n\tr.Get(\"/v1\", nil)\n}\n\nvar first = V2\n"
-
-	if got := read(t, "routes/v2.go"); got != want {
-		t.Errorf("routes/v2.go = %s", got)
-	}
-
-	if got := read(t, "routes/api.go"); !strings.Contains(got, "\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"+
-		"\t// app.Version(9, V9) once it is ready\n\tprintln(1)\n\tcfg.app.Version(8, V8)\n") {
-		t.Errorf("routes/api.go = %s", got)
-	}
+	expect(t, []string{"version", "new"}, nil, 0)
+	hasText(t, map[string][]string{
+		"routes/v2.go": {"^package routes\n\n// V2 is version 2 of the API, under /v2; v10 is far.\n" +
+			"func V2(r *orbel.Router, " +
+			"app *orbel.App) {\n\t// V1 keeps the old names.\n\tr.Get(\"/v1\", nil)\n}\n\nvar first = V2\n$"},
+		"routes/api.go": {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n" +
+			"\t// app.Version(9, V9) once it is ready\n\tprintln(1)\n\tcfg.app.Version(8, V8)\n"},
+	})
 }
 
 func TestVersionDeprecateLeavesACommentedCallAlone(t *testing.T) {
@@ -55,16 +43,14 @@ func TestVersionDeprecateLeavesACommentedCallAlone(t *testing.T) {
 	file(t, "routes/api.go", "package routes\n\nimport orbel \"github.com/orbelhq/go-framework\"\n\n"+
 		"func API() *orbel.App {\n\tapp := orbel.New(cfg)\n\t// app.Deprecate(1, x, y) was undone\n"+
 		"\tapp.Version(1, V1)\n\tapp.Deprecate(1, time.Time{}, time.Time{})\n\n\treturn app\n}\n")
-
-	if out, code := run(t, []string{"version", "deprecate", "1"}, nil); code != 0 {
-		t.Fatalf("version deprecate = %d %s", code, out)
-	}
+	expect(t, []string{"version", "deprecate", "1"}, nil, 0)
 
 	got := read(t, "routes/api.go")
-
-	if strings.Count(got, "\tapp.Deprecate(1, time.Date(") != 1 || strings.Contains(got, "time.Time{}, time.Time{}") ||
-		!strings.Contains(got, "// app.Deprecate(1, x, y) was undone") ||
-		!strings.HasPrefix(got, "package routes\n\nimport \"time\"\n\nimport orbel") {
+	if slices.Contains([]bool{
+		strings.Count(got, "\tapp.Deprecate(1, time.Date(") == 1, !strings.Contains(got, "time.Time{}, time.Time{}"),
+		strings.Contains(got, "// app.Deprecate(1, x, y) was undone"),
+		strings.HasPrefix(got, "package routes\n\nimport \"time\"\n\nimport orbel"),
+	}, false) {
 		t.Errorf("routes/api.go = %s", got)
 	}
 }
@@ -73,12 +59,6 @@ func TestMakeResourceFillsAnEmptyFunction(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {}\n")
-
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 0 {
-		t.Fatalf("make resource = %d %s", code, out)
-	}
-
-	if got := read(t, "routes/v1.go"); !strings.HasSuffix(got, "app *orbel.App) {\n\ttagRoutes(r, app)\n}\n") {
-		t.Errorf("routes/v1.go = %s", got)
-	}
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
+	hasText(t, map[string][]string{"routes/v1.go": {"app *orbel.App) {\n\ttagRoutes(r, app)\n}\n$"}})
 }

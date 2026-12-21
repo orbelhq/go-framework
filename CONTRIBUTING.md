@@ -33,8 +33,7 @@ Keep your branch up to date with `git fetch upstream && git rebase upstream/0.x`
 
 ## Definition of done
 
-- `make check` passes: every rule of [AGENTS.md](AGENTS.md), with no `//nolint` and no file added to
-  `strict-pending.txt`.
+- `make check` passes: every rule of [AGENTS.md](AGENTS.md), with no `//nolint`.
 - Tests cover the change, and every statement stays covered.
 - `CHANGELOG.md` is updated under `Unreleased`.
 - One commit, following [Conventional Commits](https://www.conventionalcommits.org/).

@@ -1,7 +1,7 @@
 package console_test
 
 import (
-	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -26,35 +26,16 @@ func migration(t *testing.T) {
 
 func TestMigrateAppliesAMigrationOnce(t *testing.T) {
 	migration(t)
-
-	if out, code := run(t, []string{"migrate"}, nil); code != 0 || out != "Applied: 0001_create_users.sql\n" {
-		t.Errorf("migrate = %d %s", code, out)
-	}
-
-	if out, _ := run(t, []string{"migrate"}, nil); out != "Nothing to migrate.\n" {
-		t.Errorf("migrate again = %s", out)
-	}
-
-	if out, _ := run(t, []string{"migrate", "-json"}, nil); out != `{"applied":[]}`+"\n" {
-		t.Errorf("migrate -json = %s", out)
-	}
+	expectOutput(t, []string{"migrate"}, 0, "Applied: 0001_create_users.sql\n")
+	expectOutput(t, []string{"migrate"}, 0, "Nothing to migrate.\n")
+	expectOutput(t, []string{"migrate", "-json"}, 0, `{"applied":[]}`+"\n")
 }
 
 func TestMigrateStatusListsTheMigrations(t *testing.T) {
 	migration(t)
-
-	if out, _ := run(t, []string{"migrate", "status"}, nil); !strings.Contains(out, "0001_create_users.sql  pending") {
-		t.Errorf("migrate status = %s", out)
-	}
-
-	if _, code := run(t, []string{"migrate"}, nil); code != 0 {
-		t.Fatalf("migrate = %d", code)
-	}
-
-	out, _ := run(t, []string{"migrate", "status", "-json"}, nil)
-	if !strings.Contains(out, `"name":"0001_create_users.sql","applied_at":"20`) {
-		t.Errorf("migrate status -json = %s", out)
-	}
+	expect(t, []string{"migrate", "status"}, nil, 0, "0001_create_users.sql  pending")
+	expect(t, []string{"migrate"}, nil, 0)
+	expect(t, []string{"migrate", "status", "-json"}, nil, 0, `"name":"0001_create_users.sql","applied_at":"20`)
 }
 
 func TestMakeMigrationAnswersInJSON(t *testing.T) {
@@ -76,18 +57,12 @@ func TestMigrationErrorsExitWithTheirCode(t *testing.T) {
 		args     []string
 		code     int
 	}{
-		{"", []string{"migrate"}, 1},
-		{"", []string{"migrate", "status"}, 1},
-		{"", []string{"make", "migration"}, 2},
-		{"", []string{"make", "migration", "Bad Name"}, 1},
-		{"sqlite:database.sqlite", []string{"migrate"}, 1},
+		{"", []string{"migrate"}, 1}, {"", []string{"migrate", "status"}, 1}, {"", []string{"make", "migration"}, 2},
+		{"", []string{"make", "migration", "Bad Name"}, 1}, {"sqlite:database.sqlite", []string{"migrate"}, 1},
 		{"sqlite:database.sqlite", []string{"migrate", "status"}, 1},
 	} {
 		t.Setenv("DATABASE_URL", test.database)
-
-		if out, code := run(t, test.args, nil); code != test.code {
-			t.Errorf("%v with DATABASE_URL=%q = %d %s, want %d", test.args, test.database, code, out, test.code)
-		}
+		expect(t, test.args, nil, test.code)
 	}
 }
 
@@ -109,9 +84,10 @@ func TestAMigrationThatFailsListsTheOnesAppliedBeforeIt(t *testing.T) {
 	}
 
 	out, code := run(t, []string{"migrate", "-json"}, nil)
+	decode(t, out, &printed)
 
-	if err := json.Unmarshal([]byte(out), &printed); err != nil || code != 1 || len(printed.Applied) != 1 ||
-		!strings.HasPrefix(printed.Error, "0002_broken.sql") {
+	got := []any{code, printed.Applied, strings.HasPrefix(printed.Error, "0002_broken.sql")}
+	if !reflect.DeepEqual(got, []any{1, []string{"0001_create_users.sql"}, true}) {
 		t.Errorf("migrate -json = %d %s", code, out)
 	}
 }

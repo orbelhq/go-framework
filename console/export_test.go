@@ -10,12 +10,26 @@ import (
 // Runner runs a process, for the tests of the package.
 type Runner = processRunner
 
-// New returns a console that writes its results and its errors to out, for the tests of the package.
-func New(app *orbel.App, args []string, out io.Writer, runner Runner) *cli {
-	console := newCLI(args, runner)
-	console.app, console.out, console.errs = app, out, out
+// New returns a console of the API that writes to the standard output, for the tests of the package.
+func New(app *orbel.App, args []string) *cli {
+	console := newCLI(args, nil)
+	console.app = app
 
 	return console
+}
+
+// WithOutput sets where the console writes its results and its errors, for the tests of the package.
+func (c *cli) WithOutput(out io.Writer) *cli {
+	c.out, c.errs = out, out
+
+	return c
+}
+
+// WithRunner sets how the console runs its processes, for the tests of the package.
+func (c *cli) WithRunner(runner Runner) *cli {
+	c.runner, c.streams = runner, runner
+
+	return c
 }
 
 // SetErrors sets where the console writes its errors, for the tests of the package.

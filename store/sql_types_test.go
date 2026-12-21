@@ -1,12 +1,11 @@
 package store_test
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"math"
-	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -42,101 +41,112 @@ type changeEvent struct {
 func events(t *testing.T, dialect store.Dialect) *store.Table[Event] {
 	t.Helper()
 
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = db.Close() })
-
-	create := "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE, online BOOLEAN, " +
-		"tags TEXT, labels TEXT, seat TEXT, visible BOOLEAN, Rank INTEGER)"
-
-	if _, err := db.ExecContext(t.Context(), create); err != nil {
-		t.Fatal(err)
-	}
+	db := openSQLite(t, "app.db")
+	execute(t, db, "CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT UNIQUE, online BOOLEAN, "+
+		"tags TEXT, labels TEXT, seat TEXT, visible BOOLEAN, Rank INTEGER)")
 
 	return store.NewTable[Event](store.NewSQLStorage(db, dialect))
+}
+
+// onlineFilter filters the events online.
+type onlineFilter struct {
+	Online bool `json:"online"`
 }
 
 func TestASQLTableKeepsListsObjectsAndBooleans(t *testing.T) {
 	events := events(t, database.SQLite)
 	seat, yes := "A1", true
-	values := newEvent{"Jazz", true, []string{"live", "night"}, map[string]string{"city": "Dakar"}, &seat, &yes}
 
-	created, err := events.Create(t.Context(), values)
-	want := Event{1, "Jazz", true, []string{"live", "night"}, map[string]string{"city": "Dakar"}, &seat, &yes, 0}
+	created, err := events.Create(t.Context(),
+		newEvent{"Jazz", true, []string{"live", "night"}, map[string]string{"city": "Dakar"}, &seat, &yes})
+	event := Event{1, "Jazz", true, []string{"live", "night"}, map[string]string{"city": "Dakar"}, &seat, &yes, 0}
+	page, pageErr := events.Paginate(t.Context(), first, onlineFilter{true})
 
-	if err != nil || !reflect.DeepEqual(created, want) {
-		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
-	}
-
-	page, err := events.Paginate(t.Context(), first, struct {
-		Online bool `json:"online"`
-	}{true})
-
-	if err != nil || page.Total != 1 || !reflect.DeepEqual(page.Entries[0], want) {
-		t.Errorf("Paginate(online) = %+v, %v", page, err)
+	got, want := []any{created, err, page.Total, page.Entries, pageErr}, []any{event, nil, 1, []Event{event}, nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("created, error, online total, online events, error = %+v, want %+v", got, want)
 	}
 }
 
 func TestANullableFieldIsClearedKeptOrSet(t *testing.T) {
-	events := events(t, database.SQLite)
-	seat := "A1"
+	events, seat := events(t, database.SQLite), "A1"
+	create(t, events, newEvent{Title: "Jazz", Seat: &seat})
 
-	if _, err := events.Create(t.Context(), newEvent{Title: "Jazz", Seat: &seat}); err != nil {
+	want := map[string]*string{`{}`: &seat, `{"seat": null}`: nil, `{"seat": "B2"}`: new("B2")}
+	got := map[string]*string{}
+
+	for body := range want {
+		got[body] = updateSeat(t, events, body)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("seat after each change = %v, want %v", got, want)
+	}
+}
+
+// updateSeat applies the change of the JSON body to event 1 and returns its seat, then sets the seat back to A1.
+func updateSeat(t *testing.T, events *store.Table[Event], body string) *string {
+	t.Helper()
+
+	event, err := events.Update(t.Context(), 1, changeOf(t, body))
+	if err != nil {
+		t.Error(err)
+	}
+
+	resetSeat(t, events)
+
+	return event.Seat
+}
+
+// changeOf is the change of the JSON body.
+func changeOf(t *testing.T, body string) changeEvent {
+	t.Helper()
+
+	var change changeEvent
+
+	if err := json.Unmarshal([]byte(body), &change); err != nil {
 		t.Fatal(err)
 	}
 
-	for body, want := range map[string]*string{`{}`: &seat, `{"seat": null}`: nil, `{"seat": "B2"}`: new("B2")} {
-		var change changeEvent
+	return change
+}
 
-		if err := json.Unmarshal([]byte(body), &change); err != nil {
-			t.Fatal(err)
-		}
+// resetSeat sets the seat of event 1 back to A1.
+func resetSeat(t *testing.T, events *store.Table[Event]) {
+	t.Helper()
 
-		event, err := events.Update(t.Context(), 1, change)
-		if err != nil || !reflect.DeepEqual(event.Seat, want) {
-			t.Errorf("Update(%s) seat = %v, %v, want %v", body, event.Seat, err, want)
-		}
+	seat := "A1"
 
-		if _, err := events.Update(t.Context(), 1, newEvent{Title: "Jazz", Seat: &seat}); err != nil {
-			t.Fatal(err)
-		}
+	if err := errOf(events.Update(t.Context(), 1, newEvent{Title: "Jazz", Seat: &seat})); err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestAWriteThatAConstraintRefusesIsAConflict(t *testing.T) {
 	events := events(t, database.SQLite)
+	create(t, events, newEvent{Title: "Jazz"}, newEvent{Title: "Blues"})
 
-	for _, title := range []string{"Jazz", "Blues"} {
-		if _, err := events.Create(t.Context(), newEvent{Title: title}); err != nil {
-			t.Fatal(err)
-		}
+	errs := []error{
+		errOf(events.Create(t.Context(), newEvent{Title: "Jazz"})),
+		errOf(events.Update(t.Context(), 2, newEvent{Title: "Jazz"})),
 	}
+	if wrong := slices.DeleteFunc(errs, isConflict); len(wrong) > 0 {
+		t.Errorf("Create of a taken title, Update to a taken title = %v, want ErrConflict", wrong)
+	}
+}
 
-	if _, err := events.Create(t.Context(), newEvent{Title: "Jazz"}); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("Create of a taken title = %v, want ErrConflict", err)
-	}
-
-	if _, err := events.Update(t.Context(), 2, newEvent{Title: "Jazz"}); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("Update to a taken title = %v, want ErrConflict", err)
-	}
+// isConflict tells whether the error is store.ErrConflict.
+func isConflict(err error) bool {
+	return errors.Is(err, store.ErrConflict)
 }
 
 func TestOnPostgreSQLAnIDTooLargeForItsColumnFindsNothing(t *testing.T) {
 	// SQLite stands in for PostgreSQL: it reads CAST(? AS BIGINT) and RETURNING id too.
 	events := events(t, database.Postgres)
+	create(t, events, newEvent{Title: "Jazz"})
 
-	if _, err := events.Create(t.Context(), newEvent{Title: "Jazz"}); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := events.Find(t.Context(), math.MaxInt); err == nil || errors.Is(err, store.ErrConflict) {
-		t.Errorf("Get of a huge id = %v, want a NotFoundError", err)
-	}
-
-	if err := events.Delete(t.Context(), 1); err != nil {
-		t.Errorf("Delete = %v", err)
+	got := []any{isNotFound(errOf(events.Find(t.Context(), math.MaxInt))), events.Delete(t.Context(), 1)}
+	if !reflect.DeepEqual(got, []any{true, nil}) {
+		t.Errorf("Find of a huge id not found, Delete = %v, want true, nil", got)
 	}
 }

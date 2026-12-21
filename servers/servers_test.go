@@ -6,9 +6,11 @@ package servers_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,6 +60,16 @@ func server(t *testing.T) (*sql.DB, database.Dialect) {
 		t.Skip("DATABASE_URL names no PostgreSQL or MySQL server")
 	}
 
+	db, dialect := openServer(t, address)
+	dropTables(t, db)
+
+	return db, dialect
+}
+
+// openServer opens the database server at the address, until the end of the test.
+func openServer(t *testing.T, address string) (*sql.DB, database.Dialect) {
+	t.Helper()
+
 	db, dialect, err := database.OpenForMigrations(t.Context(), address)
 	if err != nil {
 		t.Fatal(err)
@@ -65,24 +77,37 @@ func server(t *testing.T) (*sql.DB, database.Dialect) {
 
 	t.Cleanup(func() { _ = db.Close() })
 
-	for _, table := range []string{"products", "half_done", "migrations"} {
-		if _, err := db.ExecContext(t.Context(), "DROP TABLE IF EXISTS "+table); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	return db, dialect
 }
 
+// dropTables drops the tables that a previous run left.
+func dropTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+
+	var errs []error
+	for _, table := range []string{"products", "half_done", "migrations"} {
+		_, err := db.ExecContext(t.Context(), "DROP TABLE IF EXISTS "+table)
+		errs = append(errs, err)
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migrations writes the files in a new folder, and gives the folder.
 func migrations(t *testing.T, files map[string]string) string {
 	t.Helper()
 
 	dir := t.TempDir()
 
+	var errs []error
 	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		errs = append(errs, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
 	}
 
 	return dir
@@ -91,13 +116,11 @@ func migrations(t *testing.T, files map[string]string) string {
 func TestTheMigrationsApplyOnce(t *testing.T) {
 	db, dialect := server(t)
 	dir := migrations(t, map[string]string{"0001_create_items.sql": createProducts[dialect.Name()]})
+	first, firstErr := database.Migrate(t.Context(), db, dialect, dir)
+	second, secondErr := database.Migrate(t.Context(), db, dialect, dir)
 
-	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 1 {
-		t.Fatalf("Migrate = %v, %v, want 0001 applied", applied, err)
-	}
-
-	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 0 {
-		t.Errorf("a second Migrate = %v, %v, want nothing", applied, err)
+	if got := []any{len(first), firstErr, len(second), secondErr}; !reflect.DeepEqual(got, []any{1, nil, 0, nil}) {
+		t.Errorf("applied, error, then applied, error = %v, want 0001 applied once", got)
 	}
 }
 
@@ -107,21 +130,25 @@ func TestAFailingMigrationIsNotRecorded(t *testing.T) {
 		"0001_create_items.sql": createProducts[dialect.Name()],
 		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
 	})
+	_, migrateErr := database.Migrate(t.Context(), db, dialect, dir)
+	status, statusErr := database.Status(t.Context(), db, dir)
 
-	_, err := database.Migrate(t.Context(), db, dialect, dir)
-	if err == nil {
-		t.Fatal("a migration that fails was applied")
+	// MySQL commits a CREATE at once, even in a transaction: the error says so. 0001 is applied, 0002 pending.
+	committed := strings.Contains(fmt.Sprint(migrateErr), "MySQL committed")
+	got := []any{migrateErr != nil, committed, statusErr, applied(status)}
+	if want := []any{true, dialect == database.MySQL, nil, []bool{true, false}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("failed, MySQL committed, Status error, applied = %v, want %v (%v)", got, want, migrateErr)
+	}
+}
+
+// applied tells for each migration whether it is applied.
+func applied(status []database.Migration) []bool {
+	done := make([]bool, 0, len(status))
+	for _, migration := range status {
+		done = append(done, migration.AppliedAt != "")
 	}
 
-	// MySQL commits a CREATE at once, even in a transaction: the error says so.
-	if (dialect == database.MySQL) != strings.Contains(err.Error(), "MySQL committed") {
-		t.Errorf("Migrate on %s = %v", dialect.Name(), err)
-	}
-
-	status, err := database.Status(t.Context(), db, dir)
-	if err != nil || len(status) != 2 || status[0].AppliedAt == "" || status[1].AppliedAt != "" {
-		t.Errorf("Status = %+v, %v, want 0001 applied and 0002 pending", status, err)
-	}
+	return done
 }
 
 // productTable migrates the table products on the server and returns a store of it.
@@ -138,6 +165,21 @@ func productTable(t *testing.T) *store.Table[Product] {
 	return store.NewTable[Product](store.NewSQLStorage(db, dialect))
 }
 
+// createAll creates the products, and stops the test on an error.
+func createAll(t *testing.T, products *store.Table[Product], entries ...newProduct) {
+	t.Helper()
+
+	var errs []error
+	for _, entry := range entries {
+		_, err := products.Create(t.Context(), entry)
+		errs = append(errs, err)
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTheStoreKeepsEveryType(t *testing.T) {
 	products := productTable(t)
 	seat := "A1"
@@ -148,60 +190,61 @@ func TestTheStoreKeepsEveryType(t *testing.T) {
 		!reflect.DeepEqual(created, want) {
 		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
 	}
+}
 
-	cleared, err := products.Update(t.Context(), 1, changeProduct{Seat: nullable.Value[string]{Set: true}})
-	if err != nil || cleared.Seat != nil || cleared.Tags == nil {
-		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
-	}
+func TestTheStoreClearsANullableColumn(t *testing.T) {
+	products := productTable(t)
+	createAll(t, products, newProduct{Name: "Jazz", Tags: []string{"live"}, Seat: new("A1")})
+	cleared, updateErr := products.Update(t.Context(), 1, changeProduct{Seat: nullable.Value[string]{Set: true}})
+	_, findErr := products.Find(t.Context(), 1<<40)
 
-	if _, err := products.Find(t.Context(), 1<<40); err == nil {
-		t.Error("Get found an id larger than its column")
+	// The seat is cleared and the tags kept; an id larger than its column is found nowhere.
+	if got := []any{updateErr, cleared.Seat, cleared.Tags, findErr != nil}; !reflect.DeepEqual(
+		got, []any{nil, (*string)(nil), []string{"live"}, true},
+	) {
+		t.Errorf("Update(seat null) error, seat, tags, Find failed = %v", got)
 	}
 }
 
 func TestTheStoreAnswersAConflictOnAUniqueColumn(t *testing.T) {
 	products := productTable(t)
+	createAll(t, products, newProduct{Name: "Jazz"}, newProduct{Name: "Blues"})
+	_, createErr := products.Create(t.Context(), newProduct{Name: "Jazz"})
+	_, updateErr := products.Update(t.Context(), 2, changeProduct{Name: new("Jazz")})
 
-	for _, name := range []string{"Jazz", "Blues"} {
-		if _, err := products.Create(t.Context(), newProduct{Name: name}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if _, err := products.Create(t.Context(), newProduct{Name: "Jazz"}); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("Create of a taken name = %v, want ErrConflict", err)
-	}
-
-	jazz := "Jazz"
-
-	if _, err := products.Update(t.Context(), 2, changeProduct{Name: &jazz}); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("Update to a taken name = %v, want ErrConflict", err)
+	if !errors.Is(createErr, store.ErrConflict) || !errors.Is(updateErr, store.ErrConflict) {
+		t.Errorf("Create, Update to a taken name = %v, %v, want ErrConflict", createErr, updateErr)
 	}
 }
 
 func TestASortedListBreaksTiesByID(t *testing.T) {
 	products := productTable(t)
+	createAll(t, products, ranked("a"), ranked("b"), ranked("c"), ranked("d"), ranked("e"), ranked("f"))
+	ids := slices.Concat(pageIDs(t, products, 1), pageIDs(t, products, 2), pageIDs(t, products, 3))
 
-	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
-		if _, err := products.Create(t.Context(), newProduct{Name: name, Rank: 1}); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var ids []int
-
-	for number := 1; number <= 3; number++ {
-		page, err := products.Paginate(t.Context(), store.PageRequest{Number: number, Size: 2}, nil, store.SortBy("-rank"))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		for _, product := range page.Entries {
-			ids = append(ids, product.ID)
-		}
-	}
-
-	if want := []int{1, 2, 3, 4, 5, 6}; !reflect.DeepEqual(ids, want) {
+	if want := []int{1, 2, 3, 4, 5, 6}; !slices.Equal(ids, want) {
 		t.Errorf("the pages sorted by -rank hold %v, want %v", ids, want)
 	}
+}
+
+// ranked is a product of the name and rank 1.
+func ranked(name string) newProduct {
+	return newProduct{Name: name, Rank: 1}
+}
+
+// pageIDs are the ids on a page of two products sorted by -rank.
+func pageIDs(t *testing.T, products *store.Table[Product], number int) []int {
+	t.Helper()
+
+	page, err := products.Paginate(t.Context(), store.PageRequest{Number: number, Size: 2}, nil, store.SortBy("-rank"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := make([]int, 0, len(page.Entries))
+	for _, product := range page.Entries {
+		ids = append(ids, product.ID)
+	}
+
+	return ids
 }

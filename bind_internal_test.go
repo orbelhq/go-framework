@@ -55,20 +55,22 @@ func assigns(t *testing.T, tests []assignment) {
 	t.Helper()
 
 	for _, test := range tests {
-		target := reflect.New(reflect.TypeOf(test.want)).Elem()
+		test.assigned(t)
+	}
+}
 
-		if err := assign(target, test.value); err != nil || !reflect.DeepEqual(target.Interface(), test.want) {
-			t.Errorf("%s: assign(%#v) = %#v, %v, want %#v", test.name, test.value, target.Interface(), err, test.want)
-		}
+// assigned fails the test unless assign sets the value to a field of the type of want, equal to want.
+func (test assignment) assigned(t *testing.T) {
+	t.Helper()
+
+	target := reflect.New(reflect.TypeOf(test.want)).Elem()
+	if err := assign(target, test.value); err != nil || !reflect.DeepEqual(target.Interface(), test.want) {
+		t.Errorf("%s: assign(%#v) = %#v, %v, want %#v", test.name, test.value, target.Interface(), err, test.want)
 	}
 }
 
 func TestAValueThatDoesNotFitItsFieldIsATypeMismatch(t *testing.T) {
-	tests := []struct {
-		name   string
-		value  any
-		target any
-	}{
+	for _, test := range []misfit{
 		{"int8 overflow", json.Number("300"), int8(0)},
 		{"fraction for an int", json.Number("1.5"), 0},
 		{"too large for a float", json.Number("1e999"), 0.0},
@@ -76,14 +78,25 @@ func TestAValueThatDoesNotFitItsFieldIsATypeMismatch(t *testing.T) {
 		{"object in an array of text", []any{map[string]any{"a": "b"}}, []string{}},
 		{"number in a map of text", map[string]any{"a": json.Number("1")}, map[string]string{}},
 		{"text for a boolean", "true", false},
+	} {
+		test.mismatched(t)
 	}
+}
 
-	for _, test := range tests {
-		target := reflect.New(reflect.TypeOf(test.target)).Elem()
+// misfit is a value that does not fit a field of the type of target.
+type misfit struct {
+	name   string
+	value  any
+	target any
+}
 
-		if _, mismatch := errors.AsType[*json.UnmarshalTypeError](assign(target, test.value)); !mismatch {
-			t.Errorf("%s: assign(%#v) is no type mismatch", test.name, test.value)
-		}
+// mismatched fails the test unless assign reports a type mismatch.
+func (test misfit) mismatched(t *testing.T) {
+	t.Helper()
+
+	target := reflect.New(reflect.TypeOf(test.target)).Elem()
+	if _, mismatch := errors.AsType[*json.UnmarshalTypeError](assign(target, test.value)); !mismatch {
+		t.Errorf("%s: assign(%#v) is no type mismatch", test.name, test.value)
 	}
 }
 

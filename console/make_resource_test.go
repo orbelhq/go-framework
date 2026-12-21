@@ -57,9 +57,7 @@ func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
 		{"make", "resource"}, {"make", "resource", "order", "name:string"}, {"make", "resource", "Order"},
 		{"make", "resource", "Order", "name:text"}, {"make", "resource", "Order", "id:int"},
 	} {
-		if out, code := run(t, args, nil); code != 2 || !strings.Contains(out, "Usage: orbel make resource") {
-			t.Errorf("%v = %d %s", args, code, out)
-		}
+		expect(t, args, nil, 2, "Usage: orbel make resource")
 	}
 }
 
@@ -107,35 +105,29 @@ func TestMakeResourceNeedsTheModuleOfTheProject(t *testing.T) {
 
 	for _, goMod := range []string{"", "go 1.26.0\n"} {
 		file(t, "go.mod", goMod)
-
-		out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil)
-		if code != 1 || !strings.Contains(out, "go.mod names no module") {
-			t.Errorf("go.mod %q: make resource = %d %s", goMod, code, out)
-		}
+		expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "go.mod names no module")
 	}
 
 	if err := os.Remove("go.mod"); err != nil {
 		t.Fatal(err)
 	}
 
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 ||
-		!strings.Contains(out, "go.mod: no such file") {
-		t.Errorf("without go.mod: make resource = %d %s", code, out)
-	}
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "go.mod: no such file")
 }
 
 func TestMakeResourceReadsTheModulePathOfGoMod(t *testing.T) {
 	for _, line := range []string{`module "shop"`, "module shop // the API"} {
-		t.Run(line, func(t *testing.T) {
-			t.Chdir(t.TempDir())
-			project(t)
-			file(t, "go.mod", line+"\n")
-
-			if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 0 {
-				t.Fatalf("make resource = %d %s", code, out)
-			}
-
-			hasText(t, map[string][]string{"internal/tags/tags_test.go": {`"shop/routes"`}})
-		})
+		t.Run(line, func(t *testing.T) { readsModule(t, line) })
 	}
+}
+
+// readsModule makes a resource in a project whose go.mod has the module line, and checks that its test imports the
+// routes of the module shop.
+func readsModule(t *testing.T, line string) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	project(t)
+	file(t, "go.mod", line+"\n")
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
+	hasText(t, map[string][]string{"internal/tags/tags_test.go": {`"shop/routes"`}})
 }

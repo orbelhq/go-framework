@@ -10,33 +10,27 @@ import (
 )
 
 // responses answers with each shape of Response.
-func responses(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
+var responses = versioned(responseRoutes)
 
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (any, error) {
-			return orbel.Created(r.Location(7), orbel.JSON{"id": 7}), nil
-		})
-		orbel.Post(r, "/jobs", func(*orbel.Request, orbel.None) (any, error) {
-			return orbel.Response{Status: http.StatusAccepted, Body: orbel.JSON{"queued": true}}, nil
-		})
-		orbel.Put(r, "/flags", func(*orbel.Request, orbel.None) (any, error) {
-			return (*orbel.Response)(nil), nil
-		})
-		orbel.Post(r, "/logout", func(*orbel.Request, orbel.None) (any, error) {
-			cookie := &http.Cookie{
-				Name: "seen", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-			}
-
-			return (&orbel.Response{Status: http.StatusResetContent}).WithCookie(cookie), nil
-		})
-		ratioRoutes(r)
+// responseRoutes are the routes of responses.
+func responseRoutes(r *orbel.Router, _ *orbel.App) {
+	orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (any, error) {
+		return orbel.Created(r.Location(7), orbel.JSON{"id": 7}), nil
 	})
+	orbel.Post(r, "/jobs", func(*orbel.Request, orbel.None) (any, error) {
+		return orbel.Response{Status: http.StatusAccepted, Body: orbel.JSON{"queued": true}}, nil
+	})
+	orbel.Put(r, "/flags", func(*orbel.Request, orbel.None) (any, error) {
+		return (*orbel.Response)(nil), nil
+	})
+	orbel.Post(r, "/logout", func(*orbel.Request, orbel.None) (any, error) {
+		cookie := &http.Cookie{
+			Name: "seen", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		}
 
-	return app, nil
+		return (&orbel.Response{Status: http.StatusResetContent}).WithCookie(cookie), nil
+	})
+	ratioRoutes(r)
 }
 
 // ratioRoutes answer a value that encoding/json cannot encode.

@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,26 +11,32 @@ import (
 	"github.com/orbelhq/go-framework/config"
 )
 
-func TestTheEnvironmentWinsOverTheFile(t *testing.T) {
+// loadFile loads a .env file of that content.
+func loadFile(t *testing.T, content string) config.Env {
+	t.Helper()
+
 	file := filepath.Join(t.TempDir(), ".env")
-	content := "# comment\nAPP_NAME=\"Shop API\"\nAPP_DEBUG=true\nPORT=9000\nEMPTY=\n"
 
 	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Setenv("PORT", "8080")
 	env, err := config.Load(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if env.Get("APP_NAME", "") != "Shop API" || env.Get("PORT", "") != "8080" {
-		t.Errorf("env = %v", env)
-	}
+	return env
+}
 
-	if env.Get("EMPTY", "fallback") != "fallback" {
-		t.Error("an empty variable does not fall back")
+func TestTheEnvironmentWinsOverTheFile(t *testing.T) {
+	t.Setenv("PORT", "8080")
+
+	env := loadFile(t, "# comment\nAPP_NAME=\"Shop API\"\nAPP_DEBUG=true\nPORT=9000\nEMPTY=\n")
+	got := []string{env.Get("APP_NAME", ""), env.Get("PORT", ""), env.Get("EMPTY", "fallback")}
+
+	if want := []string{"Shop API", "8080", "fallback"}; !slices.Equal(got, want) {
+		t.Errorf("APP_NAME, PORT, EMPTY = %q, want %q", got, want)
 	}
 }
 
@@ -42,62 +50,50 @@ func TestAMissingFileIsEmpty(t *testing.T) {
 func TestIntReadsAnInteger(t *testing.T) {
 	t.Setenv("SESSION_LIFETIME", "60")
 
-	env := config.Env{}
-
-	if lifetime, err := env.Int("SESSION_LIFETIME", 7200); lifetime != 60 || err != nil {
-		t.Errorf("Int(SESSION_LIFETIME) = %d, %v", lifetime, err)
-	}
-
-	if missing, err := env.Int("MISSING", 7200); missing != 7200 || err != nil {
-		t.Errorf("Int(MISSING) = %d, %v", missing, err)
-	}
+	lifetime, lifetimeErr := config.Env{}.Int("SESSION_LIFETIME", 7200)
+	missing, missingErr := config.Env{}.Int("MISSING", 7200)
 
 	t.Setenv("SESSION_LIFETIME", "soon")
 
-	if _, err := env.Int("SESSION_LIFETIME", 7200); err == nil ||
-		err.Error() != `config: SESSION_LIFETIME must be an integer, not "soon"` {
-		t.Errorf("Int(soon) error = %v", err)
+	_, soonErr := config.Env{}.Int("SESSION_LIFETIME", 7200)
+	got := fmt.Sprint(lifetime, lifetimeErr, missing, missingErr, soonErr)
+
+	if want := `60 <nil> 7200 <nil> config: SESSION_LIFETIME must be an integer, not "soon"`; got != want {
+		t.Errorf("Int of 60, of a missing variable, of soon = %s, want %s", got, want)
 	}
 }
 
 func TestBoolReadsABooleanAndRefusesAnythingElse(t *testing.T) {
-	env := config.Env{}
+	yes, no := "true <nil>", "false <nil>"
+	want := map[string]string{
+		"true": yes, "TRUE": yes, "1": yes, "yes": yes, "On": yes, "": yes,
+		"false": no, "0": no, "no": no, "off": no,
+	}
+	got := map[string]string{}
 
-	for _, test := range []struct {
-		value string
-		want  bool
-	}{
-		{"true", true}, {"TRUE", true}, {"1", true}, {"yes", true}, {"On", true},
-		{"false", false}, {"0", false}, {"no", false}, {"off", false}, {"", true},
-	} {
-		t.Setenv("FLAG", test.value)
-
-		if got, err := env.Bool("FLAG", true); got != test.want || err != nil {
-			t.Errorf("Bool(%q) = %v, %v, want %v", test.value, got, err, test.want)
-		}
+	for value := range want {
+		got[value] = readFlag(t, value, true)
 	}
 
-	t.Setenv("FLAG", "ture")
+	got["ture"], want["ture"] = readFlag(t, "ture", false), `false config: FLAG must be true or false, not "ture"`
 
-	if got, err := env.Bool("FLAG", false); got || err == nil ||
-		err.Error() != `config: FLAG must be true or false, not "ture"` {
-		t.Errorf("Bool(ture) = %v, %v, want false and an error", got, err)
+	if !maps.Equal(got, want) {
+		t.Errorf("Bool = %q, want %q", got, want)
 	}
 }
 
+// readFlag reads the variable FLAG set to value, and writes the boolean and the error.
+func readFlag(t *testing.T, value string, fallback bool) string {
+	t.Helper()
+	t.Setenv("FLAG", value)
+
+	flag, err := config.Env{}.Bool("FLAG", fallback)
+
+	return fmt.Sprint(flag, " ", err)
+}
+
 func TestTheFileReadsQuotesAndSkipsComments(t *testing.T) {
-	file := filepath.Join(t.TempDir(), ".env")
-	content := "#HIDDEN=1\nDOUBLE=\"Shop\"\nSINGLE='Shop'\nMIXED=\"Shop'\nQUOTES=\"\"\n"
-
-	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	env, err := config.Load(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-
+	env := loadFile(t, "#HIDDEN=1\nDOUBLE=\"Shop\"\nSINGLE='Shop'\nMIXED=\"Shop'\nQUOTES=\"\"\n")
 	got := []string{
 		env.Get("#HIDDEN", "-"),
 		env.Get("DOUBLE", ""),

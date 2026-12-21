@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -92,17 +92,16 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 
 func TestARotatedSessionKeepsItsContentUnderANewToken(t *testing.T) {
 	client := orbeltest.New(t, withSessions)
-	old, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
+	old := tokenOf(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}))
 	rotated := client.Put("/v1/sessions", nil, "Authorization", "Bearer "+old)
 	want(t, rotated, http.StatusOK)
-	token, _ := jsonPath(t, rotated, "data.token").(string)
 
-	if token == "" || token == old {
+	if token := tokenOf(t, rotated); token == "" || token == old {
 		t.Fatalf("token = %q, old %q", token, old)
 	}
 
 	want(t, client.Get("/v1/me", "Authorization", "Bearer "+old), http.StatusUnauthorized)
-	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), http.StatusOK, body("data.name", "Ada"))
+	want(t, client.Get("/v1/me", "Authorization", "Bearer "+tokenOf(t, rotated)), http.StatusOK, body("data.name", "Ada"))
 }
 
 func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
@@ -118,37 +117,33 @@ func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
 	want(t, client.Get("/v1/me", "Authorization", "Basic YWRhOnNlY3JldA=="), 401)
 }
 
-func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
-	t.Setenv("SESSION_COOKIE", "true")
-	client := orbeltest.New(t, withSessions)
-	started := client.Post("/v1/sessions", map[string]any{"name": "Ada"})
-	token, _ := jsonPath(t, started, "data.token").(string)
-	csrf, _ := jsonPath(t, started, "data.csrf").(string)
-	cookie := started.Header.Get("Set-Cookie")
-
-	if cookie != "__Host-orbel_session="+token+"; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Lax" {
-		t.Errorf("Set-Cookie = %q", cookie)
-	}
+func TestTheSessionCookieHoldsTheToken(t *testing.T) {
+	_, started := cookieSession(t)
+	cookie := "__Host-orbel_session=" + tokenOf(t, started) + "; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Lax"
 
 	// No cache may keep the cookie, nor the token beside it.
-	want(t, started, 0, header("Cache-Control", "no-store"))
+	want(t, started, 0, header("Set-Cookie", cookie), header("Cache-Control", "no-store"))
+}
 
-	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), http.StatusOK, body("data.name", "Ada"))
+func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
+	client, started := cookieSession(t)
+	cookie := "__Host-orbel_session=" + tokenOf(t, started)
+	csrf, _ := jsonPath(t, started, "data.csrf").(string)
+
+	want(t, client.Get("/v1/me", "Cookie", cookie), http.StatusOK, body("data.name", "Ada"))
 	want(
 		t,
-		client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token),
+		client.Delete("/v1/sessions", "Cookie", cookie),
 		403,
 		body("detail", "The X-CSRF-Token header is missing or does not match the session."),
 	)
-	want(t, client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", "wrong"), 403)
-	ended := client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", csrf)
-	want(t, ended, http.StatusNoContent)
-
-	logout := "__Host-orbel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
-
-	if got := ended.Header.Get("Set-Cookie"); got != logout {
-		t.Errorf("logout Set-Cookie = %q", got)
-	}
+	want(t, client.Delete("/v1/sessions", "Cookie", cookie, "X-CSRF-Token", "wrong"), 403)
+	want(
+		t,
+		client.Delete("/v1/sessions", "Cookie", cookie, "X-CSRF-Token", csrf),
+		http.StatusNoContent,
+		header("Set-Cookie", "__Host-orbel_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"),
+	)
 }
 
 func TestTheSessionCookieIsIgnoredWhenCookiesAreOff(t *testing.T) {
@@ -182,21 +177,13 @@ func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
 	folder := t.TempDir()
 	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.CachePath = folder })).Sessions()
-	token := sha256.Sum256([]byte("old"))
-	key := sha256.Sum256([]byte("session." + hex.EncodeToString(token[:])))
-	// The entry of the old session is a folder that is not empty: the cache cannot remove it.
-	entry := filepath.Join(folder, hex.EncodeToString(key[:])+".json")
+	lockEntry(t, folder, "old")
+	_, rotateErr := sessions.Rotate(t.Context(), orbel.SessionOf("old"))
+	entries, readErr := os.ReadDir(folder)
 
-	if err := os.MkdirAll(filepath.Join(entry, "kept"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-
-	if session, err := sessions.Rotate(t.Context(), orbel.SessionOf("old")); err == nil {
-		t.Fatalf("Rotate = %v, want the error of the cache", session)
-	}
-
-	if entries, err := os.ReadDir(folder); err != nil || len(entries) != 1 {
-		t.Errorf("cache = %v (%v), want only the entry of the old session", entries, err)
+	// Rotate fails, and the cache holds only the entry of the old session.
+	if got := []any{rotateErr != nil, readErr, len(entries)}; !reflect.DeepEqual(got, []any{true, nil, 1}) {
+		t.Errorf("Rotate failed, ReadDir error, entries = %v, want true, nil, 1", got)
 	}
 }
 
@@ -207,20 +194,14 @@ func TestTheContentOfASessionIsJSON(t *testing.T) {
 }
 
 func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
-	app := built(t, configured(withSessions, cacheInAFile(t)))
+	sessions := built(t, configured(withSessions, cacheInAFile(t))).Sessions()
 
-	if _, err := app.Sessions().Find(t.Context(), "token"); err == nil || errors.Is(err, orbel.ErrNoSession) {
+	if _, err := sessions.Find(t.Context(), "token"); err == nil || errors.Is(err, orbel.ErrNoSession) {
 		t.Errorf("Find = %v, want the error of the cache", err)
 	}
 
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/me", nil)
-	request.Header.Set("Authorization", "Bearer token")
-	recorder := httptest.NewRecorder()
-	app.ServeHTTP(recorder, request)
-
-	if recorder.Code != http.StatusInternalServerError {
-		t.Errorf("GET /v1/me = %d, want 500", recorder.Code)
-	}
+	client := orbeltest.New(t, configured(withSessions, cacheInAFile(t)))
+	want(t, client.Get("/v1/me", "Authorization", "Bearer token"), http.StatusInternalServerError)
 }
 
 // memoryStore keeps sessions in a map, as a store that instances of the API share would.
@@ -251,23 +232,65 @@ func (m *memoryStore) Delete(_ context.Context, key string) error {
 }
 
 func TestSessionsLiveInTheStoreOfTheConfiguration(t *testing.T) {
-	store := &memoryStore{values: map[string][]byte{}}
-	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.SessionStore = store })).Sessions()
+	store, sessions := storedSessions(t)
+	session, startErr := sessions.Start(t.Context(), map[string]string{"name": "Ada"})
+	started := len(store.values)
+	_, findErr := sessions.Find(t.Context(), session.Token())
+	endErr := sessions.End(t.Context(), session)
+	got := []any{startErr, started, findErr, endErr, len(store.values)}
 
+	if want := []any{nil, 1, nil, nil, 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Start, entries, Find, End, entries = %v, want %v", got, want)
+	}
+}
+
+func TestTheCookieOfASessionHoldsItsToken(t *testing.T) {
+	sessions := built(t, orbel.New).Sessions()
 	session, err := sessions.Start(t.Context(), map[string]string{"name": "Ada"})
-	if err != nil || len(store.values) != 1 {
-		t.Fatalf("Start = %v, store %v", err, store.values)
-	}
+	cookie := sessions.Cookie(session)
+	got := []any{err, cookie.Value == session.Token(), cookie.MaxAge > 0}
 
-	if _, err := sessions.Find(t.Context(), session.Token()); err != nil {
-		t.Errorf("Find = %v", err)
+	if !reflect.DeepEqual(got, []any{nil, true, true}) {
+		t.Errorf("Start error, cookie holds the token, cookie lasts = %v, want nil, true, true", got)
 	}
+}
 
-	if err := sessions.End(t.Context(), session); err != nil || len(store.values) != 0 {
-		t.Errorf("End = %v, store %v", err, store.values)
-	}
+// storedSessions are the sessions of an API that keeps them in a memory store.
+func storedSessions(t *testing.T) (*memoryStore, *orbel.Sessions) {
+	t.Helper()
 
-	if cookie := sessions.Cookie(session); cookie.Value != session.Token() || cookie.MaxAge <= 0 {
-		t.Errorf("Cookie = %v", cookie)
+	store := &memoryStore{values: map[string][]byte{}}
+
+	return store, built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.SessionStore = store })).Sessions()
+}
+
+// tokenOf is the session token in the body of an answer.
+func tokenOf(t *testing.T, res *orbeltest.Response) string {
+	t.Helper()
+
+	token, _ := jsonPath(t, res, "data.token").(string)
+
+	return token
+}
+
+// cookieSession starts the session of Ada with the session cookie on, and gives the client and the answer.
+func cookieSession(t *testing.T) (*orbeltest.Client, *orbeltest.Response) {
+	t.Helper()
+	t.Setenv("SESSION_COOKIE", "true")
+
+	client := orbeltest.New(t, withSessions)
+
+	return client, client.Post("/v1/sessions", map[string]any{"name": "Ada"})
+}
+
+// lockEntry makes the cache entry of a session token a folder that is not empty: the cache cannot remove it.
+func lockEntry(t *testing.T, folder, token string) {
+	t.Helper()
+
+	hash := sha256.Sum256([]byte(token))
+	key := sha256.Sum256([]byte("session." + hex.EncodeToString(hash[:])))
+
+	if err := os.MkdirAll(filepath.Join(folder, hex.EncodeToString(key[:])+".json", "kept"), 0o750); err != nil {
+		t.Fatal(err)
 	}
 }

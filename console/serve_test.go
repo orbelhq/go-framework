@@ -47,21 +47,35 @@ func waitServing(t *testing.T, log *logs, done <-chan int) {
 	t.Helper()
 
 	for !log.contains("serving") {
-		select {
-		case code := <-done:
-			t.Fatalf("serve stopped with %d before serving", code)
-		case <-time.After(time.Millisecond):
-		}
+		waitTick(t, done)
 	}
+}
+
+// waitTick waits a millisecond, or fails the test when the command ends first.
+func waitTick(t *testing.T, done <-chan int) {
+	t.Helper()
+
+	select {
+	case code := <-done:
+		t.Fatalf("serve stopped with %d before serving", code)
+	case <-time.After(time.Millisecond):
+	}
+}
+
+// background runs the command in its own goroutine; its exit code comes on the channel.
+func background(command func() int) <-chan int {
+	done := make(chan int, 1)
+
+	go func() { done <- command() }()
+
+	return done
 }
 
 func TestServeStopsWithZeroWhenTheContextEnds(t *testing.T) {
 	log := &logs{}
-	application := built(t, logged(log))
+	server := console.New(built(t, logged(log)), []string{"serve"}).WithOutput(&bytes.Buffer{})
 	ctx, stop := context.WithCancel(t.Context())
-	done := make(chan int, 1)
-
-	go func() { done <- console.New(application, []string{"serve"}, &bytes.Buffer{}, nil).Run(ctx) }()
+	done := background(func() int { return server.Run(ctx) })
 
 	waitServing(t, log, done)
 	stop()
