@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 
 	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/internal/validation"
@@ -28,38 +30,72 @@ func newBinder(input reflect.Type) *binder {
 	b := &binder{input: input}
 
 	for i := range input.NumField() {
-		if name := validation.JSONName(input.Field(i)); name != "" {
-			b.fields = append(b.fields, boundField{index: i, name: name})
-		}
+		b.fields = slices.Concat(b.fields, boundAt(input.Field(i), i))
 	}
 
 	return b
 }
 
-// bind is a new value of the input struct holding the validated fields. A value that passed the rules but does not
-// fit the Go type of its field, such as ["a", 1] for a []string, answers 422 on that field.
+// boundAt is the field of the struct as the binder fills it, none when JSON leaves it out.
+func boundAt(field reflect.StructField, index int) []boundField {
+	name := validation.JSONName(field)
+	if name == "" {
+		return nil
+	}
+
+	return []boundField{{index: index, name: name}}
+}
+
+// bind is a new value of the input struct holding the validated fields, nil on a route without input. A value
+// that passed the rules but does not fit the Go type of its field, such as ["a", 1] for a []string, answers 422 on
+// that field.
 func (b *binder) bind(valid map[string]any) (any, error) {
+	if b == nil {
+		return nil, nil
+	}
+
 	target := reflect.New(b.input).Elem()
-
-	for _, field := range b.fields {
-		value, ok := valid[field.name]
-		if !ok {
-			continue
-		}
-
-		err := assign(target.Field(field.index), value)
-		if _, mismatch := errors.AsType[*json.UnmarshalTypeError](err); mismatch {
-			return nil, invalidInput(validation.Errors{field.name: {
-				fmt.Sprintf("The %s field holds a value of the wrong type.", field.name),
-			}})
-		}
-
-		if err != nil {
-			return nil, fmt.Errorf("the input does not fit %s: %w", b.input, err)
-		}
+	if err := b.fill(target, valid); err != nil {
+		return nil, err
 	}
 
 	return target.Interface(), nil
+}
+
+// fill sets each field of the struct that the input holds, and stops at the first that does not fit.
+func (b *binder) fill(target reflect.Value, valid map[string]any) error {
+	var err error
+
+	for i := 0; i < len(b.fields) && err == nil; i++ {
+		err = b.fillField(target, b.fields[i], valid)
+	}
+
+	return err
+}
+
+// fillField sets one field of the struct, left as it is when the input does not hold it.
+func (b *binder) fillField(target reflect.Value, field boundField, valid map[string]any) error {
+	value, present := valid[field.name]
+	if !present {
+		return nil
+	}
+
+	return b.fieldError(field.name, assign(target.Field(field.index), value))
+}
+
+// fieldError is the 422 of a value of the wrong type for its field, and any other error wrapped; nil for nil.
+func (b *binder) fieldError(name string, err error) error {
+	if _, mismatch := errors.AsType[*json.UnmarshalTypeError](err); mismatch {
+		message := fmt.Sprintf("The %s field holds a value of the wrong type.", name)
+
+		return invalidInput(validation.Errors{name: {message}})
+	}
+
+	if err != nil {
+		return fmt.Errorf("the input does not fit %s: %w", b.input, err)
+	}
+
+	return nil
 }
 
 // assign sets a field to a validated value: text, a number, a boolean, a file, an array, an object, or null. A type
@@ -72,31 +108,46 @@ func assign(target reflect.Value, value any) error {
 		return assign(target.Field(0), value)
 	}
 
-	if target.Kind() == reflect.Interface || reflect.PointerTo(target.Type()).Implements(unmarshalerType) {
+	if decodesItself(target.Type()) {
 		return jsonconv.Convert(value, target.Addr().Interface())
 	}
 
 	return assignValue(target, value)
 }
 
-// assignValue sets null, an array, an object or a scalar, through a pointer if the field is one.
+// decodesItself tells whether encoding/json fills the type: an interface, or a type with UnmarshalJSON.
+func decodesItself(field reflect.Type) bool {
+	return field.Kind() == reflect.Interface || reflect.PointerTo(field).Implements(unmarshalerType)
+}
+
+// assignValue sets null, an array, or another value.
 func assignValue(target reflect.Value, value any) error {
-	switch typed := value.(type) {
-	case nil:
+	if value == nil {
 		target.SetZero()
 
 		return nil
-	case []any:
-		return assignSlice(target, typed)
-	case map[string]any:
-		return assignMap(target, typed)
 	}
 
-	if target.Kind() == reflect.Pointer && reflect.TypeOf(value) != target.Type() {
-		pointer := reflect.New(target.Type().Elem())
-		target.Set(pointer)
+	if elements, isArray := value.([]any); isArray {
+		return assignSlice(target, elements)
+	}
 
-		return assign(pointer.Elem(), value)
+	return assignObject(target, value)
+}
+
+// assignObject sets an object, or a value that is neither null, an array nor an object.
+func assignObject(target reflect.Value, value any) error {
+	if members, isObject := value.(map[string]any); isObject {
+		return assignMap(target, members)
+	}
+
+	return assignLeaf(target, value)
+}
+
+// assignLeaf sets text, a number, a boolean or a file, through a pointer if the field is one.
+func assignLeaf(target reflect.Value, value any) error {
+	if needsPointer(target, value) {
+		return assignPointer(target, value)
 	}
 
 	if assignScalar(target, value) {
@@ -106,123 +157,79 @@ func assignValue(target reflect.Value, value any) error {
 	return jsonconv.Convert(value, target.Addr().Interface())
 }
 
-// assignSlice fills a slice with the items of an array.
+// needsPointer tells whether the field is a pointer that the value is not.
+func needsPointer(target reflect.Value, value any) bool {
+	return target.Kind() == reflect.Pointer && reflect.TypeOf(value) != target.Type()
+}
+
+// assignPointer points the field to a new value set to the value.
+func assignPointer(target reflect.Value, value any) error {
+	pointer := reflect.New(target.Type().Elem())
+	target.Set(pointer)
+
+	return assign(pointer.Elem(), value)
+}
+
+// assignSlice fills a slice with the elements of an array.
 func assignSlice(target reflect.Value, elements []any) error {
 	if target.Kind() != reflect.Slice {
 		return jsonconv.Convert(elements, target.Addr().Interface())
 	}
 
 	slice := reflect.MakeSlice(target.Type(), len(elements), len(elements))
-
-	for i, element := range elements {
-		if err := assign(slice.Index(i), element); err != nil {
-			return err
-		}
-	}
-
+	err := assignElements(slice, elements)
 	target.Set(slice)
 
-	return nil
+	return err
+}
+
+// assignElements sets each element of the slice, and stops at the first that does not fit.
+func assignElements(slice reflect.Value, elements []any) error {
+	var err error
+
+	for i := 0; i < len(elements) && err == nil; i++ {
+		err = assign(slice.Index(i), elements[i])
+	}
+
+	return err
 }
 
 // assignMap fills a map with text keys with the members of an object.
 func assignMap(target reflect.Value, members map[string]any) error {
-	if target.Kind() != reflect.Map || target.Type().Key().Kind() != reflect.String {
+	if !isTextMap(target.Type()) {
 		return jsonconv.Convert(members, target.Addr().Interface())
 	}
 
 	object := reflect.MakeMapWithSize(target.Type(), len(members))
-
-	for key, member := range members {
-		element := reflect.New(target.Type().Elem()).Elem()
-
-		if err := assign(element, member); err != nil {
-			return err
-		}
-
-		object.SetMapIndex(reflect.ValueOf(key).Convert(target.Type().Key()), element)
-	}
-
+	err := assignMembers(object, members)
 	target.Set(object)
 
-	return nil
+	return err
 }
 
-// assignScalar sets text, a boolean, a number or a file to a field of its kind, and tells whether it did.
-func assignScalar(target reflect.Value, value any) bool {
-	switch typed := value.(type) {
-	case string:
-		if target.Kind() == reflect.String {
-			target.SetString(typed)
-
-			return true
-		}
-	case bool:
-		if target.Kind() == reflect.Bool {
-			target.SetBool(typed)
-
-			return true
-		}
-	case int, float64, json.Number:
-		return assignNumber(target, value)
-	}
-
-	if source := reflect.ValueOf(value); source.Type().AssignableTo(target.Type()) {
-		target.Set(source)
-
-		return true
-	}
-
-	return false
+// isTextMap tells whether the type is a map with text keys.
+func isTextMap(field reflect.Type) bool {
+	return field.Kind() == reflect.Map && field.Key().Kind() == reflect.String
 }
 
-// assignNumber sets a number to an integer or float field that holds it, and tells whether it did: 1.5 or 300
-// for an int8 is left to encoding/json, which refuses it.
-func assignNumber(target reflect.Value, value any) bool {
-	switch target.Kind() {
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		number, ok := integer(value)
-		if ok && !target.OverflowInt(number) {
-			target.SetInt(number)
+// assignMembers sets each member of the object in the map, and stops at the first that does not fit.
+func assignMembers(object reflect.Value, members map[string]any) error {
+	keys := slices.Collect(maps.Keys(members))
 
-			return true
-		}
-	case reflect.Float32, reflect.Float64:
-		number, ok := float(value)
-		if ok && !target.OverflowFloat(number) {
-			target.SetFloat(number)
+	var err error
 
-			return true
-		}
+	for i := 0; i < len(keys) && err == nil; i++ {
+		err = assignMember(object, keys[i], members[keys[i]])
 	}
 
-	return false
+	return err
 }
 
-// integer reads an int, or a JSON number written as an integer.
-func integer(value any) (int64, bool) {
-	switch typed := value.(type) {
-	case int:
-		return int64(typed), true
-	case json.Number:
-		number, err := typed.Int64()
+// assignMember sets one member of the object in the map.
+func assignMember(object reflect.Value, key string, member any) error {
+	element := reflect.New(object.Type().Elem()).Elem()
+	err := assign(element, member)
+	object.SetMapIndex(reflect.ValueOf(key).Convert(object.Type().Key()), element)
 
-		return number, err == nil
-	}
-
-	return 0, false
-}
-
-// float reads a float64, or a JSON number that a float64 holds.
-func float(value any) (float64, bool) {
-	switch typed := value.(type) {
-	case float64:
-		return typed, true
-	case json.Number:
-		number, err := typed.Float64()
-
-		return number, err == nil
-	}
-
-	return 0, false
+	return err
 }

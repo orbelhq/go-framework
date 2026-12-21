@@ -43,6 +43,13 @@ func TestAPageTakesTheLargestSizeAndNumber(t *testing.T) {
 	want(t, client.Get("/v1/users?per_page=2&page=9223372036854775807"), http.StatusBadRequest)
 }
 
+func TestAPageThatIsNotAWholeNumberAnswers400(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	want(t, client.Get("/v1/users?page=two"), http.StatusBadRequest)
+	want(t, client.Get("/v1/users?page=99999999999999999999"), http.StatusBadRequest)
+}
+
 func TestAWriteIgnoresThePageOfItsQuery(t *testing.T) {
 	client := orbeltest.New(t, api)
 

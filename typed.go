@@ -74,11 +74,16 @@ func declare[In, Out any](r *Router, method, path string, handler HandlerFunc[In
 func result(output any) any {
 	value := reflect.ValueOf(output)
 
-	if !value.IsValid() || value.Type() == noneType || value.Kind() == reflect.Pointer && value.IsNil() {
+	if !value.IsValid() || isEmpty(value) {
 		return nil
 	}
 
 	return output
+}
+
+// isEmpty tells whether a valid output writes nothing: None, or a nil pointer.
+func isEmpty(value reflect.Value) bool {
+	return value.Type() == noneType || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
 // bodyType is the type of {"data": ...} for an output: the items of a page; nil when the output does not tell it,

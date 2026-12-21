@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"strings"
 
@@ -30,13 +32,22 @@ func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (
 	}
 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-
-	if media == "multipart/form-data" && rules.TakesFiles() {
+	if isForm(media, rules) {
 		return readForm(w, r, rules)
 	}
 
-	// A declared type that is not JSON is refused even without a body: a form of another site always declares one.
-	if media != "" && !isJSON(media) {
+	return readJSON(w, r, media, rules)
+}
+
+// isForm tells whether the body is a multipart form that the route reads: one that takes files.
+func isForm(media string, rules validation.Rules) bool {
+	return media == "multipart/form-data" && rules.TakesFiles()
+}
+
+// readJSON reads a JSON body. A declared type that is not JSON is refused even without a body: a form of another
+// site always declares one.
+func readJSON(w http.ResponseWriter, r *http.Request, media string, rules validation.Rules) (map[string]any, error) {
+	if refuses(media) {
 		return nil, unsupportedMedia(rules)
 	}
 
@@ -45,6 +56,12 @@ func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (
 		return nil, err
 	}
 
+	return decodeBody(content, media, rules)
+}
+
+// decodeBody decodes a body that is JSON or that declares no type: an empty body is an empty input, and a body that
+// declares no type is refused.
+func decodeBody(content []byte, media string, rules validation.Rules) (map[string]any, error) {
 	if len(bytes.TrimSpace(content)) == 0 {
 		return map[string]any{}, nil
 	}
@@ -54,6 +71,11 @@ func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (
 	}
 
 	return decode(content)
+}
+
+// refuses tells whether a declared media type is not JSON.
+func refuses(media string) bool {
+	return media != "" && !isJSON(media)
 }
 
 // isJSON tells whether a media type is JSON: application/json, or a type with the +json suffix of RFC 6839 such as
@@ -79,22 +101,33 @@ func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (m
 	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
 
 	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
-		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-			return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
-		}
-
-		return nil, problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
+		return nil, formError(err)
 	}
 
 	input := validation.Cast(r.MultipartForm.Value, rules)
-
-	for field, files := range r.MultipartForm.File {
-		if len(files) > 0 {
-			input[field] = files[0]
-		}
-	}
+	maps.Copy(input, firstFiles(r.MultipartForm.File))
 
 	return input, nil
+}
+
+// formError is the 413 of a form beyond 10 MB, the 400 of a form that cannot be read.
+func formError(err error) error {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
+	}
+
+	return problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
+}
+
+// firstFiles is the first file of each field. A parsed form only lists a field that holds a file.
+func firstFiles(files map[string][]*multipart.FileHeader) map[string]any {
+	first := make(map[string]any, len(files))
+
+	for field, headers := range files {
+		first[field] = headers[0]
+	}
+
+	return first
 }
 
 // removeFiles deletes the temporary files of a multipart form once the handler has returned.
@@ -110,19 +143,40 @@ func removeFiles(r *http.Request) {
 func decode(content []byte) (map[string]any, error) {
 	var input map[string]any
 
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.UseNumber()
+	decoder := numberDecoder(content)
 	err := decoder.Decode(&input)
 
-	if _, mismatch := errors.AsType[*json.UnmarshalTypeError](err); mismatch || err == nil && input == nil {
+	if isNotObject(input, err) {
 		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
 	}
 
-	if _, trailing := decoder.Token(); err != nil || !errors.Is(trailing, io.EOF) {
+	if !endsAfter(decoder, err) {
 		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
 	}
 
 	return input, nil
+}
+
+// numberDecoder decodes the content with its numbers kept as json.Number.
+func numberDecoder(content []byte) *json.Decoder {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
+
+	return decoder
+}
+
+// isNotObject tells whether the decoded JSON is another value than an object: an array, text, a number or null.
+func isNotObject(input map[string]any, err error) bool {
+	_, mismatch := errors.AsType[*json.UnmarshalTypeError](err)
+
+	return mismatch || err == nil && input == nil
+}
+
+// endsAfter tells whether the value decoded without error and nothing follows it.
+func endsAfter(decoder *json.Decoder, err error) bool {
+	_, trailing := decoder.Token()
+
+	return err == nil && errors.Is(trailing, io.EOF)
 }
 
 // readBody reads a body of at most 1 MB, and answers 413 beyond: the server then closes the connection. A body cut
@@ -153,7 +207,7 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 		return nil, err
 	}
 
-	request, err := a.newRequest(w, r, route)
+	request, err := a.readRequest(w, r, route)
 	if err != nil {
 		return nil, err
 	}
@@ -163,30 +217,38 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 	return request, nil
 }
 
-// newRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
-func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	request := &Request{Request: r, route: route, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
+// readRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
+func (a *App) readRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
 	raw, err := readInput(w, r, route.rules)
 	if err != nil {
 		return nil, err
 	}
 
-	if route.paginated && isReadMethod(r.Method) {
-		if request.page, err = readPage(r); err != nil {
-			return nil, err
-		}
-	}
-
-	valid, err := a.validate(r, route, raw)
+	page, err := route.pageOf(r)
 	if err != nil {
 		return nil, err
 	}
 
-	if route.input == nil {
-		return request, nil
+	return a.bindRequest(&Request{Request: r, route: route, page: page}, raw)
+}
+
+// pageOf is the page that the query string of a paginated read asks, the first page otherwise.
+func (route *Route) pageOf(r *http.Request) (store.PageRequest, error) {
+	if !route.paginated || !isReadMethod(r.Method) {
+		return store.PageRequest{Number: 1, Size: store.DefaultPageSize}, nil
 	}
 
-	if request.input, err = route.input.bind(valid); err != nil {
+	return readPage(r)
+}
+
+// bindRequest validates the input of the request and binds it to the struct of its route.
+func (a *App) bindRequest(request *Request, raw map[string]any) (*Request, error) {
+	valid, err := a.validate(request.Request, request.route, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	if request.input, err = request.route.input.bind(valid); err != nil {
 		return nil, err
 	}
 
