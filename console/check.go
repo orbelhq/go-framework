@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// Runner runs a process and returns its combined output and exit code. A canceled context stops the process.
-type Runner func(ctx context.Context, name string, args ...string) (output string, code int)
+// processRunner runs a process and returns its combined output and exit code. A canceled context stops the process.
+type processRunner func(ctx context.Context, name string, args ...string) (output string, code int)
 
 func execRunner(ctx context.Context, name string, args ...string) (string, int) {
 	var output bytes.Buffer
@@ -58,7 +58,7 @@ var steps = []struct {
 	{"tests", []string{"go", "test", "./..."}},
 }
 
-func runCheck(ctx context.Context, c *Console) int {
+func runCheck(ctx context.Context, c *cli) int {
 	var results []map[string]any
 
 	passed := true
@@ -86,7 +86,7 @@ func runCheck(ctx context.Context, c *Console) int {
 	return 1
 }
 
-func (c *Console) report(name string, ok bool, output string) {
+func (c *cli) report(name string, ok bool, output string) {
 	if ok {
 		c.line("✓ %s", name)
 

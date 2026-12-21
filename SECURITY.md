@@ -1,0 +1,33 @@
+# Security policy
+
+## Supported versions
+
+| Version | Security fixes |
+| --- | --- |
+| 0.x (latest minor) | Yes, until 1.0 |
+
+See [RELEASES.md](RELEASES.md) for the full support policy.
+
+## Reporting a vulnerability
+
+Do not open a public issue. Report it privately through
+[GitHub security advisories](https://github.com/orbelhq/go-framework/security/advisories/new).
+You get an answer within 72 hours. A fix is released, then the advisory is published with credit to you.
+
+## Security model
+
+- SQL is always prepared, and table and column names are checked before they reach a query.
+- Only the fields of the input struct of a route reach the handler, and `id` is never written from the body.
+- A JSON body is limited to 1 MB, a multipart form to 10 MB, a list to 100 items per page; `null` is refused
+  unless the field is nullable.
+- Session tokens are 256 random bits; only their SHA-256 hash is stored. The cookie `__Host-orbel_session` is
+  `HttpOnly`, `Secure`, `SameSite=Lax`, and unsafe requests need the CSRF token of the session.
+- A `500` never shows its error unless `APP_DEBUG=true`, and a panic answers `500` without stopping the server.
+- `Throttle` counts by the address of the connection, or by `X-Forwarded-For` only behind a proxy listed in
+  `TRUSTED_PROXIES`. An IPv6 client counts by its /64.
+- An upload keeps only an extension of a known document, image, media or archive type; never a script or a page.
+- `orbel make:api` writes nothing from an `openapi.json` whose names, enum values or bounds are not plain values.
+- `POST /mcp` runs each tool through the route, its middlewares and its validation, like any HTTP request.
+- The files of `storage/` are created readable by their owner only. Keep that folder out of reach of other users.
+
+The CI runs golangci-lint with gosec and `govulncheck` on every change.

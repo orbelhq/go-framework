@@ -33,9 +33,9 @@ Any error                           → application/problem+json (response.go), 
 | Package | Files | What it does |
 | --- | --- | --- |
 | `orbel` | `orbel.go`, `router.go`, `request.go`, `handler.go`, `input.go`, `upload.go`, `mcp.go`, `response.go`, `middleware.go`, `requestid.go`, `openapi.go`, `returns.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `semantics.go` | The app, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit |
-| `mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
+| `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
-| `validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
+| `internal/validation` | `validation.go`, `rule.go`, `tags.go`, `file.go` | Reads the rules of an input struct from its types and `validate` tags (a wrong rule or argument panics at start), validates a body or a query string |
 | `data` | `storage.go`, `table.go`, `sql.go`, `conflict.go`, `store.go`, `nullable.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]`, `Nullable[T]`, `ErrConflict` on a constraint, pages, seeds and fake values |
 | `database` | `database.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql`; applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
@@ -50,8 +50,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 
 ## Extension points
 
-- **A validation rule**: add its name to `names` in `validation/rule.go`, its check to `passes` (or `Check`) and
-  its message to `messages`, then a case in `validation/validation_test.go`.
+- **A validation rule**: add its name to `names` in `internal/validation/rule.go`, its check to `passes` (or
+  `Check`) and its message to `messages`, then a case in `internal/validation/validation_test.go`.
 - **An error**: return `problem.New(status, detail)` from a handler or a package; never write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.

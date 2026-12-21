@@ -17,20 +17,20 @@ import (
 	"github.com/orbelhq/go-framework/internal/file"
 )
 
-// Row is one stored item, with its "id".
-type Row = map[string]any
+// record is one stored item, with its "id".
+type record = map[string]any
 
-// Table stores rows keyed by an integer id: a JSON file, or a table of the database.
-type Table interface {
+// rowTable stores rows keyed by an integer id: a JSON file, or a table of the database.
+type rowTable interface {
 	// Find returns the row, or nil when it does not exist.
-	Find(ctx context.Context, id int) (Row, error)
+	Find(ctx context.Context, id int) (record, error)
 	// Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 	// "-name" for descending, "id" by default.
-	Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error)
+	Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error)
 	// Insert stores a new row and returns it with its id.
-	Insert(ctx context.Context, values Row) (Row, error)
+	Insert(ctx context.Context, values record) (record, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
-	Update(ctx context.Context, id int, values Row) (Row, error)
+	Update(ctx context.Context, id int, values record) (record, error)
 	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row.
 	Delete(ctx context.Context, id int) (bool, error)
 }
@@ -42,7 +42,7 @@ type jsonTable struct {
 }
 
 // Find returns the row, or nil when it does not exist.
-func (t jsonTable) Find(ctx context.Context, id int) (Row, error) {
+func (t jsonTable) Find(ctx context.Context, id int) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -53,17 +53,17 @@ func (t jsonTable) Find(ctx context.Context, id int) (Row, error) {
 
 // Paginate returns one page of the rows equal to every field of the query, sorted by query["sort"]: "name" or
 // "-name" for descending, "id" by default.
-func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[Row], error) {
+func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any) (Paginated[record], error) {
 	t.lock.Lock()
 	rows, err := t.read(ctx)
 	t.lock.Unlock()
 
 	if err != nil {
-		return Paginated[Row]{}, err
+		return Paginated[record]{}, err
 	}
 
 	sort, _ := query["sort"].(string)
-	matching := []Row{}
+	matching := []record{}
 
 	for id, row := range rows {
 		if row = withID(id, row); row != nil && matches(row, query) {
@@ -75,11 +75,11 @@ func (t jsonTable) Paginate(ctx context.Context, page Page, query map[string]any
 	start := min(page.Offset(), len(matching))
 	end := min(start+page.Size, len(matching))
 
-	return Paginated[Row]{Items: matching[start:end], Total: len(matching), Page: page}, nil
+	return Paginated[record]{Items: matching[start:end], Total: len(matching), Page: page}, nil
 }
 
 // Insert stores a new row and returns it with its id.
-func (t jsonTable) Insert(ctx context.Context, values Row) (Row, error) {
+func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -101,7 +101,7 @@ func (t jsonTable) Insert(ctx context.Context, values Row) (Row, error) {
 }
 
 // Update changes the given fields of a row and returns the row, or nil when it does not exist.
-func (t jsonTable) Update(ctx context.Context, id int, values Row) (Row, error) {
+func (t jsonTable) Update(ctx context.Context, id int, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
@@ -137,7 +137,7 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 
 // read reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted row
 // is nil.
-func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
+func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -145,20 +145,20 @@ func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
 	content, err := os.ReadFile(t.file)
 
 	if errors.Is(err, fs.ErrNotExist) {
-		return map[int]Row{}, nil
+		return map[int]record{}, nil
 	}
 
 	if err != nil {
 		return nil, err
 	}
 
-	stored := map[string]Row{}
+	stored := map[string]record{}
 
 	if err := json.Unmarshal(content, &stored); err != nil {
 		return nil, fmt.Errorf("%s is not valid JSON: %w", t.file, err)
 	}
 
-	rows := map[int]Row{}
+	rows := map[int]record{}
 
 	for key, row := range stored {
 		if id, err := strconv.Atoi(key); err == nil {
@@ -170,7 +170,7 @@ func (t jsonTable) read(ctx context.Context) (map[int]Row, error) {
 }
 
 // write replaces the file so that a reader never sees half of it, even after a crash.
-func (t jsonTable) write(rows map[int]Row) error {
+func (t jsonTable) write(rows map[int]record) error {
 	content, err := json.MarshalIndent(rows, "", "    ")
 
 	if err != nil {
@@ -180,12 +180,12 @@ func (t jsonTable) write(rows map[int]Row) error {
 	return file.Write(t.file, content)
 }
 
-func withID(id int, row Row) Row {
+func withID(id int, row record) record {
 	if row == nil {
 		return nil
 	}
 
-	copied := Row{"id": id}
+	copied := record{"id": id}
 
 	for field, value := range row {
 		copied[field] = value
@@ -194,8 +194,8 @@ func withID(id int, row Row) Row {
 	return copied
 }
 
-func without(values Row, field string) Row {
-	copied := Row{}
+func without(values record, field string) record {
+	copied := record{}
 
 	for name, value := range values {
 		if name != field {
@@ -206,7 +206,7 @@ func without(values Row, field string) Row {
 	return copied
 }
 
-func matches(row, query Row) bool {
+func matches(row, query record) bool {
 	for field, value := range query {
 		if field != "sort" && !reflect.DeepEqual(jsonValue(row[field]), jsonValue(value)) {
 			return false
@@ -225,10 +225,10 @@ func jsonValue(value any) any {
 	return value
 }
 
-func sortRows(rows []Row, sort string) {
+func sortRows(rows []record, sort string) {
 	field := strings.TrimPrefix(sort, "-")
 
-	slices.SortStableFunc(rows, func(a, b Row) int {
+	slices.SortStableFunc(rows, func(a, b record) int {
 		order := compare(jsonValue(a[field]), jsonValue(b[field]))
 
 		if order == 0 {

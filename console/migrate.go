@@ -13,7 +13,7 @@ import (
 // migrations is the folder of the .sql migrations of a project.
 const migrations = "database/migrations"
 
-func runMigrate(ctx context.Context, c *Console) int {
+func runMigrate(ctx context.Context, c *cli) int {
 	if c.app.DB == nil {
 		return c.noDatabase()
 	}
@@ -43,7 +43,7 @@ func runMigrate(ctx context.Context, c *Console) int {
 
 // migrate applies the migrations on a connection that allows several statements in a query, as a migration file
 // holds, and closes it.
-func migrate(ctx context.Context, c *Console) ([]string, error) {
+func migrate(ctx context.Context, c *cli) ([]string, error) {
 	db, dialect, err := database.OpenForMigrations(c.app.Env.Get("DATABASE_URL", ""))
 
 	if err != nil {
@@ -55,7 +55,7 @@ func migrate(ctx context.Context, c *Console) ([]string, error) {
 	return applied, errors.Join(err, db.Close())
 }
 
-func runMigrateStatus(ctx context.Context, c *Console) int {
+func runMigrateStatus(ctx context.Context, c *cli) int {
 	if c.app.DB == nil {
 		return c.noDatabase()
 	}
@@ -84,14 +84,14 @@ func runMigrateStatus(ctx context.Context, c *Console) int {
 	return 0
 }
 
-func runMakeMigration(_ context.Context, c *Console) int {
+func runMakeMigration(_ context.Context, c *cli) int {
 	if len(c.args) < 2 {
 		c.line("Usage: orbel make:migration <name>, such as create_posts")
 
 		return 2
 	}
 
-	file, err := database.Create(migrations, c.args[1])
+	file, err := database.NewMigration(migrations, c.args[1])
 
 	if err != nil {
 		c.line("%v", err)
@@ -108,7 +108,7 @@ func runMakeMigration(_ context.Context, c *Console) int {
 	return 0
 }
 
-func (c *Console) noDatabase() int {
+func (c *cli) noDatabase() int {
 	c.line("No database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite.")
 
 	return 1

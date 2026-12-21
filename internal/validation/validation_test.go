@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 func TestEachRuleReportsItsMessage(t *testing.T) {

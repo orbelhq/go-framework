@@ -35,9 +35,9 @@ func NewSQLStorage(db *sql.DB, dialect string) *Storage {
 	return &Storage{db: db, dialect: dialect}
 }
 
-// Table returns the table, storage/data/users.json or the database table users for "users". It panics on a name
+// open returns the table, storage/data/users.json or the database table users for "users". It panics on a name
 // that is not snake_case.
-func (s *Storage) Table(name string) Table {
+func (s *Storage) open(name string) rowTable {
 	if !tableName.MatchString(name) {
 		panic(fmt.Sprintf("orbel: %q is not a valid table name", name))
 	}
@@ -51,14 +51,14 @@ func (s *Storage) Table(name string) Table {
 
 // Exists tells whether the table holds a row of that id, for the rule exists:venues.
 func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error) {
-	row, err := s.Table(table).Find(ctx, id)
+	row, err := s.open(table).Find(ctx, id)
 
 	return row != nil, err
 }
 
 // Unique tells whether no other row than id holds the value in the column of the table: the unique rule.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
-	rows, err := s.Table(table).Paginate(ctx, Page{Number: 1, Size: 2}, map[string]any{column: value})
+	rows, err := s.open(table).Paginate(ctx, Page{Number: 1, Size: 2}, map[string]any{column: value})
 
 	if err != nil {
 		return false, err

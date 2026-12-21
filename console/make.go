@@ -95,7 +95,7 @@ func (f field) CreateTag() string {
 	return f.Tag
 }
 
-func runMakeResource(_ context.Context, c *Console) int {
+func runMakeResource(_ context.Context, c *cli) int {
 	d, err := domainOf(c.args)
 
 	if err != nil {

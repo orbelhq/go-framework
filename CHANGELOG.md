@@ -42,6 +42,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The exported API is reduced to what a project uses, before 1.0 freezes it (see `UPGRADE.md`): `validation` and
+  `mcp` move under `internal/`; `data.Table`, `data.Row`, `Storage.Table`, `console.New`, `console.Console` and
+  `console.Runner` are no longer exported; `Route.Describe()` returns a `Description`; `database.Create` is
+  `database.NewMigration`.
+- `RELEASES.md`, `SECURITY.md` and `UPGRADE.md` give the release and support policy, the security model and
+  the changes to make for each version.
 - The session cookie is `__Host-orbel_session` (prefix of RFC 6265bis: `Secure`, path `/`, no domain); a cookie
   `orbel_session` is no longer read.
 
