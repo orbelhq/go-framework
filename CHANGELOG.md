@@ -7,6 +7,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The OpenAPI schema of a response comes from the Go type of the example given to `Returns`, not from its values: a
+  nil pointer is the nullable type it points to, an empty slice keeps its items, a price of `10.0` is a number, a
+  field omitted when empty is in the schema (and not required), `time.Time` is a `date-time`.
+- A `map` field of an input is an `object` (in its schema and its check: "must be an object"), no longer an
+  `array` that takes an object.
+- A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
+  API when it starts.
 - The middlewares of a route are built once, at its first request, instead of at every request: a middleware that
   keeps state from its constructor (a counter, a `sync.Once`) works.
 - A response that `encoding/json` cannot encode is a logged `500` in `application/problem+json`, instead of an
@@ -89,6 +96,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The rules of an input are compiled once, when the route is declared, into one typed field each: a request reads
+  them without parsing a tag, and the OpenAPI document, the MCP tools and `make api` read their JSON Schema from one
+  place. `orbel routes` lists the rules of a field kind first, in a fixed order: `string,email,required,max=80`.
 - A `POST` that returns a plain value answers `200`: a handler that creates a resource returns
   `orbel.Created(r.Location(user.ID), NewResponse(user))` for `201` with its `Location`. The result is no longer
   encoded twice to look for an `id`.

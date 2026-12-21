@@ -1,27 +1,12 @@
 package orbel
 
 import (
-	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/validation"
 )
-
-// schemaTypes gives the JSON schema type of a validation rule, in the order they are looked for.
-var schemaTypes = [][2]string{
-	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"datetime", "string"},
-	{"uuid", "string"},
-	{"file", "string"}, {"image", "string"}, {"integer", "integer"}, {"numeric", "number"},
-	{"boolean", "boolean"}, {"array", "array"},
-}
-
-var formats = map[string]string{
-	"email": "email", "url": "uri", "date": "date", "datetime": "date-time", "uuid": "uuid", "file": "binary",
-	"image": "binary",
-}
 
 var problemResponse = JSON{"$ref": "#/components/responses/Problem"}
 
@@ -102,9 +87,10 @@ func (route *Route) operation() JSON {
 func (route *Route) queryParameters() []JSON {
 	var parameters []JSON
 
-	for _, name := range slices.Sorted(maps.Keys(route.rules)) {
-		required, schema := fieldSchema(route.rules[name])
-		parameters = append(parameters, JSON{"name": name, "in": "query", "required": required, "schema": schema})
+	for _, field := range route.rules {
+		parameters = append(parameters, JSON{
+			"name": field.Name, "in": "query", "required": field.Required, "schema": field.Schema(),
+		})
 	}
 
 	if route.paginated {
@@ -185,12 +171,11 @@ func bodySchema(rules validation.Rules) JSON {
 	properties := JSON{}
 	required := []string{}
 
-	for _, name := range slices.Sorted(maps.Keys(rules)) {
-		isRequired, schema := fieldSchema(rules[name])
-		properties[name] = schema
+	for _, field := range rules {
+		properties[field.Name] = field.Schema()
 
-		if isRequired {
-			required = append(required, name)
+		if field.Required {
+			required = append(required, field.Name)
 		}
 	}
 
@@ -203,52 +188,6 @@ func bodySchema(rules validation.Rules) JSON {
 	return schema
 }
 
-// fieldSchema turns the rules of a field into a JSON schema, and tells whether the field is required.
-func fieldSchema(fieldRules []validation.Rule) (bool, JSON) {
-	rules := map[string][]string{}
-
-	for _, rule := range fieldRules {
-		rules[rule.Name] = rule.Arguments
-	}
-
-	kind := schemaType(rules)
-	schema := JSON{"type": nullable(kind, rules)}
-
-	for name, format := range formats {
-		if _, ok := rules[name]; ok {
-			schema["format"] = format
-		}
-	}
-
-	if values, ok := rules["oneof"]; ok {
-		schema["enum"] = values
-	}
-
-	maps.Copy(schema, bounds(kind, rules))
-	_, required := rules["required"]
-
-	return required, schema
-}
-
-func nullable(kind string, rules map[string][]string) any {
-	if _, ok := rules["nullable"]; ok {
-		return []string{kind, "null"}
-	}
-
-	return kind
-}
-
-// schemaType is the JSON schema type of the rules. Every field has the rule of its Go type, so one always matches.
-func schemaType(rules map[string][]string) string {
-	match := slices.IndexFunc(schemaTypes, func(pair [2]string) bool {
-		_, ok := rules[pair[0]]
-
-		return ok
-	})
-
-	return schemaTypes[match][1]
-}
-
 // mediaType is multipart/form-data when a field is a file, application/json otherwise.
 func mediaType(rules validation.Rules) string {
 	if rules.TakesFiles() {
@@ -256,35 +195,4 @@ func mediaType(rules validation.Rules) string {
 	}
 
 	return "application/json"
-}
-
-// bounds turns min and max into minLength, minItems or minimum, depending on the type; the size of a file is told
-// in its description.
-func bounds(kind string, rules map[string][]string) JSON {
-	_, file := rules["file"]
-	_, image := rules["image"]
-
-	if file || image {
-		if limit := rules["max"]; len(limit) == 1 {
-			return JSON{"description": "At most " + limit[0] + " KB"}
-		}
-
-		return JSON{}
-	}
-
-	keys := map[string][2]string{
-		"string": {"minLength", "maxLength"}, "array": {"minItems", "maxItems"},
-		"integer": {"minimum", "maximum"}, "number": {"minimum", "maximum"},
-	}[kind]
-	result := JSON{}
-
-	for i, name := range []string{"min", "max"} {
-		if arguments := rules[name]; keys[i] != "" && len(arguments) == 1 {
-			if number, err := strconv.ParseFloat(arguments[0], 64); err == nil {
-				result[keys[i]] = number
-			}
-		}
-	}
-
-	return result
 }

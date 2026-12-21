@@ -30,9 +30,21 @@ func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
 }
 
 func TestANumberIsFinite(t *testing.T) {
-	for value, want := range map[any]bool{1: true, 1.5: true, math.NaN(): false, math.Inf(1): false, "1": false} {
-		if _, ok := validation.Number(value); ok != want {
-			t.Errorf("Number(%v) = %v, want %v", value, ok, want)
+	rules := ruleset(map[string]string{"weight": "numeric"})
+	tests := []struct {
+		name  string
+		value any
+		valid bool
+	}{
+		{"int", 1, true}, {"float", 1.5, true}, {"NaN", math.NaN(), false}, {"infinity", math.Inf(1), false},
+		{"text", "1", false},
+	}
+
+	for _, test := range tests {
+		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"weight": test.value}, rules, 0)
+
+		if valid := len(errs) == 0; valid != test.valid {
+			t.Errorf("%s: errors %v, want valid %v", test.name, errs, test.valid)
 		}
 	}
 }

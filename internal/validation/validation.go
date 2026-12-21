@@ -1,32 +1,14 @@
 // Package validation checks the input of a route against the rules of its struct: the type of each field and its
-// validate tag, "required,max=80".
+// validate tag, "required,max=80", compiled once into a Field.
 package validation
 
 import (
 	"context"
 	"fmt"
 	"math"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 )
-
-var integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
-
-// Rules maps a field, by its JSON name, to its rules.
-type Rules map[string][]Rule
-
-// TakesFiles tells whether a field is a file or an image.
-func (r Rules) TakesFiles() bool {
-	for _, rules := range r {
-		if has(rules, "file") || has(rules, "image") {
-			return true
-		}
-	}
-
-	return false
-}
 
 // Errors maps each invalid field to its messages.
 type Errors map[string][]string
@@ -53,57 +35,73 @@ func (v Validator) Validate(
 ) (map[string]any, Errors, error) {
 	valid, errors := map[string]any{}, Errors{}
 
-	for field, parsed := range rules {
-		value, present := input[field]
-		messages := missing(field, "", parsed)
-		var err error
+	for _, field := range rules {
+		value, present := input[field.Name]
 
 		if present {
-			value = normalize(value, parsed)
-			messages, err = v.validateField(ctx, field, value, parsed, id)
+			value = field.normalize(value)
 		}
+
+		messages, err := v.validateField(ctx, field, value, present, id)
 
 		switch {
 		case err != nil:
 			return nil, nil, err
 		case len(messages) > 0:
-			errors[field] = messages
+			errors[field.Name] = messages
 		case present:
-			valid[field] = value
+			valid[field.Name] = value
 		}
 	}
 
 	return valid, errors, nil
 }
 
-func (v Validator) validateField(ctx context.Context, field string, value any, rules []Rule, id int) ([]string, error) {
-	if value == nil || value == "" {
-		return missing(field, value, rules), nil
+// validateField returns the messages of a field, each a sentence: "The name field is required."
+func (v Validator) validateField(ctx context.Context, field Field, value any, present bool, id int) ([]string, error) {
+	messages, err := v.messagesOf(ctx, field, value, present, id)
+
+	for i, message := range messages {
+		messages[i] = fmt.Sprintf("The %s field %s.", field.Name, message)
 	}
 
-	var messages []string
-
-	for _, rule := range rules {
-		// unique and exists read the storage: only with a value that passed every other rule.
-		if readsStorage(rule) && (len(messages) > 0 || !scalar(value)) {
-			continue
-		}
-
-		message, err := v.check(ctx, rule, field, value, id)
-		if err != nil {
-			return nil, err
-		}
-
-		if message != "" {
-			messages = append(messages, fmt.Sprintf("The %s field %s.", field, message))
-		}
-	}
-
-	return messages, nil
+	return messages, err
 }
 
-// scalar tells whether the value is text, a number or a boolean: the values a column holds.
-func scalar(value any) bool {
+func (v Validator) messagesOf(ctx context.Context, field Field, value any, present bool, id int) ([]string, error) {
+	if !present || value == nil || value == "" {
+		return field.missing(value, present), nil
+	}
+
+	if messages := field.messages(value); len(messages) > 0 || !isScalar(value) {
+		return messages, nil
+	}
+
+	// unique and exists read the storage: only with a value that passed every other rule.
+	message, err := v.checkStorage(ctx, field, value, id)
+	if err != nil || message == "" {
+		return nil, err
+	}
+
+	return []string{message}, nil
+}
+
+// missing is the message of a field that is absent, null or empty, when its rules refuse it.
+func (f Field) missing(value any, present bool) []string {
+	switch {
+	case present && value == nil && f.Nullable:
+		return nil
+	case f.Required:
+		return []string{"is required"}
+	case present && value == nil:
+		return []string{"must not be null"}
+	}
+
+	return nil
+}
+
+// isScalar tells whether the value is text, a number or a boolean: the values a column holds.
+func isScalar(value any) bool {
 	switch value.(type) {
 	case string, int, float64, bool:
 		return true
@@ -112,102 +110,86 @@ func scalar(value any) bool {
 	return false
 }
 
-func readsStorage(rule Rule) bool {
-	return rule.Name == "unique" || rule.Name == "exists"
-}
-
-func (v Validator) check(ctx context.Context, rule Rule, field string, value any, id int) (string, error) {
-	switch {
-	case rule.Name == "unique" && v.Unique != nil:
-		free, err := v.Unique(ctx, rule.Arguments[0], field, value, id)
-
-		return failing(!free, "is already taken", err)
-	case rule.Name == "exists" && v.Exists != nil:
-		row, isID := value.(int)
-		found, err := isID && row > 0, error(nil)
-
-		if found {
-			found, err = v.Exists(ctx, rule.Arguments[0], row)
+// checkStorage is the message of unique or exists, "" when they pass or the validator has no storage for them.
+func (v Validator) checkStorage(ctx context.Context, field Field, value any, id int) (string, error) {
+	if field.Unique != "" && v.Unique != nil {
+		free, err := v.Unique(ctx, field.Unique, field.Name, value, id)
+		if err != nil || free {
+			return "", err
 		}
 
-		return failing(!found, "must be the id of a row of "+rule.Arguments[0], err)
-	case readsStorage(rule):
-		return "", nil
+		return "is already taken", nil
 	}
 
-	return rule.Check(value), nil
+	if field.Exists != "" && v.Exists != nil {
+		return v.checkExists(ctx, field.Exists, value)
+	}
+
+	return "", nil
 }
 
-// failing is the message when the rule fails, or "" when it passes or the storage failed.
-func failing(fails bool, message string, err error) (string, error) {
-	if err != nil || !fails {
-		return "", err
+// checkExists is the message of exists=table for a value that is not the id of one of its rows.
+func (v Validator) checkExists(ctx context.Context, table string, value any) (string, error) {
+	if row, isID := value.(int); isID && row > 0 {
+		found, err := v.Exists(ctx, table, row)
+		if err != nil || found {
+			return "", err
+		}
 	}
 
-	return message, nil
-}
-
-func missing(field string, value any, rules []Rule) []string {
-	switch {
-	case value == nil && has(rules, "nullable"):
-		return nil
-	case has(rules, "required"):
-		return []string{fmt.Sprintf("The %s field is required.", field)}
-	case value == nil:
-		return []string{fmt.Sprintf("The %s field must not be null.", field)}
-	}
-
-	return nil
+	return "must be the id of a row of " + table, nil
 }
 
 // normalize turns a whole float64 of an integer field into an int, since JSON numbers decode as float64, and the
 // text of a lowercase field into lowercase: Ada@Example.com is stored, compared by unique and filtered as
 // ada@example.com.
-func normalize(value any, rules []Rule) any {
+func (f Field) normalize(value any) any {
 	number, ok := value.(float64)
 
-	if ok && has(rules, "integer") && number == math.Trunc(number) && math.Abs(number) < 1<<53 {
+	if ok && f.Kind == Integer && number == math.Trunc(number) && math.Abs(number) < 1<<53 {
 		return int(number)
 	}
 
-	if text, ok := value.(string); ok && has(rules, "lowercase") {
+	if text, ok := value.(string); ok && f.Lowercase {
 		return strings.ToLower(text)
 	}
 
 	return value
 }
 
-// Cast turns the text values of a query string or a form into the types their rules ask for: ?user_id=3 gives 3,
+// Cast turns the text values of a query string or a form into the kinds of their fields: ?user_id=3 gives 3,
 // ?active=true gives true. Other values stay text; a field sent twice keeps its first value.
 func Cast(values map[string][]string, rules Rules) map[string]any {
 	input := map[string]any{}
 
-	for field, texts := range values {
-		if len(texts) > 0 {
-			input[field] = cast(texts[0], rules[field])
+	for name, texts := range values {
+		if len(texts) == 0 {
+			continue
 		}
+
+		field, _ := rules.Field(name)
+		input[name] = field.cast(texts[0])
 	}
 
 	return input
 }
 
-func cast(value string, rules []Rule) any {
-	switch {
-	case has(rules, "integer") && integerPattern.MatchString(value):
-		if number, err := strconv.Atoi(value); err == nil {
+func (f Field) cast(value string) any {
+	switch f.Kind {
+	case Integer:
+		// Atoi takes a leading +, which a JSON integer does not.
+		if number, err := strconv.Atoi(value); err == nil && !strings.HasPrefix(value, "+") {
 			return number
 		}
-	case has(rules, "numeric"):
+	case Number:
 		if number, err := strconv.ParseFloat(value, 64); err == nil {
 			return number
 		}
-	case has(rules, "boolean") && (value == "true" || value == "false"):
-		return value == "true"
+	case Boolean:
+		if value == "true" || value == "false" {
+			return value == "true"
+		}
 	}
 
 	return value
-}
-
-func has(rules []Rule, name string) bool {
-	return slices.ContainsFunc(rules, func(rule Rule) bool { return rule.Name == name })
 }

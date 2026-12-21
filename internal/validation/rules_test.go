@@ -5,7 +5,6 @@ import (
 	"errors"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/data"
@@ -106,17 +105,20 @@ func TestExistsNeedsItsTable(t *testing.T) {
 		}
 	}()
 
-	validation.Tag("exists")
+	validation.Parse("venue_id", "exists")
 }
 
-func TestARuleWritesItselfAsATag(t *testing.T) {
-	var texts []string
-
-	for _, rule := range validation.Tag("required,max=80,oneof=draft live") {
-		texts = append(texts, rule.String())
+func TestAFieldWritesItselfAsATag(t *testing.T) {
+	tests := []struct{ tag, want string }{
+		{"max=80,required,oneof=draft live", "required,max=80,oneof=draft live"},
+		{"email,lowercase,string,unique=users", "string,email,lowercase,unique=users"},
+		{"integer,nullable,min=1,exists=venues", "integer,nullable,min=1,exists=venues"},
+		{"", ""},
 	}
 
-	if got := strings.Join(texts, ","); got != "required,max=80,oneof=draft live" {
-		t.Errorf("rules = %s", got)
+	for _, test := range tests {
+		if got := validation.Parse("field", test.tag).Tag(); got != test.want {
+			t.Errorf("Parse(%q).Tag() = %q, want %q", test.tag, got, test.want)
+		}
 	}
 }
