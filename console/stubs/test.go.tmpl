@@ -1,52 +1,63 @@
-package {{.Package}}_test
+package {{.API}}_test
 
 import (
 	"net/http"
 	"testing"
 
-	"github.com/orbelhq/go-framework/store"
 	"github.com/orbelhq/go-framework/orbeltest"
+	"github.com/orbelhq/go-framework/store"
 
 	"{{.Module}}/internal/{{.Package}}"
+	"{{.Module}}/internal/{{.Package}}/{{.API}}"
 	"{{.Module}}/routes"
 )
 
-func Test{{.Name}}IsCreatedShownListedThenDeleted(t *testing.T) {
+func Test{{.Name}}IsCreatedWithItsLocation(t *testing.T) {
+	_, res := withOne{{.Name}}(t)
+	location := res.Header.Get("Location")
+
+	if res.Status != http.StatusCreated || location != "/v{{.Version}}/{{.Path}}/1" {
+		t.Fatalf("POST = %d, Location %q; body: %s", res.Status, location, res.Body)
+	}
+}
+
+func Test{{.Name}}IsShownAndListed(t *testing.T) {
+	api, _ := withOne{{.Name}}(t)
+
+	var (
+		shown struct {
+			Body {{.API}}.Response `json:"data"`
+		}
+		list struct{ Meta store.Meta }
+	)
+
+	api.Get("/v{{.Version}}/{{.Path}}/1").Decode(&shown)
+	api.Get("/v{{.Version}}/{{.Path}}").Decode(&list)
+
+	if shown.Body.ID != 1 || list.Meta.Total != 1 {
+		t.Errorf("GET id = %d, list total = %d, want 1 and 1", shown.Body.ID, list.Meta.Total)
+	}
+}
+
+func Test{{.Name}}IsDeleted(t *testing.T) {
+	api, _ := withOne{{.Name}}(t)
+	deleted := api.Delete("/v{{.Version}}/{{.Path}}/1").Status
+	missing := api.Get("/v{{.Version}}/{{.Path}}/1").Status
+
+	if deleted != http.StatusNoContent || missing != http.StatusNotFound {
+		t.Errorf("DELETE then GET = %d, %d, want 204 and 404", deleted, missing)
+	}
+}
+
+// withOne{{.Name}} is a client of the API where {{.A}} was created, and the answer to its POST.
+func withOne{{.Name}}(t *testing.T) (*orbeltest.Client, *orbeltest.Response) {
+	t.Helper()
+
 	api := orbeltest.New(t, routes.API)
 
-	created := api.Post("/v{{.Version}}/{{.Path}}", {{.Package}}.CreateParams{
+	return api, api.Post("/v{{.Version}}/{{.Path}}", {{.Package}}.CreateParams{
 {{- range .Fields}}{{if not .Nullable}}
 		{{.Go}}: {{.Example}},
 {{- end}}{{end}}
 	})
-
-	if created.Status != http.StatusCreated || created.Header.Get("Location") != "/v{{.Version}}/{{.Path}}/1" {
-		t.Fatalf("POST /v{{.Version}}/{{.Path}} = %d, Location %q; body: %s", created.Status, created.Header.Get("Location"), created.Body)
-	}
-
-	var shown struct {
-		Body {{.Package}}.Response `json:"data"`
-	}
-
-	api.Get("/v{{.Version}}/{{.Path}}/1").Decode(&shown)
-
-	if shown.Body.ID != 1 {
-		t.Errorf("GET /v{{.Version}}/{{.Path}}/1 = %+v, want id 1", shown.Body)
-	}
-
-	var list struct{ Meta store.Meta }
-
-	api.Get("/v{{.Version}}/{{.Path}}").Decode(&list)
-
-	if list.Meta.Total != 1 {
-		t.Errorf("GET /v{{.Version}}/{{.Path}} total = %d, want 1", list.Meta.Total)
-	}
-
-	if deleted := api.Delete("/v{{.Version}}/{{.Path}}/1"); deleted.Status != http.StatusNoContent {
-		t.Errorf("DELETE /v{{.Version}}/{{.Path}}/1 = %d, want 204", deleted.Status)
-	}
-
-	if missing := api.Get("/v{{.Version}}/{{.Path}}/1"); missing.Status != http.StatusNotFound {
-		t.Errorf("GET of a deleted {{.Singular}} = %d, want 404", missing.Status)
-	}
 }

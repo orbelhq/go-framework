@@ -91,16 +91,16 @@ func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
 		"routes/products.go": {
 			`orbel.Post(r, "/products", product.Create)`, `orbel.Patch(r, "/products/{id}", product.Update)`,
 		},
-		"internal/products/response.go": {
+		"internal/products/productsapi/response.go": {
 			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,",
 			`Tags:   []string{"Ada"},`, "Active: true,",
 		},
-		"internal/products/product.go":   {"Tags   []string `json:\"tags\"`", "Price  float64"},
-		"internal/orders/response.go":    {`Email: "ada@example.com",`},
-		"internal/orders/orders_test.go": {`api.Post("/v2/orders"`},
-		"routes/v1.go":                   {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
-		"routes/v2.go":                   {"func V2(r *orbel.Router, app *orbel.App) {\n\torderRoutes(r, app)\n}"},
-		"routes/api.go":                  {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"},
+		"internal/products/product.go":             {"Tags   []string `json:\"tags\"`", "Price  float64"},
+		"internal/orders/ordersapi/response.go":    {`Email: "ada@example.com",`},
+		"internal/orders/ordersapi/orders_test.go": {`api.Post("/v2/orders"`},
+		"routes/v1.go":  {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
+		"routes/v2.go":  {"func V2(r *orbel.Router, app *orbel.App) {\n\torderRoutes(r, app)\n}"},
+		"routes/api.go": {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"},
 	})
 }
 
@@ -150,9 +150,8 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	file(t, "openapi.json", hostile)
 	expect(t, []string{"make", "api"}, nil, 0)
 
-	unsafe := slices.DeleteFunc([]string{"params.go", "response.go", "widgets_test.go"}, func(name string) bool {
-		return isSafe(read(t, "internal/widgets/"+name))
-	})
+	files := []string{"params.go", "widgetsapi/response.go", "widgetsapi/widgets_test.go"}
+	unsafe := slices.DeleteFunc(files, func(name string) bool { return isSafe(read(t, "internal/widgets/"+name)) })
 
 	if len(unsafe) > 0 {
 		t.Errorf("%v hold code or a value of the document", unsafe)

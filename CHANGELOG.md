@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking:** `orbel make resource` and `orbel make api` write the two layers of a domain: the application layer
+  in `internal/products` (the model, its params and `Service`, the façade every other package goes through) and
+  the interface layer in `internal/products/productsapi` (the handlers, the `Response` and the HTTP test), which
+  reaches the products through `products.Service` only. The generated code meets the limits of AGENTS.md.
 - **Breaking:** `orbel.CORS` takes at least one origin: `orbel.CORS("*")` allows any origin, as `orbel.CORS()` did.
   The choice to open the API to every site is written in the code.
 - **Breaking:** `r.ID()` panics on a route without `{id}`, where it gave 0: read another parameter with `r.Int`.

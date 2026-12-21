@@ -1,4 +1,6 @@
-package {{.Package}}
+package {{.API}}
+
+import "{{.Module}}/internal/{{.Package}}"
 
 // Response is the JSON of {{.A}}: the public contract of the API.
 type Response struct {
@@ -10,7 +12,7 @@ type Response struct {
 
 // NewResponse is the response of {{.A}}. A conversion works while both types have the same fields: once the
 // response hides or adds one, fill it field by field.
-func NewResponse({{.Variable}} {{.Name}}) Response {
+func NewResponse({{.Variable}} {{.Package}}.{{.Name}}) Response {
 	return Response({{.Variable}})
 }
 

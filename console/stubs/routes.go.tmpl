@@ -4,28 +4,25 @@ import (
 	orbel "github.com/orbelhq/go-framework"
 
 	"{{.Module}}/internal/{{.Package}}"
+	"{{.Module}}/internal/{{.Package}}/{{.API}}"
 )
 
 // {{.Routes}} declares the routes of {{.Plural}} in a version: {{.Routes}}(r, app) in V{{.Version}}.
 func {{.Routes}}(r *orbel.Router, app *orbel.App) {
-	{{.Variable}} := {{.Package}}.NewHandler(app.Storage())
+	{{.Variable}} := {{.API}}.NewHandler({{.Package}}.NewService(app.Storage()))
 
 	orbel.Get(r, "/{{.Path}}", {{.Variable}}.List).
 		Summary("List the {{.Plural}}").
-		Returns([]{{.Package}}.Response{ {{- .Package}}.Example})
-
+		Returns([]{{.API}}.Response{ {{- .API}}.Example})
 	orbel.Get(r, "/{{.Path}}/{id}", {{.Variable}}.Get).
 		Summary("Show {{.A}}").
-		Returns({{.Package}}.Example)
-
+		Returns({{.API}}.Example)
 	orbel.Post(r, "/{{.Path}}", {{.Variable}}.Create).
 		Summary("Create {{.A}}").
-		Returns({{.Package}}.Example)
-
+		Returns({{.API}}.Example)
 	orbel.Patch(r, "/{{.Path}}/{id}", {{.Variable}}.Update).
 		Summary("Change {{.A}}").
-		Returns({{.Package}}.Example)
-
+		Returns({{.API}}.Example)
 	orbel.Delete(r, "/{{.Path}}/{id}", {{.Variable}}.Delete).
 		Summary("Delete {{.A}}")
 }

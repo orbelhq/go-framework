@@ -22,13 +22,18 @@ func resourceProject(t *testing.T) {
 func TestMakeResourceWritesADomain(t *testing.T) {
 	resourceProject(t)
 	hasText(t, map[string][]string{
-		"internal/orderitems/order_item.go":      {"\tUserID int     `json:\"user_id\"`"},
-		"internal/orderitems/params.go":          {"Price  float64 `json:\"price\" validate:\"required\"`"},
-		"internal/orderitems/response.go":        {"return Response(orderItem)"},
-		"internal/orderitems/handler.go":         {"orderitems *store.Table[OrderItem]"},
-		"internal/orderitems/orderitems_test.go": {`"shop/routes"`},
-		"routes/order_items.go":                  {`Summary("Show an order item")`},
-		"routes/v1.go":                           {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
+		"internal/orderitems/order_item.go": {"\tUserID int     `json:\"user_id\"`"},
+		"internal/orderitems/params.go":     {"Price  float64 `json:\"price\" validate:\"required\"`"},
+		"internal/orderitems/service.go":    {"table *store.Table[OrderItem]", "func NewService(storage *store.Storage)"},
+		"internal/orderitems/orderitemsapi/response.go": {
+			"func NewResponse(orderItem orderitems.OrderItem) Response {\n\treturn Response(orderItem)",
+		},
+		"internal/orderitems/orderitemsapi/handler.go":         {"service *orderitems.Service", `"shop/internal/orderitems"`},
+		"internal/orderitems/orderitemsapi/orderitems_test.go": {`"shop/routes"`},
+		"routes/order_items.go": {
+			`Summary("Show an order item")`, "orderitemsapi.NewHandler(orderitems.NewService(app.Storage()))",
+		},
+		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
 	})
 }
 
@@ -81,7 +86,7 @@ func TestMakeResourceNamesAVariableAfterAKeyword(t *testing.T) {
 		t.Errorf("without routes/ = %d %s", code, out)
 	}
 
-	hasText(t, map[string][]string{"internal/types/handler.go": {"record, err := h.types.Find(r.Context()"}})
+	hasText(t, map[string][]string{"internal/types/typesapi/handler.go": {"record, err := h.service.Find(r.Context()"}})
 }
 
 func TestAModelStartingWithUTakesA(t *testing.T) {
@@ -129,5 +134,5 @@ func readsModule(t *testing.T, line string) {
 	project(t)
 	file(t, "go.mod", line+"\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/tags/tags_test.go": {`"shop/routes"`}})
+	hasText(t, map[string][]string{"internal/tags/tagsapi/tags_test.go": {`"shop/routes"`}})
 }

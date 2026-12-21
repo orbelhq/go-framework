@@ -1,37 +1,42 @@
-package {{.Package}}
+// Package {{.API}} is the interface layer of the {{.Plural}}:
+// the handlers of their routes and the JSON they answer.
+// It reaches the {{.Plural}} through {{.Package}}.Service only.
+package {{.API}}
 
 import (
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/store"
+
+	"{{.Module}}/internal/{{.Package}}"
 )
 
 // Handler answers the routes of {{.Plural}}. An unknown id answers 404 by itself.
 type Handler struct {
-	{{.Package}} *store.Table[{{.Name}}]
+	service *{{.Package}}.Service
 }
 
-// NewHandler keeps the {{.Plural}} in the table {{.Table}} of the storage.
-func NewHandler(storage *store.Storage) *Handler {
-	return &Handler{ {{- .Package}}: store.NewTable[{{.Name}}](storage)}
+// NewHandler answers with the {{.Plural}} of the service.
+func NewHandler(service *{{.Package}}.Service) *Handler {
+	return &Handler{service: service}
 }
 
 // List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
 func (h *Handler) List(r *orbel.Request, _ orbel.None) (store.Page[Response], error) {
-	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), nil)
+	page, err := h.service.List(r.Context(), r.Page())
 
-	return store.MapPage({{.Package}}, NewResponse), err
+	return store.MapPage(page, NewResponse), err
 }
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
 func (h *Handler) Get(r *orbel.Request, _ orbel.None) (Response, error) {
-	{{.Variable}}, err := h.{{.Package}}.Find(r.Context(), r.ID())
+	{{.Variable}}, err := h.service.Find(r.Context(), r.ID())
 
 	return NewResponse({{.Variable}}), err
 }
 
 // Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body, answers 201 with its Location.
-func (h *Handler) Create(r *orbel.Request, params CreateParams) (*orbel.Response, error) {
-	{{.Variable}}, err := h.{{.Package}}.Create(r.Context(), params)
+func (h *Handler) Create(r *orbel.Request, params {{.Package}}.CreateParams) (*orbel.Response, error) {
+	{{.Variable}}, err := h.service.Create(r.Context(), params)
 	if err != nil {
 		return nil, err
 	}
@@ -40,12 +45,12 @@ func (h *Handler) Create(r *orbel.Request, params CreateParams) (*orbel.Response
 }
 
 // Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent, unless If-Match names another version.
-func (h *Handler) Update(r *orbel.Request, params UpdateParams) (Response, error) {
+func (h *Handler) Update(r *orbel.Request, params {{.Package}}.UpdateParams) (Response, error) {
 	if err := h.unchanged(r); err != nil {
 		return Response{}, err
 	}
 
-	{{.Variable}}, err := h.{{.Package}}.Update(r.Context(), r.ID(), params)
+	{{.Variable}}, err := h.service.Update(r.Context(), r.ID(), params)
 
 	return NewResponse({{.Variable}}), err
 }
@@ -56,12 +61,12 @@ func (h *Handler) Delete(r *orbel.Request, _ orbel.None) (orbel.None, error) {
 		return orbel.None{}, err
 	}
 
-	return orbel.None{}, h.{{.Package}}.Delete(r.Context(), r.ID())
+	return orbel.None{}, h.service.Delete(r.Context(), r.ID())
 }
 
 // unchanged answers 412 when the If-Match of the request does not name the {{.Singular}} as GET answers it now.
 func (h *Handler) unchanged(r *orbel.Request) error {
-	{{.Variable}}, err := h.{{.Package}}.Find(r.Context(), r.ID())
+	{{.Variable}}, err := h.service.Find(r.Context(), r.ID())
 	if err != nil {
 		return err
 	}
