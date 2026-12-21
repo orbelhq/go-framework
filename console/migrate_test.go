@@ -14,7 +14,7 @@ func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("DATABASE_URL", "sqlite:database.sqlite")
 
-	out, code := run(t, []string{"make:migration", "create_users"}, nil)
+	out, code := run(t, []string{"make", "migration", "create_users"}, nil)
 
 	if code != 0 || out != "Created: database/migrations/0001_create_users.sql\n" {
 		t.Fatalf("make:migration = %d %s", code, out)
@@ -24,7 +24,7 @@ func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if out, _ := run(t, []string{"migrate:status"}, nil); !strings.Contains(out, "0001_create_users.sql  pending") {
+	if out, _ := run(t, []string{"migrate", "status"}, nil); !strings.Contains(out, "0001_create_users.sql  pending") {
 		t.Errorf("migrate:status = %s", out)
 	}
 
@@ -32,7 +32,7 @@ func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 		t.Errorf("migrate = %d %s", code, out)
 	}
 
-	if out, _ := run(t, []string{"migrate", "--json"}, nil); out != `{"applied":[]}`+"\n" {
+	if out, _ := run(t, []string{"migrate", "-json"}, nil); out != `{"applied":[]}`+"\n" {
 		t.Errorf("migrate --json = %s", out)
 	}
 
@@ -40,7 +40,7 @@ func TestMigrationsAreCreatedAppliedAndListed(t *testing.T) {
 		t.Errorf("migrate again = %s", out)
 	}
 
-	status, _ := run(t, []string{"migrate:status", "--json"}, nil)
+	status, _ := run(t, []string{"migrate", "status", "-json"}, nil)
 
 	if !strings.Contains(status, `"name":"0001_create_users.sql","applied_at":"20`) {
 		t.Errorf("migrate:status --json = %s", status)
@@ -54,19 +54,19 @@ func TestMigrationErrorsExitWithOne(t *testing.T) {
 		t.Errorf("migrate = %d %s", code, out)
 	}
 
-	if _, code := run(t, []string{"migrate:status"}, nil); code != 1 {
+	if _, code := run(t, []string{"migrate", "status"}, nil); code != 1 {
 		t.Errorf("migrate:status = %d", code)
 	}
 
-	if _, code := run(t, []string{"make:migration"}, nil); code != 2 {
+	if _, code := run(t, []string{"make", "migration"}, nil); code != 2 {
 		t.Errorf("make:migration = %d", code)
 	}
 
-	if _, code := run(t, []string{"make:migration", "Bad Name"}, nil); code != 1 {
+	if _, code := run(t, []string{"make", "migration", "Bad Name"}, nil); code != 1 {
 		t.Errorf("make:migration Bad Name = %d", code)
 	}
 
-	if out, _ := run(t, []string{"make:migration", "create_posts", "--json"}, nil); !strings.Contains(out, `"created"`) {
+	if out, _ := run(t, []string{"make", "migration", "-json", "create_posts"}, nil); !strings.Contains(out, `"created"`) {
 		t.Errorf("make:migration --json = %s", out)
 	}
 
@@ -76,7 +76,7 @@ func TestMigrationErrorsExitWithOne(t *testing.T) {
 		t.Errorf("migrate on a missing folder = %d", code)
 	}
 
-	if _, code := run(t, []string{"migrate:status"}, nil); code != 1 {
+	if _, code := run(t, []string{"migrate", "status"}, nil); code != 1 {
 		t.Errorf("migrate:status on a missing folder = %d", code)
 	}
 }

@@ -43,7 +43,7 @@ func run(t *testing.T, args []string, runner console.Runner) (string, int) {
 }
 
 func TestRoutesListsTheRoutes(t *testing.T) {
-	out, code := run(t, []string{"routes", "--json"}, nil)
+	out, code := run(t, []string{"routes", "-json"}, nil)
 
 	var result struct {
 		Routes []map[string]any `json:"routes"`
@@ -77,7 +77,7 @@ func TestCheckRunsEveryStep(t *testing.T) {
 		return "", 0
 	}
 
-	out, code := run(t, []string{"check", "--json"}, runner)
+	out, code := run(t, []string{"check", "-json"}, runner)
 
 	if code != 1 || len(ran) != 4 || !strings.Contains(out, `"passed":false`) {
 		t.Errorf("code = %d, ran = %v, output = %s", code, ran, out)
@@ -95,7 +95,7 @@ func TestListAndUnknownCommands(t *testing.T) {
 		t.Errorf("list = %s", out)
 	}
 
-	out, code := run(t, []string{"list", "--json"}, nil)
+	out, code := run(t, []string{"list", "-json"}, nil)
 
 	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
 		t.Errorf("list --json = %s", out)
@@ -117,12 +117,12 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 
 	file := t.TempDir() + "/openapi.json"
 
-	if out, code := run(t, []string{"openapi", "--output=" + file, "--json"}, nil); code != 0 ||
+	if out, code := run(t, []string{"openapi", "-output=" + file, "-json"}, nil); code != 0 ||
 		strings.TrimSpace(out) != `{"written":"`+file+`"}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
-	if out, code := run(t, []string{"openapi", "--output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
+	if out, code := run(t, []string{"openapi", "-output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
 		t.Errorf("output = %s, code = %d, want 1", out, code)
 	}
 }
@@ -130,11 +130,11 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 func TestCacheClearEmptiesTheCache(t *testing.T) {
 	t.Setenv("CACHE_PATH", t.TempDir())
 
-	if out, code := run(t, []string{"cache:clear", "--json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
+	if out, code := run(t, []string{"cache", "clear", "-json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
 		t.Errorf("output = %s, code = %d", out, code)
 	}
 
-	if out, _ := run(t, []string{"cache:clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
+	if out, _ := run(t, []string{"cache", "clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
 		t.Errorf("output = %s", out)
 	}
 }
@@ -150,4 +150,12 @@ func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
 	}
 
 	return app
+}
+
+func TestACommandShowsItsFlagsWithH(t *testing.T) {
+	out, code := run(t, []string{"openapi", "-h"}, nil)
+
+	if code != 0 || !strings.Contains(out, "-output") || !strings.Contains(out, "-json") {
+		t.Errorf("openapi -h = %d %s", code, out)
+	}
 }

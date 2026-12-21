@@ -18,6 +18,8 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions.End(ctx, r.Session())`.
 - `Throttle` counts in memory: each instance of the API counts on its own. Behind a load balancer, set
   `app.RateCounter` to a counter on a store the instances share.
+- The commands are words: `make:resource` is `make resource`, `migrate:status` is `migrate status`, `db:seed`
+  is `db seed`, and the others alike. Flags go before the arguments: `orbel make resource -json Product name:string`.
 - `database.Create` is now `database.NewMigration`.
 - `console.New`, `console.Console` and `console.Runner` are no longer exported: `console.Run` is the command.
 - A table of a model ending in `y` after a consonant, or in `s`, `x`, `z`, `ch` or `sh`, takes the English plural:

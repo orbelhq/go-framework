@@ -26,7 +26,7 @@ You get an answer within 72 hours. A fix is released, then the advisory is publi
 - `Throttle` counts by the address of the connection, or by `X-Forwarded-For` only behind a proxy listed in
   `TRUSTED_PROXIES`. An IPv6 client counts by its /64.
 - An upload keeps only an extension of a known document, image, media or archive type; never a script or a page.
-- `orbel make:api` writes nothing from an `openapi.json` whose names, enum values or bounds are not plain values.
+- `orbel make api` writes nothing from an `openapi.json` whose names, enum values or bounds are not plain values.
 - `POST /mcp` runs each tool through the route, its middlewares and its validation, like any HTTP request.
 - The files of `storage/` are created readable by their owner only. Keep that folder out of reach of other users.
 

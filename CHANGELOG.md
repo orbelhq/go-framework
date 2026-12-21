@@ -21,7 +21,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   boolean read as `1` or `0` from SQLite or MySQL fits its field.
 - A constraint of the database (such as `UNIQUE`) answers `409`, never `500`, even when two requests race.
 - SQLite waits up to 5 seconds for a lock (`busy_timeout`) instead of answering `500` under parallel writes.
-- `NewStore` and `make:*` write the plural of an English noun: `Category` gives `categories`, not `categorys`.
+- `NewStore` and `make` write the plural of an English noun: `Category` gives `categories`, not `categorys`.
 - `If-None-Match: *` on a write answers `412` when the resource exists.
 - A response that sets a cookie is `Cache-Control: no-store`.
 - `POST /mcp` answers `-32700` to a body that is not JSON and `-32600` to a message without `jsonrpc: "2.0"` or
@@ -29,7 +29,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A body that is not JSON answers `400` "The request body is not valid JSON."; a number out of range (`1e999`)
   answers `422` on its field.
 - An upload takes the extension of its content when the content tells its type (`image/png` → `.png`).
-- `orbel make:api` writes the routes at the path of the document: `/v1/order_items` gives `/order_items`, not
+- `orbel make api` writes the routes at the path of the document: `/v1/order_items` gives `/order_items`, not
   `/order-items`, so the generated API answers the paths of its OpenAPI document.
 - A model starting with `u` takes `a` in the generated summaries: `Show a user`, not `Show an user`.
 
@@ -41,22 +41,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
   password.
 - `Store.First(ctx, filter)` and `Store.FindMany(ctx, ids)`: the first model of a filter, and the models of many ids
   in one read of the table.
-- `orbel version:new` copies the last `routes/vN.go` to `routes/vN+1.go` and registers it; `orbel version:deprecate
-  1 --sunset=2027-07-01` writes `app.Deprecate(...)` in `routes/api.go`.
+- `orbel version new` copies the last `routes/vN.go` to `routes/vN+1.go` and registers it; `orbel version deprecate
+  -sunset=2027-07-01 1` writes `app.Deprecate(...)` in `routes/api.go`.
 - Fuzz tests of the JSON body and of `If-Match` and `If-None-Match`.
 - `orbel.CORSWithCredentials(origin, more...)`: CORS with `Access-Control-Allow-Credentials: true`, for listed
   origins only (`*` panics).
 - Rules `datetime` (RFC 3339), `lowercase` (stores the text in lower case, for `unique` emails) and `exists=table`
   (the id of a row of that table).
-- `data.Nullable[T]`: a field that tells `null` from absent, for `PATCH` (`make:resource` uses it for a nullable
+- `data.Nullable[T]`: a field that tells `null` from absent, for `PATCH` (`make resource` uses it for a nullable
   field); `Storage.Exists`.
-- `make:resource` takes the field type `array` (`[]string`); `make:api` reads `format: date-time`.
+- `make resource` takes the field type `array` (`[]string`); `make api` reads `format: date-time`.
 - OpenAPI: `components.schemas.Problem`, `page` and `per_page` on a list, `400`, `404` and `422` answers; MCP tools
   of a list take `page` and `per_page`.
 - CI job `Database servers`: the module `servers/` tests migrations and the store on PostgreSQL 17 and MySQL 8.4.
 
 ### Changed
 
+- The commands of the console are words and their flags those of the `flag` package, before the arguments:
+  `orbel make resource Product name:string`, `orbel migrate status`, `orbel db seed`, `orbel openapi
+  -output=openapi.json`, `orbel version deprecate -sunset=2027-07-01 1`; `-json` (or `--json`) on every command.
 - The rules of an input are read from its validate tags into typed rules, without the text form
   `required|string|max:80`; `orbel routes` shows them as tags, `string,required,max=80`.
 - The exported API is reduced to what a project uses, before 1.0 freezes it (see `UPGRADE.md`): `validation` and
