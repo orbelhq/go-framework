@@ -3,24 +3,47 @@ version: "2"
 linters:
   default: standard
   enable:
+    - copyloopvar
     - cyclop
+    - depguard
     - dupl
+    - errorlint
     - funlen
     - gocognit
     - gocritic
     - gosec
+    - intrange
     - lll
     - misspell
+    - modernize
     - nestif
+    - noctx
+    - perfsprint
     - revive
+    - thelper
     - unparam
+    - usestdlibvars
   settings:
-    errcheck:
-      exclude-functions:
-        - fmt.Fprintf
-        - fmt.Fprintln
     cyclop:
       max-complexity: 10
+    depguard:
+      rules:
+        # The code of the core uses the standard library only.
+        code:
+          files: ["$all", "!$test", "!**/orbeltest/*.go"]
+          allow: [$gostd, github.com/orbelhq/go-framework]
+          deny:
+            - pkg: net/http/httptest
+              desc: a test helper, not for the code that serves requests
+        # The tests reach SQLite in this module, and the database servers in servers/.
+        tests:
+          files: ["$test"]
+          allow:
+            - $gostd
+            - github.com/orbelhq/go-framework
+            - modernc.org/sqlite
+            - github.com/go-sql-driver/mysql
+            - github.com/jackc/pgx/v5
     dupl:
       threshold: 100
     funlen:
@@ -42,20 +65,6 @@ linters:
         - name: file-length-limit
           arguments:
             - max: 300
-              skipComments: true
-              skipBlankLines: true
-  exclusions:
-    rules:
-      # orbel check runs a fixed list of commands.
-      - path: console/check\.go
-        text: G204
-
-      - path: _test\.go
-        linters: [dupl, funlen, lll]
-
-      # A test takes a permission away from a folder to reach a failure, then gives it back.
-      - path: _test\.go
-        text: G302
 
 formatters:
   enable:

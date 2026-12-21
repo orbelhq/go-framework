@@ -40,7 +40,6 @@ func events(t *testing.T, dialect string) *data.Store[Event] {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.db"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +93,6 @@ func TestANullableFieldIsClearedKeptOrSet(t *testing.T) {
 		}
 
 		event, err := store.Update(t.Context(), 1, change)
-
 		if err != nil || !reflect.DeepEqual(event.Seat, want) {
 			t.Errorf("Update(%s) seat = %v, %v, want %v", body, event.Seat, err, want)
 		}

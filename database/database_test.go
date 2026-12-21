@@ -14,7 +14,6 @@ import (
 func open(t *testing.T) *sql.DB {
 	t.Helper()
 	db, dialect, err := database.Open("sqlite:" + filepath.Join(t.TempDir(), "database.sqlite"))
-
 	if err != nil || dialect != "sqlite" {
 		t.Fatalf("Open = %q, %v", dialect, err)
 	}
@@ -45,7 +44,6 @@ func TestMigrateAppliesEachFileOnce(t *testing.T) {
 
 	write(t, dir, "0003_broken.sql", "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
 	applied, err := database.Migrate(t.Context(), db, "sqlite", dir)
-
 	if err == nil || !strings.HasPrefix(err.Error(), "0003_broken.sql: ") || len(applied) != 0 {
 		t.Errorf("broken Migrate = %v, %v", applied, err)
 	}
@@ -61,7 +59,6 @@ func TestCreateWritesTheNextMigration(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "migrations")
 
 	file, err := database.NewMigration(dir, "create_users")
-
 	if err != nil || file != filepath.Join(dir, "0001_create_users.sql") {
 		t.Fatalf("Create = %q, %v", file, err)
 	}
@@ -77,9 +74,12 @@ func TestCreateWritesTheNextMigration(t *testing.T) {
 
 func TestOpenNeedsTheDriver(t *testing.T) {
 	for databaseURL, driver := range map[string]string{
-		"postgres://ada:secret@localhost/shop": "pgx", "postgresql://localhost/shop": "pgx", "mysql://localhost/shop": "mysql",
+		"postgres://ada:secret@localhost/shop": "pgx",
+		"postgresql://localhost/shop":          "pgx",
+		"mysql://localhost/shop":               "mysql",
 	} {
-		if _, _, err := database.Open(databaseURL); err == nil || !strings.Contains(err.Error(), "import the "+driver+" driver") {
+		if _, _, err := database.Open(databaseURL); err == nil ||
+			!strings.Contains(err.Error(), "import the "+driver+" driver") {
 			t.Errorf("Open(%s) = %v", databaseURL, err)
 		}
 	}

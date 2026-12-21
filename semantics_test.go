@@ -62,13 +62,11 @@ func gunzip(t *testing.T, content []byte) []byte {
 	t.Helper()
 
 	reader, err := gzip.NewReader(bytes.NewReader(content))
-
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	plain, err := io.ReadAll(reader)
-
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,7 +1,6 @@
 package orbel
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -36,7 +35,6 @@ func location(path string, result any) string {
 	}
 
 	content, err := json.Marshal(result)
-
 	if err != nil || json.Unmarshal(content, &created) != nil || len(created.ID) == 0 || string(created.ID) == "null" {
 		return ""
 	}
@@ -44,37 +42,40 @@ func location(path string, result any) string {
 	return path + "/" + strings.Trim(string(created.ID), `"`)
 }
 
-func writeJSON(w http.ResponseWriter, r *http.Request, status int, contentType string, value any) {
-	content, err := encodeJSON(value)
+// unencodable is the body of a 500 for a value that encoding/json cannot encode, such as a channel.
+const unencodable = `{"title":"Internal Server Error","status":500}`
 
+// writeJSON writes the value as application/json.
+func writeJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	writeEncoded(w, r, status, value)
+}
+
+// writeProblem writes the problem as application/problem+json (RFC 9457).
+func writeProblem(w http.ResponseWriter, r *http.Request, failure *problem.Error) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	writeEncoded(w, r, failure.Status, failure.Body())
+}
+
+// writeEncoded writes the value encoded as JSON, under the Content-Type already set; a value that encoding/json
+// cannot encode, such as a channel, answers 500.
+func writeEncoded(w http.ResponseWriter, r *http.Request, status int, value any) {
+	content, err := json.Marshal(value)
 	if err != nil {
-		http.Error(w, `{"title":"Internal Server Error","status":500}`, http.StatusInternalServerError)
+		http.Error(w, unencodable, http.StatusInternalServerError)
 
 		return
 	}
 
-	w.Header().Set("Content-Type", contentType)
 	writeBody(w, r, status, content)
-}
-
-// encodeJSON is the JSON of a response, with <, > and & kept as they are.
-func encodeJSON(value any) ([]byte, error) {
-	var buffer bytes.Buffer
-
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	err := encoder.Encode(value)
-
-	return buffer.Bytes(), err
 }
 
 // writeError renders the error as a problem document (RFC 9457). Any error that is not a *problem.Error is a
 // 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	var known *problem.Error
-	var notFound *data.NotFoundError
+	known, _ := errors.AsType[*problem.Error](err)
 
-	if errors.As(err, &notFound) {
+	if notFound, ok := errors.AsType[*data.NotFoundError](err); ok {
 		known = problem.New(http.StatusNotFound, notFound.Error()+".")
 	}
 
@@ -82,7 +83,7 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		known = problem.New(http.StatusConflict, "The data conflicts with a stored row, such as a value that must be unique.")
 	}
 
-	if known == nil && !errors.As(err, &known) {
+	if known == nil {
 		a.Log.Error("internal error", slog.Any("error", err), slog.String("method", r.Method),
 			slog.String("path", r.URL.Path), slog.String("request_id", requestID(r)))
 		known = problem.New(http.StatusInternalServerError, "")
@@ -100,5 +101,5 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
-	writeJSON(w, r, known.Status, "application/problem+json", known.Body())
+	writeProblem(w, r, known)
 }

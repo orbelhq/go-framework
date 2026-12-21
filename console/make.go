@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"errors"
 	"fmt"
-	"go/format"
 	"go/token"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -97,7 +96,6 @@ func (f field) CreateTag() string {
 
 func runMakeResource(_ context.Context, c *cli) int {
 	d, err := domainOf(c.args)
-
 	if err != nil {
 		c.line("%v. Usage: orbel make resource Product name:string price:float (types: string, int, float, bool, array)", err)
 
@@ -105,8 +103,7 @@ func runMakeResource(_ context.Context, c *cli) int {
 	}
 
 	call := d.Routes + "(r, app)"
-	files, err := d.create()
-
+	files, err := c.project.create(d)
 	if err != nil {
 		c.line("%v", err)
 
@@ -127,7 +124,6 @@ func runMakeResource(_ context.Context, c *cli) int {
 // domainOf reads make resource Product name:string price:float.
 func domainOf(args []string) (domain, error) {
 	fields, err := parseFields(args[min(1, len(args)):])
-
 	if err != nil {
 		return domain{}, err
 	}
@@ -152,7 +148,7 @@ func newDomain(name string, fields []field) (domain, error) {
 		Singular: strings.ReplaceAll(snake, "_", " "), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),
 		Variable: strings.ToLower(name[:1]) + name[1:], Fields: fields, Version: 1,
 	}
-	d.Plural, d.File, d.A, d.Module = noun.Plural(d.Singular), snake, "a "+d.Singular, module()
+	d.Plural, d.File, d.A = noun.Plural(d.Singular), snake, "a "+d.Singular
 	d.Routes = d.Variable + "Routes"
 
 	if strings.ContainsAny(snake[:1], "aeio") {
@@ -190,7 +186,7 @@ func parseFields(definitions []string) ([]field, error) {
 func goName(snake string) string {
 	var name strings.Builder
 
-	for _, word := range strings.Split(snake, "_") {
+	for word := range strings.SplitSeq(snake, "_") {
 		if upper, ok := initialism[word]; ok {
 			name.WriteString(upper)
 		} else if word != "" {
@@ -201,27 +197,32 @@ func goName(snake string) string {
 	return name.String()
 }
 
-// create writes the domain and adds its routes to its version.
-func (d domain) create() ([]string, error) {
-	files, err := d.write()
+// create writes the domain in the Go module of the project and adds its routes to its version.
+func (p project) create(d domain) ([]string, error) {
+	module, err := p.module()
+	if err != nil {
+		return nil, err
+	}
 
+	d.Module = module
+	files, err := p.writeDomain(d)
 	if err != nil {
 		return files, err
 	}
 
-	return files, addRoutes(d.Version, d.Routes+"(r, app)")
+	return files, p.addRoutes(d.Version, d.Routes+"(r, app)")
 }
 
-// write writes the model, its params, its response, the handler and the test of the domain in internal/, and its
+// writeDomain writes the model, its params, its response, the handler and the test of the domain in internal/, and its
 // routes in routes/. The package must not exist yet.
-func (d domain) write() ([]string, error) {
+func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
-	if _, err := os.Stat(dir); err == nil {
+	if _, err := p.root.Stat(dir); err == nil {
 		return nil, fmt.Errorf("%s already exists", dir)
 	}
 
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := p.root.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
 
@@ -235,7 +236,7 @@ func (d domain) write() ([]string, error) {
 	} {
 		path := stub[1]
 
-		if err := d.render(stub[0], path); err != nil {
+		if err := p.render(d, stub[0], path); err != nil {
 			return files, err
 		}
 
@@ -245,32 +246,31 @@ func (d domain) write() ([]string, error) {
 	return files, nil
 }
 
-// render writes the stub filled with the domain, formatted, at path.
-func (d domain) render(stub, path string) error {
+// render writes the stub filled with the domain, formatted, at the path of the project.
+func (p project) render(d domain, stub, file string) error {
 	var source bytes.Buffer
 
 	if err := stubs.ExecuteTemplate(&source, stub+".go.tmpl", d); err != nil {
 		return err
 	}
 
-	formatted, err := format.Source(source.Bytes())
-
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(path, formatted, 0o600)
+	return p.writeGo(file, source.Bytes())
 }
 
-// module is the module of the project, read from go.mod: app for a project made by orbel new.
-func module() string {
-	content, _ := os.ReadFile("go.mod")
+// module is the path of the Go module of the project, read from its go.mod.
+func (p project) module() (string, error) {
+	content, err := p.root.ReadFile("go.mod")
+	if err != nil {
+		return "", err
+	}
 
-	for _, line := range strings.Split(string(content), "\n") {
-		if name, ok := strings.CutPrefix(line, "module "); ok {
-			return strings.TrimSpace(name)
+	for line := range strings.SplitSeq(string(content), "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			name, _, _ = strings.Cut(name, "//")
+
+			return strings.Trim(strings.TrimSpace(name), `"`), nil
 		}
 	}
 
-	return "app"
+	return "", errors.New("go.mod names no module")
 }

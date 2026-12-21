@@ -1,7 +1,9 @@
 package orbel_test
 
 import (
+	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,50 +18,52 @@ type Login struct {
 }
 
 func withSessions(t *testing.T) func() (*orbel.App, error) {
+	t.Helper()
 	t.Setenv("CACHE_PATH", t.TempDir())
 
 	return func() (*orbel.App, error) {
 		app, err := orbel.New()
-
 		if err != nil {
 			return nil, err
 		}
 
-		app.Version(1, func(r *orbel.Router, app *orbel.App) {
-			r.Post("/sessions", func(r *orbel.Request) (any, error) {
-				session, err := app.Sessions.Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
-
-				if err != nil {
-					return nil, err
-				}
-
-				r.SetCookie(app.Sessions.Cookie(session))
-
-				return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, nil
-			}).Input(Login{})
-			r.Get("/me", func(r *orbel.Request) (any, error) {
-				var login Login
-
-				return login, r.Session().Decode(&login)
-			}).RequireSession()
-			r.Put("/sessions", func(r *orbel.Request) (any, error) {
-				session, err := app.Sessions.Rotate(r.Context(), r.Session())
-
-				if err != nil {
-					return nil, err
-				}
-
-				return orbel.JSON{"token": session.Token}, nil
-			}).RequireSession()
-			r.Delete("/sessions", func(r *orbel.Request) (any, error) {
-				r.SetCookie(app.Sessions.Cookie(nil))
-
-				return nil, app.Sessions.End(r.Context(), r.Session())
-			}).RequireSession()
-		})
+		app.Version(1, sessionRoutes)
 
 		return app, nil
 	}
+}
+
+// sessionRoutes start a session with POST /v1/sessions, read it with GET /v1/me, then rotate it with PUT or end it
+// with DELETE.
+func sessionRoutes(r *orbel.Router, app *orbel.App) {
+	r.Post("/sessions", func(r *orbel.Request) (any, error) {
+		session, err := app.Sessions.Start(r.Context(), Login{Name: orbel.Input[Login](r).Name})
+		if err != nil {
+			return nil, err
+		}
+
+		r.SetCookie(app.Sessions.Cookie(session))
+
+		return orbel.JSON{"token": session.Token, "csrf": session.CSRF()}, nil
+	}).Input(Login{})
+	r.Get("/me", func(r *orbel.Request) (any, error) {
+		var login Login
+
+		return login, r.Session().Decode(&login)
+	}).RequireSession()
+	r.Put("/sessions", func(r *orbel.Request) (any, error) {
+		session, err := app.Sessions.Rotate(r.Context(), r.Session())
+		if err != nil {
+			return nil, err
+		}
+
+		return orbel.JSON{"token": session.Token}, nil
+	}).RequireSession()
+	r.Delete("/sessions", func(r *orbel.Request) (any, error) {
+		r.SetCookie(app.Sessions.Cookie(nil))
+
+		return nil, app.Sessions.End(r.Context(), r.Session())
+	}).RequireSession()
 }
 
 func TestASessionStartsAnswersThenEnds(t *testing.T) {
@@ -70,7 +74,12 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 
 	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), http.StatusOK, body("data.name", "Ada"))
 	want(t, client.Delete("/v1/sessions", "Authorization", "bearer "+token), http.StatusNoContent)
-	want(t, client.Get("/v1/me", "Authorization", "Bearer "+token), 401, body("detail", "The token is invalid or expired."))
+	want(
+		t,
+		client.Get("/v1/me", "Authorization", "Bearer "+token),
+		401,
+		body("detail", "The token is invalid or expired."),
+	)
 }
 
 func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
@@ -91,7 +100,13 @@ func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
 func TestARouteWithASessionAnswers401WithoutToken(t *testing.T) {
 	client := orbeltest.New(t, withSessions(t))
 
-	want(t, client.Get("/v1/me"), 401, header("WWW-Authenticate", "Bearer"), body("detail", "A bearer token is required."))
+	want(
+		t,
+		client.Get("/v1/me"),
+		401,
+		header("WWW-Authenticate", "Bearer"),
+		body("detail", "A bearer token is required."),
+	)
 	want(t, client.Get("/v1/me", "Authorization", "Basic YWRhOnNlY3JldA=="), 401)
 }
 
@@ -111,7 +126,12 @@ func TestTheSessionCookieNeedsTheCSRFTokenToChangeSomething(t *testing.T) {
 	want(t, started, 0, header("Cache-Control", "no-store"))
 
 	want(t, client.Get("/v1/me", "Cookie", "__Host-orbel_session="+token), http.StatusOK, body("data.name", "Ada"))
-	want(t, client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token), 403, body("detail", "The X-CSRF-Token header is missing or does not match the session."))
+	want(
+		t,
+		client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token),
+		403,
+		body("detail", "The X-CSRF-Token header is missing or does not match the session."),
+	)
 	want(t, client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", "wrong"), 403)
 	ended := client.Delete("/v1/sessions", "Cookie", "__Host-orbel_session="+token, "X-CSRF-Token", csrf)
 	want(t, ended, http.StatusNoContent)
@@ -139,7 +159,10 @@ func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {
 	}
 }
 
-func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
+// cacheInAFile sets CACHE_PATH to a file: the cache can neither read nor write.
+func cacheInAFile(t *testing.T) {
+	t.Helper()
+
 	file := filepath.Join(t.TempDir(), "cache")
 
 	if err := os.WriteFile(file, nil, 0o600); err != nil {
@@ -147,6 +170,10 @@ func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 	}
 
 	t.Setenv("CACHE_PATH", file)
+}
+
+func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
+	cacheInAFile(t)
 
 	if session, err := built(t, orbel.New).Sessions.Rotate(t.Context(), &orbel.Session{Token: "old"}); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
@@ -158,5 +185,33 @@ func TestTheDataOfASessionIsJSON(t *testing.T) {
 
 	if session, err := built(t, orbel.New).Sessions.Start(t.Context(), make(chan int)); err == nil {
 		t.Errorf("Start = %v, want an error for data that is not JSON", session)
+	}
+}
+
+func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
+	cacheInAFile(t)
+
+	app := built(t, func() (*orbel.App, error) {
+		app, err := orbel.New()
+		if err != nil {
+			return nil, err
+		}
+
+		app.Version(1, sessionRoutes)
+
+		return app, nil
+	})
+
+	if _, err := app.Sessions.Find(t.Context(), "token"); err == nil || errors.Is(err, orbel.ErrNoSession) {
+		t.Errorf("Find = %v, want the error of the cache", err)
+	}
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/me", nil)
+	request.Header.Set("Authorization", "Bearer token")
+	recorder := httptest.NewRecorder()
+	app.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Errorf("GET /v1/me = %d, want 500", recorder.Code)
 	}
 }

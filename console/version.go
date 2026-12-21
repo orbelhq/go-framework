@@ -8,7 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,7 +26,7 @@ var (
 )
 
 func runVersionNew(_ context.Context, c *cli) int {
-	last := lastVersion()
+	last := c.project.lastVersion()
 
 	if last == 0 {
 		c.line("No routes/v1.go: there is no version to start from.")
@@ -34,8 +34,7 @@ func runVersionNew(_ context.Context, c *cli) int {
 		return 1
 	}
 
-	file, err := copyVersion(last)
-
+	file, err := c.project.copyVersion(last)
 	if err != nil {
 		c.line("%v", err)
 
@@ -54,8 +53,8 @@ func runVersionNew(_ context.Context, c *cli) int {
 }
 
 // lastVersion is the highest N of the files routes/vN.go, or 0 when there is none.
-func lastVersion() int {
-	files, _ := filepath.Glob("routes/v*.go")
+func (p project) lastVersion() int {
+	files, _ := fs.Glob(p.root.FS(), "routes/v*.go")
 	last := 0
 
 	for _, file := range files {
@@ -69,9 +68,8 @@ func lastVersion() int {
 }
 
 // copyVersion writes routes/vN+1.go from routes/vN.go, with its function VN+1, and registers it in routes/api.go.
-func copyVersion(last int) (string, error) {
-	code, err := os.ReadFile(filepath.Clean(fmt.Sprintf("routes/v%d.go", last)))
-
+func (p project) copyVersion(last int) (string, error) {
+	code, err := p.root.ReadFile(fmt.Sprintf("routes/v%d.go", last))
 	if err != nil {
 		return "", err
 	}
@@ -84,17 +82,16 @@ func copyVersion(last int) (string, error) {
 		code = name.ReplaceAll(code, []byte(strings.ReplaceAll(fmt.Sprintf(pattern, next), `\b`, "")))
 	}
 
-	if err := writeGo(file, code); err != nil {
+	if err := p.writeGo(file, code); err != nil {
 		return "", err
 	}
 
-	return file, registerVersion(next)
+	return file, p.registerVersion(next)
 }
 
 // registerVersion adds app.Version(n, Vn) to routes/api.go, after the last version.
-func registerVersion(version int) error {
-	api, err := os.ReadFile(apiFile)
-
+func (p project) registerVersion(version int) error {
+	api, err := p.root.ReadFile(apiFile)
 	if err != nil {
 		return err
 	}
@@ -108,24 +105,18 @@ func registerVersion(version int) error {
 	end := last + bytes.IndexByte(api[last:], '\n') + 1
 	line := fmt.Sprintf("\tapp.Version(%d, V%d)\n", version, version)
 
-	return writeGo(apiFile, slices.Concat(api[:end], []byte(line), api[end:]))
+	return p.writeGo(apiFile, slices.Concat(api[:end], []byte(line), api[end:]))
 }
 
 func runVersionDeprecate(_ context.Context, c *cli) int {
 	version, err := strconv.Atoi(c.argument(0, ""))
-
 	if err != nil {
 		c.line("Give the version to deprecate: orbel version deprecate -sunset=2027-07-01 1.")
 
 		return 2
 	}
 
-	sunset, err := c.sunset()
-
-	if err == nil {
-		err = deprecate(version, time.Now().UTC(), sunset)
-	}
-
+	sunset, err := c.deprecate(version)
 	if err != nil {
 		c.line("%v", err)
 
@@ -135,17 +126,27 @@ func runVersionDeprecate(_ context.Context, c *cli) int {
 	return c.deprecated(version, sunset)
 }
 
-// sunset is the date of -sunset=YYYY-MM-DD, or zero without it.
-func (c *cli) sunset() (time.Time, error) {
-	if c.until == "" {
+// deprecate deprecates the version from today until the date of -sunset, and returns that date.
+func (c *cli) deprecate(version int) (time.Time, error) {
+	sunset, err := c.sunsetDate()
+	if err != nil {
+		return sunset, err
+	}
+
+	return sunset, c.project.writeDeprecation(version, time.Now().UTC(), sunset)
+}
+
+// sunsetDate is the date of -sunset=YYYY-MM-DD, or zero without it.
+func (c *cli) sunsetDate() (time.Time, error) {
+	if c.sunset == "" {
 		return time.Time{}, nil
 	}
 
-	if !sunsetDate.MatchString(c.until) {
+	if !sunsetDate.MatchString(c.sunset) {
 		return time.Time{}, errors.New("give the sunset date as YYYY-MM-DD: -sunset=2027-07-01")
 	}
 
-	return time.Parse(time.DateOnly, c.until)
+	return time.Parse(time.DateOnly, c.sunset)
 }
 
 func (c *cli) deprecated(version int, sunset time.Time) int {
@@ -164,11 +165,10 @@ func (c *cli) deprecated(version int, sunset time.Time) int {
 	return 0
 }
 
-// deprecate writes app.Deprecate(n, since, sunset) in routes/api.go, after app.Version(n, ...), in place of an
+// writeDeprecation writes app.Deprecate(n, since, sunset) in routes/api.go, after app.Version(n, ...), in place of an
 // earlier one.
-func deprecate(version int, since, sunset time.Time) error {
-	api, err := os.ReadFile(apiFile)
-
+func (p project) writeDeprecation(version int, since, sunset time.Time) error {
+	api, err := p.root.ReadFile(apiFile)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func deprecate(version int, since, sunset time.Time) error {
 		return err
 	}
 
-	return writeGo(apiFile, api)
+	return p.writeGo(apiFile, api)
 }
 
 // dateCode is the Go code of a date: time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC), or time.Time{} for none.
@@ -204,7 +204,6 @@ func dateCode(date time.Time) string {
 func withTimeImport(code []byte) ([]byte, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(files, apiFile, code, parser.ImportsOnly)
-
 	if err != nil {
 		return nil, err
 	}

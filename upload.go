@@ -45,7 +45,11 @@ func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) 
 		return "", err
 	}
 
-	return path.Join("uploads", folder, name), copyTo(file, filepath.Join(dir, name))
+	if err := copyTo(file, dir, name); err != nil {
+		return "", err
+	}
+
+	return path.Join("uploads", folder, name), nil
 }
 
 func extension(file *multipart.FileHeader) string {
@@ -72,20 +76,30 @@ func safeExtension(filename string) string {
 	return "." + ext
 }
 
-func copyTo(file *multipart.FileHeader, target string) error {
-	source, err := file.Open()
-
+// copyTo copies the uploaded file to a new file of the folder.
+func copyTo(file *multipart.FileHeader, dir, name string) (err error) {
+	folder, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
 
-	destination, err := os.OpenFile(filepath.Clean(target), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	defer func() { _ = folder.Close() }()
 
+	source, err := file.Open()
 	if err != nil {
-		return errors.Join(err, source.Close())
+		return err
 	}
+
+	defer func() { _ = source.Close() }()
+
+	destination, err := folder.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+
+	defer func() { err = errors.Join(err, destination.Close()) }()
 
 	_, err = io.Copy(destination, source)
 
-	return errors.Join(err, destination.Close(), source.Close())
+	return err
 }

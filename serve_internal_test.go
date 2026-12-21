@@ -29,8 +29,7 @@ var errAccept = errors.New("accept failed")
 func (brokenListener) Accept() (net.Conn, error) { return nil, errAccept }
 
 func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-
+	listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +37,6 @@ func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.db"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +47,7 @@ func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
 		t.Errorf("serveOn() = %v, want the error of Accept", err)
 	}
 
-	if err := db.Ping(); err == nil || !strings.Contains(err.Error(), "closed") {
+	if err := db.PingContext(t.Context()); err == nil || !strings.Contains(err.Error(), "closed") {
 		t.Errorf("Ping() = %v, want the database closed", err)
 	}
 }

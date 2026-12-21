@@ -21,7 +21,6 @@ func isImage(value any) bool {
 	}
 
 	content, err := file.Open()
-
 	if err != nil {
 		return false
 	}

@@ -18,28 +18,37 @@ const sqliteConstraint = 19
 // mysqlConstraint matches the message of a MySQL error of SQLSTATE class 23: "Error 1062 (23000): Duplicate entry".
 var mysqlConstraint = regexp.MustCompile(`^Error \d+ \(23\d{3}\)`)
 
-// conflictOr wraps a constraint violation in ErrConflict and returns any other error as it is. The drivers do not
-// share an error type: PostgreSQL gives its SQLSTATE, SQLite its result code, and MySQL its SQLSTATE in the message.
-func conflictOr(err error) error {
-	if err == nil || !violatesConstraint(err) {
-		return err
-	}
-
-	return fmt.Errorf("%w: %w", ErrConflict, err)
+// stateError is a PostgreSQL error, which gives its SQLSTATE.
+type stateError interface {
+	error
+	SQLState() string
 }
 
-func violatesConstraint(err error) bool {
-	var state interface{ SQLState() string }
+// codedError is a SQLite error, which gives its extended result code.
+type codedError interface {
+	error
+	Code() int
+}
 
-	if errors.As(err, &state) {
+// violatesConstraint tells whether the error of a failed write is a constraint violation. The drivers do not share
+// an error type: PostgreSQL gives its SQLSTATE, SQLite its result code, and MySQL its SQLSTATE in the message.
+func violatesConstraint(err error) bool {
+	if state, ok := errors.AsType[stateError](err); ok {
 		return strings.HasPrefix(state.SQLState(), "23")
 	}
 
-	var coded interface{ Code() int }
-
-	if errors.As(err, &coded) {
+	if coded, ok := errors.AsType[codedError](err); ok {
 		return coded.Code()&0xff == sqliteConstraint
 	}
 
 	return mysqlConstraint.MatchString(err.Error())
+}
+
+// writeError is the error of a failed write: ErrConflict when a constraint refused it.
+func writeError(err error) error {
+	if violatesConstraint(err) {
+		return fmt.Errorf("%w: %w", ErrConflict, err)
+	}
+
+	return err
 }

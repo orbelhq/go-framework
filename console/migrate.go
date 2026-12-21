@@ -4,8 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
-	"text/tabwriter"
 
 	"github.com/orbelhq/go-framework/database"
 )
@@ -19,33 +17,37 @@ func runMigrate(ctx context.Context, c *cli) int {
 	}
 
 	applied, err := migrate(ctx, c)
-
-	if c.json && err == nil {
-		return c.print(map[string][]string{"applied": applied})
-	}
-
-	for _, name := range applied {
-		c.line("Applied: %s", name)
-	}
-
 	if err != nil {
+		c.listApplied(applied)
 		c.line("%v", err)
 
 		return 1
+	}
+
+	if c.json {
+		return c.print(map[string][]string{"applied": applied})
 	}
 
 	if len(applied) == 0 {
 		c.line("Nothing to migrate.")
 	}
 
+	c.listApplied(applied)
+
 	return 0
+}
+
+// listApplied shows the migrations that were applied.
+func (c *cli) listApplied(applied []string) {
+	for _, name := range applied {
+		c.line("Applied: %s", name)
+	}
 }
 
 // migrate applies the migrations on a connection that allows several statements in a query, as a migration file
 // holds, and closes it.
 func migrate(ctx context.Context, c *cli) ([]string, error) {
 	db, dialect, err := database.OpenForMigrations(c.app.Env.Get("DATABASE_URL", ""))
-
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +63,6 @@ func runMigrateStatus(ctx context.Context, c *cli) int {
 	}
 
 	status, err := database.Status(ctx, c.app.DB, migrations)
-
 	if err != nil {
 		c.line("%v", err)
 
@@ -72,14 +73,13 @@ func runMigrateStatus(ctx context.Context, c *cli) int {
 		return c.print(map[string][]database.Migration{"migrations": status})
 	}
 
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "MIGRATION\tAPPLIED AT")
+	rows := [][]string{{"MIGRATION", "APPLIED AT"}}
 
 	for _, migration := range status {
-		fmt.Fprintf(table, "%s\t%s\n", migration.Name, cmp.Or(migration.AppliedAt, "pending"))
+		rows = append(rows, []string{migration.Name, cmp.Or(migration.AppliedAt, "pending")})
 	}
 
-	_ = table.Flush()
+	c.table(rows)
 
 	return 0
 }
@@ -92,7 +92,6 @@ func runMakeMigration(_ context.Context, c *cli) int {
 	}
 
 	file, err := database.NewMigration(migrations, c.args[0])
-
 	if err != nil {
 		c.line("%v", err)
 

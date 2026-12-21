@@ -19,7 +19,6 @@ type Label struct {
 // that is empty.
 func limits() (*orbel.App, error) {
 	app, err := orbel.New()
-
 	if err != nil {
 		return nil, err
 	}
@@ -69,12 +68,13 @@ func TestAPathWithoutGetAllowsNoHead(t *testing.T) {
 func TestACrossOriginGetIsNotAPreflight(t *testing.T) {
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := api()
-
-		if err == nil {
-			app.Use(orbel.CORS("https://shop.example"))
+		if err != nil {
+			return nil, err
 		}
 
-		return app, err
+		app.Use(orbel.CORS("https://shop.example"))
+
+		return app, nil
 	})
 
 	want(t, client.Get("/v1/users", "Origin", "https://shop.example", "Access-Control-Request-Method", "GET"),

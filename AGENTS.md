@@ -23,13 +23,20 @@ an error or a command. Read it before a change and update it when a package or a
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
   only, to test the SQL storage on a real database; the project imports the driver it uses.
 - No global mutable state: everything hangs off `*orbel.App`.
-- `cache`, `config`, `data`, `database`, `internal/mcp` and `internal/validation` depend only on `problem` and the
-  standard library;
+- `cache`, `config`, `data`, `database`, `internal/mcp` and `internal/validation` depend only on `problem`, the
+  helpers of `internal/` (`atomicfile`, `jsonconv`, `noun`) and the standard library;
   the root package `orbel` ties them together, and `console` and `orbeltest` build on it.
 - golangci-lint (`.golangci.yml`) enforces the limits: functions ≤ 30 lines, files ≤ 300 lines, ≤ 4 parameters,
   cyclomatic complexity ≤ 10, cognitive complexity ≤ 15, nesting ≤ 3, lines ≤ 120 characters, no duplicated block,
-  gosec. Never add `//nolint`.
-- A blank line before every `if`, loop, `return` and `defer` that follows another statement.
+  gosec, depguard (no `net/http/httptest` outside the tests and `orbeltest`), errorlint, noctx, modernize,
+  usestdlibvars, on both modules (the root and `servers/`). Never add `//nolint`, `#nosec` or an exclusion to
+  `.golangci.yml`, and never write code whose only purpose is to quiet a linter (such as a `filepath.Clean` before a
+  read): fix what the finding points at.
+- `go fix -diff ./...` prints nothing: the code uses the current forms of Go.
+- A blank line before every `if`, loop, `return` and `defer` that follows another statement, except the `if` that
+  checks what the statement just above it returned (`if err != nil`, `if !ok`, `if errors.Is(err, ...)`,
+  `if value == ""`): it sits right under that statement. An error is checked where it happens and returned at once;
+  a function never carries an error forward to check it later.
 - Every statement is covered (`Coverage` job), with real behaviour tests and no exclusion. Code that no test can
   reach is dead or badly shaped: remove it or reshape it. A system failure is reached through what the code already
   takes (a `net.Listener`, a `context.Context`, a `*sql.DB`, a folder that is a file), never through a hook added

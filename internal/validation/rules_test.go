@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,8 +20,9 @@ func TestADateTimeFollowsRFC3339(t *testing.T) {
 		"2026-12-31 20:00:00": false, "2026-12-31T20:00:00": false, "2026-02-30T20:00:00Z": false, "soon": false,
 	} {
 		_, errs, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"at": value}, rules, 0)
+		want := []string{"The at field must be a date and time such as 2026-12-31T20:00:00Z."}
 
-		if want := []string{"The at field must be a date and time such as 2026-12-31T20:00:00Z."}; valid != (len(errs) == 0) || (!valid && !reflect.DeepEqual(errs["at"], want)) {
+		if valid != (len(errs) == 0) || (!valid && !reflect.DeepEqual(errs["at"], want)) {
 			t.Errorf("%q: errors %v, want valid %v", value, errs, valid)
 		}
 	}
@@ -33,11 +35,14 @@ func TestLowercaseKeepsTheTextInLowercaseBeforeUnique(t *testing.T) {
 	rules := ruleset(map[string]string{"email": "email,lowercase,unique=users", "code": "string"})
 
 	valid, errs, err := validation.Validator{Unique: unique}.Validate(t.Context(), input, rules, 0)
-
-	if err != nil || len(errs) > 0 || valid["email"] != "ada@example.com" || valid["code"] != "AbC" || asked != "ada@example.com" {
+	if err != nil || len(errs) > 0 || valid["email"] != "ada@example.com" || valid["code"] != "AbC" ||
+		asked != "ada@example.com" {
 		t.Errorf("valid = %v, errors %v, %v; unique asked about %v", valid, errs, err, asked)
 	}
 }
+
+// venueRules checks that venue_id is the id of a row of venues.
+var venueRules = ruleset(map[string]string{"venue_id": "integer,exists=venues"})
 
 func TestExistsAsksTheStorageAboutAValidID(t *testing.T) {
 	var asked []int
@@ -46,29 +51,37 @@ func TestExistsAsksTheStorageAboutAValidID(t *testing.T) {
 
 		return table == "venues" && id == 1, nil
 	}
-	validator := validation.Validator{Exists: exists}
-	rules := ruleset(map[string]string{"venue_id": "integer,exists=venues"})
 	refused := []string{"The venue_id field must be the id of a row of venues."}
+	notAnInteger := []string{"The venue_id field must be an integer."}
 
-	for value, want := range map[any][]string{1: nil, 2: refused, 0: refused, "a": {"The venue_id field must be an integer."}} {
-		_, errs, err := validator.Validate(t.Context(), map[string]any{"venue_id": value}, rules, 0)
-
+	for value, want := range map[any][]string{1: nil, 2: refused, 0: refused, "a": notAnInteger} {
+		input := map[string]any{"venue_id": value}
+		_, errs, err := validation.Validator{Exists: exists}.Validate(t.Context(), input, venueRules, 0)
 		if err != nil || !reflect.DeepEqual(errs["venue_id"], want) {
 			t.Errorf("venue_id %v: %v, %v, want %v", value, errs, err, want)
 		}
 	}
 
-	if !reflect.DeepEqual(asked, []int{1, 2}) && !reflect.DeepEqual(asked, []int{2, 1}) {
+	slices.Sort(asked)
+
+	if !reflect.DeepEqual(asked, []int{1, 2}) {
 		t.Errorf("the storage was asked about %v, want the ids 1 and 2 only", asked)
 	}
+}
 
-	broken := validation.Validator{Exists: func(context.Context, string, int) (bool, error) { return false, errors.New("down") }}
+func TestExistsReportsTheErrorOfTheStorage(t *testing.T) {
+	down := func(context.Context, string, int) (bool, error) { return false, errors.New("down") }
+	input := map[string]any{"venue_id": 1}
 
-	if _, _, err := broken.Validate(t.Context(), map[string]any{"venue_id": 1}, rules, 0); err == nil {
+	if _, _, err := (validation.Validator{Exists: down}).Validate(t.Context(), input, venueRules, 0); err == nil {
 		t.Error("the error of the storage was lost")
 	}
+}
 
-	if _, errs, _ := (validation.Validator{}).Validate(t.Context(), map[string]any{"venue_id": 9}, rules, 0); len(errs) > 0 {
+func TestExistsIsSkippedWithoutStorage(t *testing.T) {
+	input := map[string]any{"venue_id": 9}
+
+	if _, errs, _ := (validation.Validator{}).Validate(t.Context(), input, venueRules, 0); len(errs) > 0 {
 		t.Errorf("without storage, exists is skipped: %v", errs)
 	}
 }

@@ -14,6 +14,22 @@ import (
 	"github.com/orbelhq/go-framework/cache"
 )
 
+// entryFile is the file of the entry of key.
+func entryFile(key string) string {
+	sum := sha256.Sum256([]byte(key))
+
+	return hex.EncodeToString(sum[:]) + ".json"
+}
+
+// writeFile writes a file in the folder of the cache.
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 	store := cache.New(t.TempDir() + "/cache")
 
@@ -81,7 +97,8 @@ func TestRememberComputesOnce(t *testing.T) {
 
 	failure := errors.New("down")
 
-	if _, err := cache.Remember(t.Context(), store, "other", time.Minute, func() (int, error) { return 0, failure }); err != failure {
+	_, err := cache.Remember(t.Context(), store, "other", time.Minute, func() (int, error) { return 0, failure })
+	if !errors.Is(err, failure) {
 		t.Errorf("Remember error = %v, want %v", err, failure)
 	}
 }
@@ -96,11 +113,7 @@ func TestClearRemovesEveryKey(t *testing.T) {
 		}
 	}
 
-	other := filepath.Join(dir, "openapi.json")
-
-	if err := os.WriteFile(other, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, dir, "openapi.json", "{}")
 
 	if err := store.Clear(t.Context()); err != nil {
 		t.Fatal(err)
@@ -132,11 +145,7 @@ func TestAnUnreadableEntryIsAnError(t *testing.T) {
 func TestADamagedEntryIsMissingUntilItIsReplaced(t *testing.T) {
 	dir := t.TempDir()
 	store := cache.New(dir)
-	sum := sha256.Sum256([]byte("count"))
-
-	if err := os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), []byte("{garbage"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, dir, entryFile("count"), "{garbage")
 
 	var count int
 
@@ -176,89 +185,6 @@ func TestACanceledContextStopsTheCache(t *testing.T) {
 	}
 }
 
-func TestPruneRemovesOnlyTheExpiredAndDamagedEntries(t *testing.T) {
-	dir := t.TempDir()
-	store := cache.New(dir)
-
-	for key, ttl := range map[string]time.Duration{"forever": 0, "later": time.Hour, "gone": time.Nanosecond} {
-		if err := store.Set(t.Context(), key, key, ttl); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	sum := sha256.Sum256([]byte("damaged"))
-	files := map[string]string{hex.EncodeToString(sum[:]) + ".json": "{garbage", "openapi.json": "{garbage"}
-
-	for name, content := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	time.Sleep(time.Millisecond)
-
-	if err := store.Prune(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	if left, _ := os.ReadDir(dir); len(left) != 3 {
-		t.Errorf("Prune left %d files, want forever, later and openapi.json", len(left))
-	}
-
-	var value string
-
-	for _, key := range []string{"forever", "later"} {
-		if found, err := store.Get(t.Context(), key, &value); !found || err != nil {
-			t.Errorf("Get(%s) after Prune = %v, %v", key, found, err)
-		}
-	}
-}
-
-func TestPruneOfACacheNeverWrittenDoesNothing(t *testing.T) {
-	if err := cache.New(filepath.Join(t.TempDir(), "none")).Prune(t.Context()); err != nil {
-		t.Errorf("Prune = %v, want nil", err)
-	}
-}
-
-func TestPruneStopsWhenTheContextEnds(t *testing.T) {
-	dir := t.TempDir()
-	store := cache.New(dir)
-
-	if err := store.Set(t.Context(), "gone", 1, time.Nanosecond); err != nil {
-		t.Fatal(err)
-	}
-
-	time.Sleep(time.Millisecond)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	if err := store.Prune(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("Prune = %v, want context.Canceled", err)
-	}
-
-	if left, _ := os.ReadDir(dir); len(left) != 1 {
-		t.Errorf("Prune removed an entry after the end of its context")
-	}
-}
-
-func TestPruneKeepsAnEntryItCannotRead(t *testing.T) {
-	dir := t.TempDir()
-	sum := sha256.Sum256([]byte("folder"))
-
-	if err := os.Mkdir(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := cache.New(dir).Prune(t.Context()); err != nil {
-		t.Errorf("Prune = %v, want nil", err)
-	}
-
-	if left, _ := os.ReadDir(dir); len(left) != 1 {
-		t.Error("Prune removed an entry it could not read")
-	}
-}
-
 func TestAValueThatJSONCannotEncodeIsNotStored(t *testing.T) {
 	store := cache.New(t.TempDir())
 
@@ -278,5 +204,25 @@ func TestGetStopsWhenTheFolderIsAFile(t *testing.T) {
 
 	if found, err := cache.New(file).Get(t.Context(), "key", &value); err == nil || found {
 		t.Errorf("Get = %v, %v, want the error of the folder", found, err)
+	}
+}
+
+func TestAnEntryThatIsAFolderIsAnError(t *testing.T) {
+	dir := t.TempDir()
+
+	if err := os.MkdirAll(filepath.Join(dir, entryFile("folder"), "kept"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	store := cache.New(dir)
+
+	var value string
+
+	if found, err := store.Get(t.Context(), "folder", &value); err == nil || found {
+		t.Errorf("Get = %v, %v, want the error of the folder", found, err)
+	}
+
+	if err := store.Clear(t.Context()); err == nil {
+		t.Error("Clear removed a folder that is not empty")
 	}
 }

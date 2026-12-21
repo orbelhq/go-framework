@@ -2,13 +2,11 @@ package data
 
 import "context"
 
-// Seeder fills tables with fake rows, for orbel db seed. Like a bufio.Scanner, it keeps the first error: read it
-// with Err once the seeds ran.
+// Seeder fills tables with fake rows, for orbel db seed.
 type Seeder struct {
 	storage *Storage
 	fake    *Fake
 	counts  map[string]int
-	err     error
 }
 
 // NewSeeder returns the seeder of the storage, with fresh fake values.
@@ -19,31 +17,38 @@ func NewSeeder(storage *Storage) *Seeder {
 // Table inserts count rows in the table, each made by row from the fake values and its number, from 1. A row is a
 // struct read through its json tags, such as the CreateParams of the domain:
 //
-//	seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) any {
+//	return seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) any {
 //		return users.CreateParams{Name: fake.Name(), Email: fake.Email()}
 //	})
-func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) {
+//
+// It stops at the first row it cannot insert.
+func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) error {
 	table := s.storage.open(name)
 
-	for n := 1; n <= count && s.err == nil; n++ {
-		var values record
-
-		if values, s.err = rowOf(row(s.fake, n)); s.err != nil {
-			return
+	for n := 1; n <= count; n++ {
+		if err := insert(ctx, table, row(s.fake, n)); err != nil {
+			return err
 		}
 
-		if _, s.err = table.Insert(ctx, values); s.err == nil {
-			s.counts[name]++
-		}
+		s.counts[name]++
 	}
+
+	return nil
+}
+
+// insert stores the values of a struct as a new row of the table.
+func insert(ctx context.Context, table rowTable, values any) error {
+	row, err := rowOf(values)
+	if err != nil {
+		return err
+	}
+
+	_, err = table.Insert(ctx, row)
+
+	return err
 }
 
 // Counts gives the number of rows inserted in each table.
 func (s *Seeder) Counts() map[string]int {
 	return s.counts
-}
-
-// Err is the first error of an insert, or nil.
-func (s *Seeder) Err() error {
-	return s.err
 }

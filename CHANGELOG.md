@@ -7,6 +7,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A file of the cache or of a JSON table is flushed to the disk before its rename, and its folder after it: it
+  survives a crash or a power cut whole.
+- A JSON table whose file holds a key that is not an id is an error instead of a table that skips that key.
+- `APP_DEBUG` and `SESSION_COOKIE` refuse a value that is not a boolean (`APP_DEBUG=ture`) instead of reading it as
+  `false`.
+- The client address of `Throttle` is read as an IP address from end to end; an IPv4 address of `X-Forwarded-For`
+  written as IPv6 (`::ffff:192.0.2.1`) counts as that IPv4 client.
+- `orbel` stops its command on `SIGTERM` as on an interrupt.
+- A JSON response escapes `<`, `>` and `&` (`\u003c`), so that no browser can read it as HTML, and its body no
+  longer ends with a newline: the ETag of every response changes once.
+- `/docs` serves its style and script as files (`/docs/docs.css`, `/docs/docs.js`) under
+  `script-src 'self'; style-src 'self'`: the page runs no inline code and needs no nonce.
+- The console reads and writes the project through its folder only: `orbel openapi -output` and the files of
+  `make`, `version` and `ai install` cannot leave it, and a project without `go.mod` is an error instead of the
+  module `app`.
 - `null` on a field that is not nullable answers `422` "must not be null", instead of binding a zero value.
 - Only `application/json` and the `+json` types of RFC 6839 are read as JSON: `text/json` answers `415`.
 - A `412` of `If-Match` gives one message whether the resource changed or does not exist, so that it never tells
@@ -57,6 +72,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `New` reports the first wrong setting of `.env` only, instead of every one.
+- The keys of `RateCounter` hold the client address, or its /64 network, in clear instead of a hash of it.
+- `Run` logs `serving` with the attributes `name` and `address` instead of the text `Serving <name> on <address>`.
+- Windows is not supported: the cache and the JSON tables flush their folder to the disk, which Windows refuses.
+- `orbel up` runs `docker compose up --build --detach --wait`, `orbel logs` runs `docker compose logs --follow`
+  and `orbel down` runs `docker compose down`; they take no arguments, and any other use goes through
+  `docker compose` itself.
+- `orbel check` runs the tests with `-race`, which needs cgo and a C compiler (`gcc` or `clang`).
+- `App.Run(ctx)` serves until the context ends, and waits for its background tasks before it closes the database.
+- A seed returns an error and `Seeder.Table` returns the error of the first row it cannot insert; `Seeder.Err` is
+  removed.
+- `config.Env.Bool` takes a fallback and returns an error; errors of `config` start with `config:`.
 - The commands of the console are words and their flags those of the `flag` package, before the arguments:
   `orbel make resource Product name:string`, `orbel migrate status`, `orbel db seed`, `orbel openapi
   -output=openapi.json`, `orbel version deprecate -sunset=2027-07-01 1`; `-json` (or `--json`) on every command.

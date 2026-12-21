@@ -81,12 +81,12 @@ jobs:
         run: go vet ./...
 
       - name: PostgreSQL
-        run: go test -count=1 ./...
+        run: go test -count=1 -race ./...
         env:
           DATABASE_URL: postgres://orbel:orbel@127.0.0.1:5432/orbel?sslmode=disable
 
       - name: MySQL
-        run: go test -count=1 ./...
+        run: go test -count=1 -race ./...
         env:
           DATABASE_URL: mysql://orbel:orbel@127.0.0.1:3306/orbel
 
@@ -107,6 +107,17 @@ jobs:
       - uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
         with:
           version: v2.16.0
+
+      # servers/ is a module of its own: ./... of the root does not reach it. The same .golangci.yml applies.
+      - uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
+        with:
+          version: v2.16.0
+          working-directory: servers
+
+      - name: The code uses the current forms of Go
+        run: |
+          test -z "$(go fix -diff ./...)" || { go fix -diff ./...; exit 1; }
+          cd servers && test -z "$(go fix -diff ./...)" || { go fix -diff ./...; exit 1; }
 
   coverage:
     name: Coverage
@@ -142,6 +153,10 @@ jobs:
           go-version: '1.27'
 
       - name: No known vulnerability in the code, the dependencies or Go
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      - name: No known vulnerability in the database drivers of the server tests
+        working-directory: servers
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
       # The oldest Go that go.mod allows must have no known vulnerability either.

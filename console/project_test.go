@@ -3,6 +3,7 @@ package console_test
 import (
 	"bytes"
 	"context"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -14,7 +15,8 @@ import (
 func TestAboutShowsTheVersions(t *testing.T) {
 	out, code := run(t, []string{"about", "-json"}, nil)
 
-	if code != 0 || !strings.Contains(out, `"orbel":"`+orbel.Version+`"`) || !strings.Contains(out, `"database":"none"`) {
+	if code != 0 || !strings.Contains(out, `"orbel":"`+orbel.Version+`"`) ||
+		!strings.Contains(out, `"database":"none"`) {
 		t.Errorf("about = %d %s", code, out)
 	}
 
@@ -23,7 +25,7 @@ func TestAboutShowsTheVersions(t *testing.T) {
 	}
 }
 
-func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Seeder)) (string, int) {
+func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Seeder) error) (string, int) {
 	t.Helper()
 	t.Setenv("STORAGE_PATH", t.TempDir())
 
@@ -44,8 +46,8 @@ type user struct {
 }
 
 func TestDbSeedFillsTheTables(t *testing.T) {
-	users := func(ctx context.Context, seed *data.Seeder) {
-		seed.Table(ctx, "users", 3, func(fake *data.Fake, n int) any {
+	users := func(ctx context.Context, seed *data.Seeder) error {
+		return seed.Table(ctx, "users", 3, func(fake *data.Fake, n int) any {
 			return user{Name: fake.Name(), Rank: n}
 		})
 	}
@@ -55,17 +57,20 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 	app := built(t, orbel.New)
 	app.Seeds(users)
 
-	if code := console.New(app, []string{"db", "seed"}, &out, nil).Run(t.Context()); code != 0 || out.String() != "Seeded users: 3 rows\n" {
-		t.Errorf("db:seed = %d %s", code, out.String())
+	if code := console.New(app, []string{"db", "seed"}, &out, nil).Run(t.Context()); code != 0 ||
+		out.String() != "Seeded users: 3 rows\n" {
+		t.Errorf("db seed = %d %s", code, out.String())
 	}
 
 	out.Reset()
 
-	if console.New(app, []string{"db", "seed", "-json"}, &out, nil).Run(t.Context()); out.String() != `{"seeded":{"users":3}}`+"\n" {
-		t.Errorf("db:seed --json = %s", out.String())
+	console.New(app, []string{"db", "seed", "-json"}, &out, nil).Run(t.Context())
+	if out.String() != `{"seeded":{"users":3}}`+"\n" {
+		t.Errorf("db seed -json = %s", out.String())
 	}
 
-	if page, _ := data.NewStore[user](app.Storage).Paginate(t.Context(), data.Page{Number: 1, Size: 10}, nil); page.Total != 6 {
+	page, _ := data.NewStore[user](app.Storage).Paginate(t.Context(), data.Page{Number: 1, Size: 10}, nil)
+	if page.Total != 6 {
 		t.Errorf("total = %d", page.Total)
 	}
 }
@@ -74,34 +79,42 @@ func TestDbSeedWithoutSeeds(t *testing.T) {
 	out, code := seeded(t, []string{"db", "seed"})
 
 	if code != 0 || !strings.HasPrefix(out, "Nothing to seed") {
-		t.Errorf("db:seed = %d %s", code, out)
+		t.Errorf("db seed = %d %s", code, out)
 	}
 }
 
 func TestDbSeedStopsAtTheFirstError(t *testing.T) {
-	broken := func(ctx context.Context, seed *data.Seeder) {
-		seed.Table(ctx, "users", 2, func(*data.Fake, int) any { return map[string]any{"bad": make(chan int)} })
+	broken := func(ctx context.Context, seed *data.Seeder) error {
+		return seed.Table(ctx, "users", 2, func(*data.Fake, int) any { return map[string]any{"bad": make(chan int)} })
 	}
 	calls := 0
-	counted := func(context.Context, *data.Seeder) { calls++ }
+	counted := func(context.Context, *data.Seeder) error {
+		calls++
+
+		return nil
+	}
 
 	if _, code := seeded(t, []string{"db", "seed"}, broken, counted); code != 1 || calls != 0 {
-		t.Errorf("db:seed = %d, %d later seeds ran", code, calls)
+		t.Errorf("db seed = %d, %d later seeds ran", code, calls)
 	}
 }
 
 func TestComposeCommandsRunDockerCompose(t *testing.T) {
 	var ran string
 
-	runner := func(_ context.Context, name string, args ...string) (string, int) {
-		ran = name + " " + strings.Join(args, " ")
+	runner := func(process *exec.Cmd) (string, int) {
+		ran = strings.Join(process.Args, " ")
 
 		return "done\n", 3
 	}
 
-	out, code := run(t, []string{"logs", "-f", "api"}, runner)
-
-	if ran != "docker compose logs -f api" || out != "done\n" || code != 3 {
-		t.Errorf("ran %q, %d %s", ran, code, out)
+	for _, test := range []struct{ command, want string }{
+		{command: "up", want: "docker compose up --build --detach --wait"},
+		{command: "down", want: "docker compose down"},
+		{command: "logs", want: "docker compose logs --follow"},
+	} {
+		if out, code := run(t, []string{test.command}, runner); ran != test.want || out != "done\n" || code != 3 {
+			t.Errorf("orbel %s ran %q, %d %s, want %q", test.command, ran, code, out, test.want)
+		}
 	}
 }

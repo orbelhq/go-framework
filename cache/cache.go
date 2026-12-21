@@ -10,11 +10,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"regexp"
 	"time"
 
-	"github.com/orbelhq/go-framework/internal/file"
+	"github.com/orbelhq/go-framework/internal/atomicfile"
 )
 
 // entryName is the name of a file of the cache: the SHA-256 of its key, in hexadecimal.
@@ -40,31 +39,34 @@ func New(dir string) *Cache {
 // Get reads the value of key into target, as json.Unmarshal does. It returns false when the key is missing,
 // expired or its file is damaged: the next Set replaces it.
 func (c *Cache) Get(ctx context.Context, key string, target any) (bool, error) {
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
+	found := false
 
-	content, err := os.ReadFile(c.file(key))
+	err := c.inFolder(ctx, func(folder *os.Root) error {
+		content, err := folder.ReadFile(name(key))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 
-	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	}
+		if err != nil {
+			return err
+		}
 
-	if err != nil {
-		return false, err
-	}
+		var stored entry[json.RawMessage]
 
-	var stored entry[json.RawMessage]
+		if json.Unmarshal(content, &stored) != nil {
+			return nil
+		}
 
-	if json.Unmarshal(content, &stored) != nil {
-		return false, nil
-	}
+		if stored.expired() {
+			return removeFile(folder, name(key))
+		}
 
-	if !stored.Expires.IsZero() && !time.Now().Before(stored.Expires) {
-		return false, c.Delete(ctx, key)
-	}
+		found = true
 
-	return true, json.Unmarshal(stored.Value, target)
+		return json.Unmarshal(stored.Value, target)
+	})
+
+	return found, err
 }
 
 // Set stores the value of key for ttl, or forever when ttl is 0.
@@ -80,94 +82,113 @@ func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duratio
 	}
 
 	content, err := json.Marshal(stored)
-
 	if err != nil {
 		return err
 	}
 
-	return file.Write(c.file(key), content)
+	return atomicfile.Write(c.dir, name(key), content)
 }
 
 // Delete removes key; a missing key is not an error.
 func (c *Cache) Delete(ctx context.Context, key string) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	return ignoreMissing(os.Remove(c.file(key)))
+	return c.inFolder(ctx, func(folder *os.Root) error {
+		return removeFile(folder, name(key))
+	})
 }
 
 // Clear removes every key. It only removes the files the cache wrote, named by the SHA-256 of their key, so that a
 // CACHE_PATH set to the wrong folder never loses other JSON files.
 func (c *Cache) Clear(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	files, err := filepath.Glob(filepath.Join(c.dir, "*.json"))
-
-	for _, file := range files {
-		if entryName.MatchString(filepath.Base(file)) {
-			err = errors.Join(err, os.Remove(file))
-		}
-	}
-
-	return err
+	return c.inFolder(ctx, func(folder *os.Root) error {
+		return removeEntries(ctx, folder, every)
+	})
 }
 
 // Prune removes the expired and damaged entries, which Get only removes when it reads them: a session never used
 // again or the counter of a client gone would stay on disk until orbel cache clear.
 func (c *Cache) Prune(ctx context.Context) error {
-	root, err := os.OpenRoot(c.dir)
+	return c.inFolder(ctx, func(folder *os.Root) error {
+		return removeEntries(ctx, folder, expired)
+	})
+}
 
+// inFolder calls use with the folder of the cache, unless the request is canceled. A folder that does not exist yet
+// holds no entry: use is not called.
+func (c *Cache) inFolder(ctx context.Context, use func(folder *os.Root) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	folder, err := os.OpenRoot(c.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return ctx.Err()
+		return nil
 	}
 
 	if err != nil {
 		return err
 	}
 
-	defer func() { _ = root.Close() }()
+	defer func() { _ = folder.Close() }()
 
-	files, err := fs.Glob(root.FS(), "*.json")
+	return use(folder)
+}
 
-	for _, name := range files {
-		if ctx.Err() != nil {
-			break
+// removeEntries removes the files of the cache that selects picks, until the request is canceled. A file that
+// cannot be removed does not stop the others: its error is joined to the result.
+func removeEntries(ctx context.Context, folder *os.Root, selects func(folder *os.Root, name string) bool) error {
+	files, err := fs.ReadDir(folder.FS(), ".")
+	if err != nil {
+		return err
+	}
+
+	var failed []error
+
+	for _, file := range files {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failed, err)...)
 		}
 
-		if entryName.MatchString(name) && expired(root, name) {
-			err = errors.Join(err, ignoreMissing(root.Remove(name)))
+		if !entryName.MatchString(file.Name()) || !selects(folder, file.Name()) {
+			continue
+		}
+
+		if err := removeFile(folder, file.Name()); err != nil {
+			failed = append(failed, err)
 		}
 	}
 
-	return errors.Join(ctx.Err(), err)
+	return errors.Join(failed...)
+}
+
+// every selects every entry of the cache.
+func every(*os.Root, string) bool {
+	return true
 }
 
 // expired tells whether the entry in the file is past its time, or damaged.
-func expired(root *os.Root, name string) bool {
-	content, err := root.ReadFile(name)
-
+func expired(folder *os.Root, name string) bool {
+	content, err := folder.ReadFile(name)
 	if err != nil {
 		return false
 	}
 
 	var stored entry[json.RawMessage]
 
-	if json.Unmarshal(content, &stored) != nil {
-		return true
-	}
-
-	return !stored.Expires.IsZero() && !time.Now().Before(stored.Expires)
+	return json.Unmarshal(content, &stored) != nil || stored.expired()
 }
 
-func ignoreMissing(err error) error {
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+// expired tells whether the entry is past its time.
+func (e entry[T]) expired() bool {
+	return !e.Expires.IsZero() && !time.Now().Before(e.Expires)
+}
+
+// removeFile removes a file of the cache; a file already gone is not an error.
+func removeFile(folder *os.Root, name string) error {
+	if err := folder.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
 	}
 
-	return err
+	return nil
 }
 
 // Remember returns the cached value of key, or computes it, stores it for ttl and returns it:
@@ -178,13 +199,11 @@ func Remember[T any](
 	var value T
 
 	found, err := c.Get(ctx, key, &value)
-
 	if found || err != nil {
 		return value, err
 	}
 
 	value, err = compute()
-
 	if err != nil {
 		return value, err
 	}
@@ -192,9 +211,9 @@ func Remember[T any](
 	return value, c.Set(ctx, key, value, ttl)
 }
 
-// file is the file of a key: the SHA-256 of the key, so that any key is a safe file name.
-func (c *Cache) file(key string) string {
+// name is the file name of a key: the SHA-256 of the key, so that any key is a safe file name.
+func name(key string) string {
 	sum := sha256.Sum256([]byte(key))
 
-	return filepath.Join(c.dir, hex.EncodeToString(sum[:])+".json")
+	return hex.EncodeToString(sum[:]) + ".json"
 }

@@ -44,7 +44,9 @@ func TestRulesOfStopsOnAMistake(t *testing.T) {
 		Events chan int `json:"events"`
 	}
 
-	for name, input := range map[string]any{"a map": map[string]any{}, "an unknown rule": unknownRule{}, "a channel": channel{}} {
+	for name, input := range map[string]any{
+		"a map": map[string]any{}, "an unknown rule": unknownRule{}, "a channel": channel{},
+	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {

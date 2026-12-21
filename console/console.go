@@ -11,50 +11,57 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"slices"
 	"strings"
-	"text/tabwriter"
+	"syscall"
 
 	orbel "github.com/orbelhq/go-framework"
 )
 
 // command is one command: its words, such as "make resource", its description and its run. flags declares the
-// flags of the command besides -json; a command that hands its arguments to another program reads them raw.
+// flags of the command besides -json.
 type command struct {
 	name        string
 	description string
 	run         func(ctx context.Context, c *cli) int
 	flags       func(flags *flag.FlagSet, c *cli)
-	raw         bool
+}
+
+// project is the folder of the project, where the commands read and write its files: no path leaves it.
+type project struct {
+	root *os.Root
 }
 
 // cli runs the commands of one API. args are the arguments after the words of the command and its flags.
 type cli struct {
-	app    *orbel.App
-	args   []string
-	json   bool
-	output string
-	until  string
-	in     io.Reader
-	out    io.Writer
+	app     *orbel.App
+	project project
+	args    []string
+	json    bool
+	output  string
+	sunset  string
+	in      io.Reader
+	out     io.Writer
+	// shown holds the text that the command shows until it is flushed to out.
+	shown  strings.Builder
 	runner processRunner
-	// streams runs the processes that use the terminal, such as docker compose logs -f.
+	// streams runs the processes that use the terminal, such as docker compose logs --follow.
 	streams processRunner
 }
 
 // Run builds the API, runs the command named by the first argument and returns the exit code:
-// os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt cancels the command.
+// os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt or a SIGTERM cancels the command.
 func Run(build func() (*orbel.App, error), args []string) int {
 	app, err := build()
-
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	console := newCLI(app, args, os.Stdout, execRunner)
@@ -68,15 +75,37 @@ func newCLI(app *orbel.App, args []string, out io.Writer, runner processRunner) 
 	return &cli{app: app, args: args, in: os.Stdin, out: out, runner: runner, streams: runner}
 }
 
-func (c *cli) stream(ctx context.Context, name string, args ...string) int {
-	output, code := c.streams(ctx, name, args...)
-	fmt.Fprintf(c.out, "%s", output)
+func (c *cli) stream(process *exec.Cmd) int {
+	output, code := c.streams(process)
+	c.show(output)
 
 	return code
 }
 
-// Run runs the command and returns its exit code.
+// Run runs the command in the project of the working directory, shows its output and returns its exit code.
 func (c *cli) Run(ctx context.Context) int {
+	code := c.dispatch(ctx)
+
+	if err := c.flush(); err != nil {
+		return 1
+	}
+
+	return code
+}
+
+// dispatch runs the command named by the arguments in the project of the working directory.
+func (c *cli) dispatch(ctx context.Context) int {
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		c.line("Cannot open the folder of the project: %v", err)
+
+		return 1
+	}
+
+	defer func() { _ = root.Close() }()
+
+	c.project = project{root: root}
+
 	if len(c.args) == 0 {
 		c.args = []string{"list"}
 	}
@@ -84,22 +113,16 @@ func (c *cli) Run(ctx context.Context) int {
 	command, rest, found := find(c.args)
 
 	if !found {
-		fmt.Fprintf(c.out, "Unknown command %q. Run orbel list.\n", c.args[0])
+		c.line("Unknown command %q. Run orbel list.", c.args[0])
 
 		return 2
 	}
 
-	if command.raw {
-		c.args = rest
-
-		return command.run(ctx, c)
-	}
-
-	return c.parse(ctx, command, rest)
+	return c.runCommand(ctx, command, rest)
 }
 
-// parse reads the flags of the command, then runs it with the arguments that follow them.
-func (c *cli) parse(ctx context.Context, command command, args []string) int {
+// runCommand reads the flags of the command, then runs it with the arguments that follow them.
+func (c *cli) runCommand(ctx context.Context, command command, args []string) int {
 	flags := flag.NewFlagSet("orbel "+command.name, flag.ContinueOnError)
 	flags.SetOutput(c.out)
 	flags.BoolVar(&c.json, "json", false, "print one JSON object")
@@ -108,9 +131,12 @@ func (c *cli) parse(ctx context.Context, command command, args []string) int {
 		command.flags(flags, c)
 	}
 
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+	err := flags.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
 		return 0
-	} else if err != nil {
+	}
+
+	if err != nil {
 		return 2
 	}
 
@@ -123,37 +149,44 @@ func (c *cli) parse(ctx context.Context, command command, args []string) int {
 func find(args []string) (command, []string, bool) {
 	var best command
 
+	bestWords := 0
+
 	for _, candidate := range commands() {
 		words := strings.Fields(candidate.name)
 
-		if len(words) > len(strings.Fields(best.name)) && len(args) >= len(words) &&
-			slices.Equal(args[:len(words)], words) {
-			best = candidate
+		if len(words) > bestWords && len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
+			best, bestWords = candidate, len(words)
 		}
 	}
 
-	return best, args[len(strings.Fields(best.name)):], best.name != ""
+	return best, args[bestWords:], bestWords > 0
 }
 
 func runList(_ context.Context, c *cli) int {
+	sorted := slices.SortedFunc(slices.Values(commands()), func(a, b command) int {
+		return strings.Compare(a.name, b.name)
+	})
+
 	if c.json {
 		var list []map[string]string
 
-		for _, command := range commands() {
+		for _, command := range sorted {
 			list = append(list, map[string]string{"name": command.name, "description": command.description})
 		}
 
 		return c.print(map[string]any{"version": orbel.Version, "commands": list})
 	}
 
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(table, "Orbel %s\n\n", orbel.Version)
+	c.line("Orbel %s", orbel.Version)
+	c.line("")
 
-	for _, command := range commands() {
-		fmt.Fprintf(table, "  %s\t%s\n", command.name, command.description)
+	rows := make([][]string, len(sorted))
+
+	for i, command := range sorted {
+		rows[i] = []string{"  " + command.name, command.description}
 	}
 
-	_ = table.Flush()
+	c.table(rows)
 
 	return 0
 }
@@ -173,15 +206,16 @@ func runRoutes(_ context.Context, c *cli) int {
 		return c.print(map[string]any{"routes": routes})
 	}
 
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "METHOD\tPATH\tVERSION\tHANDLER\tSUMMARY")
+	rows := [][]string{{"METHOD", "PATH", "VERSION", "HANDLER", "SUMMARY"}}
 
 	for _, route := range routes {
-		fmt.Fprintf(table, "%s\t%s\t%d\t%s\t%s\n",
-			route["method"], route["path"], route["version"], route["handler"], route["summary"])
+		rows = append(rows, []string{
+			fmt.Sprint(route["method"]), fmt.Sprint(route["path"]), fmt.Sprint(route["version"]),
+			fmt.Sprint(route["handler"]), fmt.Sprint(route["summary"]),
+		})
 	}
 
-	_ = table.Flush()
+	c.table(rows)
 
 	return 0
 }
@@ -191,17 +225,17 @@ func runOpenAPI(_ context.Context, c *cli) int {
 	document, _ := json.MarshalIndent(c.app.OpenAPI(), "", "    ")
 
 	if c.output != "" {
-		return c.write(c.output, append(document, '\n'))
+		return c.writeOutput(c.output, append(document, '\n'))
 	}
 
-	fmt.Fprintln(c.out, string(document))
+	c.line("%s", document)
 
 	return 0
 }
 
-func (c *cli) write(file string, content []byte) int {
-	if err := os.WriteFile(file, content, 0o600); err != nil {
-		fmt.Fprintf(c.out, "Cannot write %q: %v\n", file, err)
+func (c *cli) writeOutput(file string, content []byte) int {
+	if err := c.project.root.WriteFile(file, content, 0o600); err != nil {
+		c.line("Cannot write %q: %v", file, err)
 
 		return 1
 	}
@@ -210,14 +244,14 @@ func (c *cli) write(file string, content []byte) int {
 		return c.print(map[string]string{"written": file})
 	}
 
-	fmt.Fprintln(c.out, "Written: "+file)
+	c.line("Written: %s", file)
 
 	return 0
 }
 
 func runCacheClear(ctx context.Context, c *cli) int {
 	if err := c.app.Cache.Clear(ctx); err != nil {
-		fmt.Fprintln(c.out, err)
+		c.line("%v", err)
 
 		return 1
 	}
@@ -226,27 +260,14 @@ func runCacheClear(ctx context.Context, c *cli) int {
 		return c.print(map[string]bool{"cleared": true})
 	}
 
-	fmt.Fprintln(c.out, "Cache cleared.")
+	c.line("Cache cleared.")
 
 	return 0
 }
 
-func runServe(_ context.Context, c *cli) int {
-	if err := c.app.Run(); err != nil {
+func runServe(ctx context.Context, c *cli) int {
+	if err := c.app.Run(ctx); err != nil {
 		c.line("%v", err)
-
-		return 1
-	}
-
-	return 0
-}
-
-func (c *cli) print(value any) int {
-	encoder := json.NewEncoder(c.out)
-	encoder.SetEscapeHTML(false)
-
-	if err := encoder.Encode(value); err != nil {
-		fmt.Fprintln(c.out, err)
 
 		return 1
 	}
@@ -261,8 +282,4 @@ func (c *cli) argument(i int, fallback string) string {
 	}
 
 	return fallback
-}
-
-func (c *cli) line(format string, args ...any) {
-	fmt.Fprintln(c.out, strings.TrimRight(fmt.Sprintf(format, args...), "\n"))
 }

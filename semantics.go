@@ -31,13 +31,18 @@ func setDefaultHeaders(header http.Header, r *http.Request) {
 }
 
 func cacheControl(r *http.Request) string {
-	_, err := r.Cookie(SessionCookie)
-
-	if r.Header.Get("Authorization") != "" || err == nil {
+	if r.Header.Get("Authorization") != "" || hasCookie(r, SessionCookie) {
 		return "private, no-cache"
 	}
 
 	return "no-cache"
+}
+
+// hasCookie tells whether the request sends the cookie.
+func hasCookie(r *http.Request, name string) bool {
+	_, err := r.Cookie(name)
+
+	return err == nil
 }
 
 // writeBody writes the status and the body, gzipped when gzipFor allows it.

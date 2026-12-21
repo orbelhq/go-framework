@@ -11,31 +11,33 @@ import (
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
+// messages are the message of each rule for a value that breaks it.
+var messages = []struct {
+	rule  string
+	value any
+	want  string
+}{
+	{"string", 3.0, "The field field must be a string."},
+	{"integer", 1.5, "The field field must be an integer."},
+	{"numeric", "3", "The field field must be a number."},
+	{"boolean", "yes", "The field field must be a boolean."},
+	{"array", "a", "The field field must be an array."},
+	{"email", "ada", "The field field must be a valid email address."},
+	{"url", "ftp://example.com", "The field field must be a valid http or https URL."},
+	{"date", "2026-02-30", "The field field must be a date such as 2026-12-31."},
+	{"uuid", "123", "The field field must be a UUID."},
+	{"oneof=a b", "c", "The field field must be one of: a, b."},
+	{"min=3", "ab", "The field field must be at least 3 characters."},
+	{"max=2", []any{1.0, 2.0, 3.0}, "The field field must be at most 2 items."},
+	{"max=10", 11.0, "The field field must be at most 10."},
+}
+
 func TestEachRuleReportsItsMessage(t *testing.T) {
-	cases := []struct {
-		rule  string
-		value any
-		want  string
-	}{
-		{"string", 3.0, "The field field must be a string."},
-		{"integer", 1.5, "The field field must be an integer."},
-		{"numeric", "3", "The field field must be a number."},
-		{"boolean", "yes", "The field field must be a boolean."},
-		{"array", "a", "The field field must be an array."},
-		{"email", "ada", "The field field must be a valid email address."},
-		{"url", "ftp://example.com", "The field field must be a valid http or https URL."},
-		{"date", "2026-02-30", "The field field must be a date such as 2026-12-31."},
-		{"uuid", "123", "The field field must be a UUID."},
-		{"oneof=a b", "c", "The field field must be one of: a, b."},
-		{"min=3", "ab", "The field field must be at least 3 characters."},
-		{"max=2", []any{1.0, 2.0, 3.0}, "The field field must be at most 2 items."},
-		{"max=10", 11.0, "The field field must be at most 10."},
-	}
+	for _, test := range messages {
+		input := map[string]any{"field": test.value}
+		_, errs, _ := validation.Validator{}.Validate(t.Context(), input, ruleset(map[string]string{"field": test.rule}), 0)
 
-	for _, test := range cases {
-		_, errors, _ := validation.Validator{}.Validate(t.Context(), map[string]any{"field": test.value}, ruleset(map[string]string{"field": test.rule}), 0)
-
-		if got := errors["field"]; len(got) != 1 || got[0] != test.want {
+		if got := errs["field"]; len(got) != 1 || got[0] != test.want {
 			t.Errorf("%s with %v: %v, want %q", test.rule, test.value, got, test.want)
 		}
 	}
@@ -54,7 +56,6 @@ func TestValidValuesPass(t *testing.T) {
 	})
 
 	valid, errors, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
-
 	if err != nil || len(errors) > 0 {
 		t.Fatalf("errors = %v, %v", errors, err)
 	}
@@ -83,13 +84,20 @@ func TestRequiredAndNullable(t *testing.T) {
 func TestUniqueAsksTheStorage(t *testing.T) {
 	var asked []any
 
-	validator := validation.Validator{Unique: func(_ context.Context, table, column string, value any, id int) (bool, error) {
-		asked = []any{table, column, value, id}
+	validator := validation.Validator{
+		Unique: func(_ context.Context, table, column string, value any, id int) (bool, error) {
+			asked = []any{table, column, value, id}
 
-		return false, nil
-	}}
+			return false, nil
+		},
+	}
 
-	_, errors, _ := validator.Validate(t.Context(), map[string]any{"email": "a@b.co"}, ruleset(map[string]string{"email": "unique=users"}), 7)
+	_, errors, _ := validator.Validate(
+		t.Context(),
+		map[string]any{"email": "a@b.co"},
+		ruleset(map[string]string{"email": "unique=users"}),
+		7,
+	)
 
 	if !reflect.DeepEqual(asked, []any{"users", "email", "a@b.co", 7}) || len(errors["email"]) != 1 {
 		t.Errorf("asked = %v, errors = %v", asked, errors)
@@ -107,18 +115,17 @@ func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
 	rules := ruleset(map[string]string{"email": "string,email,unique=users"})
 
 	for _, value := range []any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"} {
-		_, errors, err := validator.Validate(t.Context(), map[string]any{"email": value}, rules, 0)
-
-		if err != nil || len(errors["email"]) == 0 {
-			t.Errorf("Validate(%v) = %v, %v", value, errors, err)
+		_, errs, err := validator.Validate(t.Context(), map[string]any{"email": value}, rules, 0)
+		if err != nil || len(errs["email"]) == 0 {
+			t.Errorf("Validate(%v) = %v, %v", value, errs, err)
 		}
 	}
 
 	tags := map[string]any{"tags": []any{"a"}}
+	tagRules := ruleset(map[string]string{"tags": "array,unique=posts"})
 
-	if _, errors, err := validator.Validate(t.Context(), tags, ruleset(map[string]string{"tags": "array,unique=posts"}), 0); err != nil ||
-		len(errors) > 0 {
-		t.Errorf("Validate(array) = %v, %v", errors, err)
+	if _, errs, err := validator.Validate(t.Context(), tags, tagRules, 0); err != nil || len(errs) > 0 {
+		t.Errorf("Validate(array) = %v, %v", errs, err)
 	}
 
 	if asked != 0 {
@@ -204,21 +211,19 @@ func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTem
 
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("photo", "photo.png")
-
-	if err == nil {
-		_, err = part.Write(content)
-	}
-
-	if err == nil {
-		err = writer.Close()
-	}
-
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
+	if _, err := part.Write(content); err != nil {
+		t.Fatal(err)
+	}
 
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	form, err := multipart.NewReader(&body, writer.Boundary()).ReadForm(0)
 	if err != nil {
 		t.Fatal(err)
 	}

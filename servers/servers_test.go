@@ -52,13 +52,11 @@ func server(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 
 	address := os.Getenv("DATABASE_URL")
-
 	if address == "" {
 		t.Skip("DATABASE_URL names no PostgreSQL or MySQL server")
 	}
 
 	db, dialect, err := database.OpenForMigrations(address)
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +86,7 @@ func migrations(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func TestTheMigrationsApplyOnceAndAFailingOneIsNotRecorded(t *testing.T) {
+func TestTheMigrationsApplyOnce(t *testing.T) {
 	db, dialect := server(t)
 	dir := migrations(t, map[string]string{"0001_create_items.sql": createItems[dialect]})
 
@@ -99,41 +97,67 @@ func TestTheMigrationsApplyOnceAndAFailingOneIsNotRecorded(t *testing.T) {
 	if applied, err := database.Migrate(t.Context(), db, dialect, dir); err != nil || len(applied) != 0 {
 		t.Errorf("a second Migrate = %v, %v, want nothing", applied, err)
 	}
+}
 
-	broken := "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n"
-
-	if err := os.WriteFile(filepath.Join(dir, "0002_broken.sql"), []byte(broken), 0o600); err != nil {
-		t.Fatal(err)
-	}
+func TestAFailingMigrationIsNotRecorded(t *testing.T) {
+	db, dialect := server(t)
+	dir := migrations(t, map[string]string{
+		"0001_create_items.sql": createItems[dialect],
+		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
+	})
 
 	if _, err := database.Migrate(t.Context(), db, dialect, dir); err == nil {
 		t.Error("a migration that fails was applied")
 	}
 
 	status, err := database.Status(t.Context(), db, dir)
-
 	if err != nil || len(status) != 2 || status[0].AppliedAt == "" || status[1].AppliedAt != "" {
 		t.Errorf("Status = %+v, %v, want 0001 applied and 0002 pending", status, err)
 	}
 }
 
-func TestTheStoreKeepsEveryTypeAndAnswersAConflict(t *testing.T) {
-	db, dialect := server(t)
+// itemStore migrates the table items on the server and returns a store of it.
+func itemStore(t *testing.T) *data.Store[Item] {
+	t.Helper()
 
-	if _, err := database.Migrate(t.Context(), db, dialect, migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})); err != nil {
+	db, dialect := server(t)
+	dir := migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})
+
+	if _, err := database.Migrate(t.Context(), db, dialect, dir); err != nil {
 		t.Fatal(err)
 	}
 
-	items := data.NewStore[Item](data.NewSQLStorage(db, dialect))
-	seat := "A1"
-	created, err := items.Create(t.Context(), newItem{"Jazz", true, []string{"live", "night"}, &seat, 2})
+	return data.NewStore[Item](data.NewSQLStorage(db, dialect))
+}
 
-	if want := (Item{1, "Jazz", true, []string{"live", "night"}, &seat, 2}); err != nil || !reflect.DeepEqual(created, want) {
+func TestTheStoreKeepsEveryType(t *testing.T) {
+	items := itemStore(t)
+	seat := "A1"
+	tags := []string{"live", "night"}
+
+	created, err := items.Create(t.Context(), newItem{Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2})
+	if want := (Item{ID: 1, Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2}); err != nil ||
+		!reflect.DeepEqual(created, want) {
 		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
 	}
 
-	if _, err := items.Create(t.Context(), newItem{Name: "Blues"}); err != nil {
-		t.Fatal(err)
+	cleared, err := items.Update(t.Context(), 1, changeItem{Seat: data.Nullable[string]{Set: true}})
+	if err != nil || cleared.Seat != nil || cleared.Tags == nil {
+		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
+	}
+
+	if _, err := items.Get(t.Context(), 1<<40); err == nil {
+		t.Error("Get found an id larger than its column")
+	}
+}
+
+func TestTheStoreAnswersAConflictOnAUniqueColumn(t *testing.T) {
+	items := itemStore(t)
+
+	for _, name := range []string{"Jazz", "Blues"} {
+		if _, err := items.Create(t.Context(), newItem{Name: name}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if _, err := items.Create(t.Context(), newItem{Name: "Jazz"}); !errors.Is(err, data.ErrConflict) {
@@ -145,26 +169,10 @@ func TestTheStoreKeepsEveryTypeAndAnswersAConflict(t *testing.T) {
 	if _, err := items.Update(t.Context(), 2, changeItem{Name: &jazz}); !errors.Is(err, data.ErrConflict) {
 		t.Errorf("Update to a taken name = %v, want ErrConflict", err)
 	}
-
-	cleared, err := items.Update(t.Context(), 1, changeItem{Seat: data.Nullable[string]{Set: true}})
-
-	if err != nil || cleared.Seat != nil || cleared.Tags == nil {
-		t.Errorf("Update(seat null) = %+v, %v, want no seat and the tags kept", cleared, err)
-	}
-
-	if _, err := items.Get(t.Context(), 1<<40); err == nil {
-		t.Error("Get found an id larger than its column")
-	}
 }
 
 func TestASortedListBreaksTiesByID(t *testing.T) {
-	db, dialect := server(t)
-
-	if _, err := database.Migrate(t.Context(), db, dialect, migrations(t, map[string]string{"0001_items.sql": createItems[dialect]})); err != nil {
-		t.Fatal(err)
-	}
-
-	items := data.NewStore[Item](data.NewSQLStorage(db, dialect))
+	items := itemStore(t)
 
 	for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
 		if _, err := items.Create(t.Context(), newItem{Name: name, Rank: 1}); err != nil {
@@ -174,16 +182,15 @@ func TestASortedListBreaksTiesByID(t *testing.T) {
 
 	var ids []int
 
-	for page := 1; page <= 3; page++ {
-		items, err := items.Paginate(t.Context(), data.Page{Number: page, Size: 2}, struct {
+	for number := 1; number <= 3; number++ {
+		page, err := items.Paginate(t.Context(), data.Page{Number: number, Size: 2}, struct {
 			Sort string `json:"sort"`
-		}{"-rank"})
-
+		}{Sort: "-rank"})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		for _, item := range items.Items {
+		for _, item := range page.Items {
 			ids = append(ids, item.ID)
 		}
 	}

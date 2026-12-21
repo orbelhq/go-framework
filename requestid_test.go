@@ -15,7 +15,6 @@ import (
 func TestEveryResponseCarriesARequestID(t *testing.T) {
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := orbel.New()
-
 		if err != nil {
 			return nil, err
 		}
@@ -41,23 +40,27 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 	}
 }
 
+// loggedAPI is the API of the tests, logging in text to log.
+func loggedAPI(log *bytes.Buffer) func() (*orbel.App, error) {
+	return func() (*orbel.App, error) {
+		app, err := api()
+		if err != nil {
+			return nil, err
+		}
+
+		app.Log = slog.New(slog.NewTextHandler(log, nil))
+
+		return app, nil
+	}
+}
+
 func TestDebugLogsOneLinePerRequest(t *testing.T) {
 	t.Setenv("APP_DEBUG", "true")
 	t.Setenv("APP_ENV", "local")
 
 	var log bytes.Buffer
 
-	client := orbeltest.New(t, func() (*orbel.App, error) {
-		app, err := api()
-
-		if err != nil {
-			return nil, err
-		}
-
-		app.Log = slog.New(slog.NewTextHandler(&log, nil))
-
-		return app, nil
-	})
+	client := orbeltest.New(t, loggedAPI(&log))
 
 	want(t, client.Get("/v1/users?name=secret", "X-Request-Id", "abc-123"), http.StatusOK)
 	want(t, client.Get("/v1/missing"), http.StatusNotFound)

@@ -5,10 +5,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os/exec"
 	"runtime"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	orbel "github.com/orbelhq/go-framework"
 )
@@ -23,7 +23,7 @@ func runAbout(_ context.Context, c *cli) int {
 		return c.print(about)
 	}
 
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
+	var rows [][]string
 
 	for _, name := range []string{"orbel", "go", "environment", "debug", "database", "routes"} {
 		value := about[name]
@@ -32,17 +32,16 @@ func runAbout(_ context.Context, c *cli) int {
 			value = map[bool]string{true: "yes", false: "no"}[debug]
 		}
 
-		fmt.Fprintf(table, "%s\t%v\n", name, value)
+		rows = append(rows, []string{name, fmt.Sprint(value)})
 	}
 
-	_ = table.Flush()
+	c.table(rows)
 
 	return 0
 }
 
 func runSeed(ctx context.Context, c *cli) int {
 	counts, err := c.app.Seed(ctx)
-
 	if err != nil {
 		c.line("%v", err)
 
@@ -70,9 +69,16 @@ func runSeed(ctx context.Context, c *cli) int {
 	return 0
 }
 
-// compose runs docker compose with the action and the other arguments: orbel logs -f api.
-func compose(action string) func(ctx context.Context, c *cli) int {
-	return func(ctx context.Context, c *cli) int {
-		return c.stream(ctx, "docker", append([]string{"compose", action}, c.args...)...)
-	}
+// The Docker commands run docker compose on the compose.yaml of the project; any other use of the services goes
+// through docker compose itself.
+func runUp(ctx context.Context, c *cli) int {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "up", "--build", "--detach", "--wait"))
+}
+
+func runDown(ctx context.Context, c *cli) int {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "down"))
+}
+
+func runLogs(ctx context.Context, c *cli) int {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "logs", "--follow"))
 }

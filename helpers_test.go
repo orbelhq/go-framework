@@ -56,13 +56,12 @@ func jsonPath(t *testing.T, res *orbeltest.Response, path string) any {
 
 	res.Decode(&value)
 
-	for _, key := range strings.Split(path, ".") {
+	for key := range strings.SplitSeq(path, ".") {
 		switch node := value.(type) {
 		case map[string]any:
 			value = node[key]
 		case []any:
 			index, err := strconv.Atoi(key)
-
 			if err != nil || index < 0 || index >= len(node) {
 				return nil
 			}
@@ -79,7 +78,6 @@ func jsonPath(t *testing.T, res *orbeltest.Response, path string) any {
 // decoded gives a value the types of decoded JSON, so that 1 equals 1.0.
 func decoded(value any) any {
 	encoded, err := json.Marshal(value)
-
 	if err != nil {
 		return value
 	}

@@ -34,8 +34,7 @@ func RulesOf(input any) Rules {
 
 	rules := Rules{}
 
-	for i := range t.NumField() {
-		field := t.Field(i)
+	for field := range t.Fields() {
 		name := JSONName(field)
 
 		if name == "" {

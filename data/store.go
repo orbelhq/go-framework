@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/internal/noun"
 )
 
@@ -65,13 +66,11 @@ func kinds(model reflect.Type) map[string]reflect.Kind {
 // or "-name" for descending.
 func (s *Store[T]) Paginate(ctx context.Context, page Page, filter any) (Paginated[T], error) {
 	query, err := rowOf(filter)
-
 	if err != nil {
 		return Paginated[T]{}, err
 	}
 
 	rows, err := s.table.Paginate(ctx, page, query)
-
 	if err != nil {
 		return Paginated[T]{}, err
 	}
@@ -90,15 +89,17 @@ func (s *Store[T]) Paginate(ctx context.Context, page Page, filter any) (Paginat
 // Get returns the model, or a *NotFoundError when it does not exist.
 func (s *Store[T]) Get(ctx context.Context, id int) (T, error) {
 	row, err := s.table.Find(ctx, id)
+	if err != nil {
+		return *new(T), err
+	}
 
-	return s.model(id, row, err)
+	return s.found(id, row)
 }
 
 // FindMany returns the models of the ids that exist, by id, in one read of the table: the authors of a page of
 // books without a query per book.
 func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
 	rows, err := s.table.FindMany(ctx, slices.Compact(slices.Sorted(slices.Values(ids))))
-
 	if err != nil {
 		return nil, err
 	}
@@ -120,11 +121,8 @@ func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
 // is one: the user of an email, to sign in.
 func (s *Store[T]) First(ctx context.Context, filter any) (T, bool, error) {
 	page, err := s.Paginate(ctx, Page{Number: 1, Size: 1}, filter)
-
 	if err != nil || len(page.Items) == 0 {
-		var zero T
-
-		return zero, false, err
+		return *new(T), false, err
 	}
 
 	return page.Items[0], true, nil
@@ -133,15 +131,13 @@ func (s *Store[T]) First(ctx context.Context, filter any) (T, bool, error) {
 // Create stores a model from the values, such as the CreateParams of a route, and returns it with its id.
 func (s *Store[T]) Create(ctx context.Context, values any) (T, error) {
 	row, err := rowOf(values)
-
-	if err == nil {
-		row, err = s.table.Insert(ctx, row)
+	if err != nil {
+		return *new(T), err
 	}
 
+	row, err = s.table.Insert(ctx, row)
 	if err != nil {
-		var zero T
-
-		return zero, err
+		return *new(T), err
 	}
 
 	return s.hydrate(row)
@@ -151,34 +147,36 @@ func (s *Store[T]) Create(ctx context.Context, values any) (T, error) {
 // *NotFoundError when it does not exist.
 func (s *Store[T]) Update(ctx context.Context, id int, values any) (T, error) {
 	row, err := rowOf(values)
-
-	if err == nil {
-		row, err = s.table.Update(ctx, id, row)
+	if err != nil {
+		return *new(T), err
 	}
 
-	return s.model(id, row, err)
+	row, err = s.table.Update(ctx, id, row)
+	if err != nil {
+		return *new(T), err
+	}
+
+	return s.found(id, row)
 }
 
 // Delete removes the model, or returns a *NotFoundError when it does not exist.
 func (s *Store[T]) Delete(ctx context.Context, id int) error {
 	deleted, err := s.table.Delete(ctx, id)
+	if err != nil {
+		return err
+	}
 
-	if err == nil && !deleted {
+	if !deleted {
 		return s.notFound(id)
 	}
 
-	return err
+	return nil
 }
 
-func (s *Store[T]) model(id int, row record, err error) (T, error) {
-	if err == nil && row == nil {
-		err = s.notFound(id)
-	}
-
-	if err != nil {
-		var zero T
-
-		return zero, err
+// found returns the model of the row, or a *NotFoundError when there is no row.
+func (s *Store[T]) found(id int, row record) (T, error) {
+	if row == nil {
+		return *new(T), s.notFound(id)
 	}
 
 	return s.hydrate(row)
@@ -197,13 +195,7 @@ func (s *Store[T]) hydrate(row record) (T, error) {
 		row[name] = fit(s.kinds[name], value)
 	}
 
-	content, err := json.Marshal(row)
-
-	if err == nil {
-		err = json.Unmarshal(content, &model)
-	}
-
-	if err != nil {
+	if err := jsonconv.Convert(row, &model); err != nil {
 		return model, fmt.Errorf("a row does not fit %T: %w", model, err)
 	}
 
@@ -234,14 +226,14 @@ func rowOf(values any) (record, error) {
 	}
 
 	content, err := json.Marshal(values)
-
-	if err == nil {
-		decoder := json.NewDecoder(bytes.NewReader(content))
-		decoder.UseNumber()
-		err = decoder.Decode(&row)
+	if err != nil {
+		return nil, fmt.Errorf("%T is not a struct with json tags: %w", values, err)
 	}
 
-	if err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(&row); err != nil {
 		return nil, fmt.Errorf("%T is not a struct with json tags: %w", values, err)
 	}
 

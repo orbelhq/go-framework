@@ -20,7 +20,9 @@ func png(size int) []byte {
 
 func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
 	input := map[string]any{"name": "Ad", "tags": []any{"a", "b", "c"}, "score": 10.0, "age": 18.0}
-	rules := ruleset(map[string]string{"name": "min=2", "tags": "max=3", "score": "numeric,max=10", "age": "integer,min=18"})
+	rules := ruleset(
+		map[string]string{"name": "min=2", "tags": "max=3", "score": "numeric,max=10", "age": "integer,min=18"},
+	)
 
 	if _, errors, _ := (validation.Validator{}).Validate(t.Context(), input, rules, 0); len(errors) > 0 {
 		t.Errorf("errors at the limits = %v", errors)

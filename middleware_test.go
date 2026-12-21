@@ -11,7 +11,6 @@ import (
 func withMiddlewares(middlewares ...orbel.Middleware) func() (*orbel.App, error) {
 	return func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}
@@ -46,29 +45,64 @@ func TestMiddlewaresWrapTheRoutesInOrder(t *testing.T) {
 func TestCorsAllowsAnyOriginByDefault(t *testing.T) {
 	client := orbeltest.New(t, withMiddlewares(orbel.CORS()))
 
-	want(t, client.Get("/v1/users", "Origin", "https://app.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", "*"), header("Access-Control-Expose-Headers", "Location, ETag, Deprecation, Sunset, Retry-After, "+
-		"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"), header("Vary", ""))
-	want(t, client.Get("/v1/missing", "Origin", "https://app.example.com"), http.StatusNotFound, header("Access-Control-Allow-Origin", "*"))
+	want(
+		t,
+		client.Get("/v1/users", "Origin", "https://app.example.com"),
+		http.StatusOK,
+		header("Access-Control-Allow-Origin", "*"),
+		header("Access-Control-Expose-Headers", "Location, ETag, Deprecation, Sunset, Retry-After, "+
+			"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"),
+		header("Vary", ""),
+	)
+	want(
+		t,
+		client.Get("/v1/missing", "Origin", "https://app.example.com"),
+		http.StatusNotFound,
+		header("Access-Control-Allow-Origin", "*"),
+	)
 	want(t, client.Get("/v1/users"), http.StatusOK, header("Access-Control-Allow-Origin", ""))
 }
 
 func TestCorsAnswersPreflightRequests(t *testing.T) {
 	client := orbeltest.New(t, withMiddlewares(orbel.CORS("https://app.example.com")))
 
-	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://app.example.com",
-		"Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "Content-Type"), http.StatusNoContent, header("Access-Control-Allow-Origin", "https://app.example.com"), header("Vary", "Origin"), header("Access-Control-Allow-Methods", "POST"), header("Access-Control-Allow-Headers", "Content-Type"), header("Access-Control-Max-Age", "600"), header("Allow", ""))
-	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://evil.example.com",
-		"Access-Control-Request-Method", "POST"), http.StatusNoContent, header("Access-Control-Allow-Origin", ""), header("Allow", "GET, HEAD, POST, OPTIONS"), header("Vary", "Origin"))
+	allowed := client.Request(http.MethodOptions, "/v1/users", nil, "Origin", "https://app.example.com",
+		"Access-Control-Request-Method", "POST", "Access-Control-Request-Headers", "Content-Type")
+	want(t, allowed, http.StatusNoContent,
+		header("Access-Control-Allow-Origin", "https://app.example.com"), header("Vary", "Origin"),
+		header("Access-Control-Allow-Methods", "POST"), header("Access-Control-Allow-Headers", "Content-Type"),
+		header("Access-Control-Max-Age", "600"), header("Allow", ""))
+
+	want(t, preflight(client, "https://evil.example.com"), http.StatusNoContent,
+		header("Access-Control-Allow-Origin", ""), header("Allow", "GET, HEAD, POST, OPTIONS"), header("Vary", "Origin"))
 	want(t, client.Get("/v1/users"), http.StatusOK, header("Access-Control-Allow-Origin", ""), header("Vary", "Origin"))
 }
 
-func TestCORSWithCredentialsLetsTheListedOriginsSendTheCookie(t *testing.T) {
-	client := orbeltest.New(t, withMiddlewares(orbel.CORSWithCredentials("https://app.example.com", "https://admin.example.com")))
+// preflight asks whether the origin may send a POST to /v1/users.
+func preflight(client *orbeltest.Client, origin string) *orbeltest.Response {
+	return client.Request(http.MethodOptions, "/v1/users", nil, "Origin", origin, "Access-Control-Request-Method", "POST")
+}
 
-	want(t, client.Get("/v1/users", "Origin", "https://admin.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", "https://admin.example.com"), header("Access-Control-Allow-Credentials", "true"))
-	want(t, client.Request("OPTIONS", "/v1/users", nil, "Origin", "https://app.example.com", "Access-Control-Request-Method", "POST"), http.StatusNoContent, header("Access-Control-Allow-Credentials", "true"))
-	want(t, client.Get("/v1/users", "Origin", "https://evil.example.com"), http.StatusOK, header("Access-Control-Allow-Origin", ""), header("Access-Control-Allow-Credentials", ""))
-	want(t, orbeltest.New(t, withMiddlewares(orbel.CORS("https://app.example.com"))).Get("/v1/users", "Origin", "https://app.example.com"), 0, header("Access-Control-Allow-Credentials", ""))
+func TestCORSWithCredentialsLetsTheListedOriginsSendTheCookie(t *testing.T) {
+	client := orbeltest.New(
+		t,
+		withMiddlewares(orbel.CORSWithCredentials("https://app.example.com", "https://admin.example.com")),
+	)
+
+	want(t, client.Get("/v1/users", "Origin", "https://admin.example.com"), http.StatusOK,
+		header("Access-Control-Allow-Origin", "https://admin.example.com"),
+		header("Access-Control-Allow-Credentials", "true"))
+	want(t, preflight(client, "https://app.example.com"), http.StatusNoContent,
+		header("Access-Control-Allow-Credentials", "true"))
+	want(t, client.Get("/v1/users", "Origin", "https://evil.example.com"), http.StatusOK,
+		header("Access-Control-Allow-Origin", ""), header("Access-Control-Allow-Credentials", ""))
+}
+
+func TestCORSLetsNoOriginSendTheCookie(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(orbel.CORS("https://app.example.com")))
+
+	want(t, client.Get("/v1/users", "Origin", "https://app.example.com"), http.StatusOK,
+		header("Access-Control-Allow-Credentials", ""))
 }
 
 func TestCORSWithCredentialsNeverTakesAnyOrigin(t *testing.T) {

@@ -9,21 +9,20 @@ import (
 	"strings"
 )
 
-// processRunner runs a process and returns its combined output and exit code. A canceled context stops the process.
-type processRunner func(ctx context.Context, name string, args ...string) (output string, code int)
+// processRunner runs a process and returns its combined output and exit code. The context of the command stops it.
+type processRunner func(process *exec.Cmd) (output string, code int)
 
-func execRunner(ctx context.Context, name string, args ...string) (string, int) {
+func execRunner(process *exec.Cmd) (string, int) {
 	var output bytes.Buffer
 
-	process := exec.CommandContext(ctx, name, args...)
 	process.Stdout = &output
 	process.Stderr = &output
 	err := process.Run()
 
-	var exit *exec.ExitError
+	exit, failed := errors.AsType[*exec.ExitError](err)
 
 	switch {
-	case errors.As(err, &exit):
+	case failed:
 		return output.String(), exit.ExitCode()
 	case err != nil:
 		return err.Error(), 1
@@ -33,8 +32,7 @@ func execRunner(ctx context.Context, name string, args ...string) (string, int) 
 }
 
 // streamRunner runs a process with the input and output of the terminal.
-func streamRunner(ctx context.Context, name string, args ...string) (string, int) {
-	process := exec.CommandContext(ctx, name, args...)
+func streamRunner(process *exec.Cmd) (string, int) {
 	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
 
 	if err := process.Run(); err != nil {
@@ -48,35 +46,54 @@ func streamRunner(ctx context.Context, name string, args ...string) (string, int
 	return "", 0
 }
 
-var steps = []struct {
-	name    string
-	command []string
-}{
-	{"style", []string{"gofmt", "-l", "."}},
-	{"vet", []string{"go", "vet", "./..."}},
-	{"lint", []string{"golangci-lint", "run"}},
-	{"tests", []string{"go", "test", "./..."}},
+// A step of orbel check. gofmt -l lists the files to format and still exits with 0: its output fails it.
+type step struct {
+	name         string
+	process      *exec.Cmd
+	failOnOutput bool
+}
+
+// checkSteps are the steps of orbel check, stopped with the context.
+func checkSteps(ctx context.Context) []step {
+	return []step{
+		{name: "style", process: exec.CommandContext(ctx, "gofmt", "-l", "."), failOnOutput: true},
+		{name: "vet", process: exec.CommandContext(ctx, "go", "vet", "./...")},
+		{name: "lint", process: exec.CommandContext(ctx, "golangci-lint", "run")},
+		{name: "tests", process: exec.CommandContext(ctx, "go", "test", "-race", "./...")},
+	}
+}
+
+// checked is the result of a step, as orbel check -json prints it.
+type checked struct {
+	Name     string `json:"name"`
+	Passed   bool   `json:"passed"`
+	ExitCode int    `json:"exit_code"`
+	Output   string `json:"output"`
 }
 
 func runCheck(ctx context.Context, c *cli) int {
-	var results []map[string]any
+	var results []checked
 
 	passed := true
 
-	for _, step := range steps {
-		output, code := c.runner(ctx, step.command[0], step.command[1:]...)
-		// gofmt -l lists the files to format and still exits with 0.
-		ok := code == 0 && (step.name != "style" || strings.TrimSpace(output) == "")
-		passed = passed && ok
-		results = append(results, map[string]any{"name": step.name, "passed": ok, "exit_code": code, "output": output})
+	for _, step := range checkSteps(ctx) {
+		result := c.check(step)
+		passed = passed && result.Passed
+		results = append(results, result)
 
-		if !c.json {
-			c.report(step.name, ok, output)
+		if c.json {
+			continue
+		}
+
+		c.report(result)
+
+		if err := c.flush(); err != nil {
+			return 1
 		}
 	}
 
-	if c.json {
-		c.print(map[string]any{"passed": passed, "steps": results})
+	if c.json && c.print(map[string]any{"passed": passed, "steps": results}) != 0 {
+		return 1
 	}
 
 	if passed {
@@ -86,13 +103,22 @@ func runCheck(ctx context.Context, c *cli) int {
 	return 1
 }
 
-func (c *cli) report(name string, ok bool, output string) {
-	if ok {
-		c.line("✓ %s", name)
+// check runs the process of the step.
+func (c *cli) check(step step) checked {
+	output, code := c.runner(step.process)
+	passed := code == 0 && (!step.failOnOutput || strings.TrimSpace(output) == "")
+
+	return checked{Name: step.name, Passed: passed, ExitCode: code, Output: output}
+}
+
+// report shows the result of a step: its output when it failed.
+func (c *cli) report(result checked) {
+	if result.Passed {
+		c.line("✓ %s", result.Name)
 
 		return
 	}
 
-	c.line("✗ %s", name)
-	c.line("%s", output)
+	c.line("✗ %s", result.Name)
+	c.line("%s", result.Output)
 }

@@ -2,10 +2,10 @@ package console_test
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -38,7 +38,6 @@ func TestRunExitsWithOneWhenTheAPICannotBeBuilt(t *testing.T) {
 
 func TestRunRunsTheCommandOnTheTerminal(t *testing.T) {
 	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,26 +53,20 @@ func TestRunRunsTheCommandOnTheTerminal(t *testing.T) {
 }
 
 func TestCheckShowsTheOutputOfAFailedStep(t *testing.T) {
-	failing := func(context.Context, string, ...string) (string, int) { return "vet: broken", 1 }
+	failing := func(*exec.Cmd) (string, int) { return "vet: broken", 1 }
 
 	if out, code := run(t, []string{"check"}, failing); code != 1 || !strings.Contains(out, "✗ vet\nvet: broken") {
 		t.Errorf("check = %d %s", code, out)
 	}
 }
 
-func TestOpenAPIWritesTheDocumentToAFile(t *testing.T) {
-	output := filepath.Join(t.TempDir(), "openapi.json")
-
-	if out, code := run(t, []string{"openapi", "-output=" + output}, nil); code != 0 || out != "Written: "+output+"\n" {
-		t.Errorf("openapi --output = %d %s", code, out)
-	}
-}
-
 func TestCacheClearReportsItsError(t *testing.T) {
-	t.Setenv("CACHE_PATH", "[")
+	cache := filepath.Join(t.TempDir(), "cache")
+	file(t, cache, "")
+	t.Setenv("CACHE_PATH", cache)
 
-	if out, code := run(t, []string{"cache", "clear"}, nil); code != 1 || !strings.Contains(out, "syntax error in pattern") {
-		t.Errorf("cache:clear = %d %s", code, out)
+	if out, code := run(t, []string{"cache", "clear"}, nil); code != 1 || !strings.Contains(out, "not a directory") {
+		t.Errorf("cache clear = %d %s", code, out)
 	}
 }
 
@@ -92,7 +85,32 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed t
 
 func TestAJSONOutputThatCannotBeWrittenExitsWithOne(t *testing.T) {
 	if code := console.New(built(t, app), []string{"routes", "-json"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
-		t.Errorf("routes --json = %d, want 1", code)
+		t.Errorf("routes -json = %d, want 1", code)
+	}
+}
+
+func TestATextOutputThatCannotBeWrittenExitsWithOne(t *testing.T) {
+	if code := console.New(built(t, app), []string{"list"}, failingWriter{}, nil).Run(t.Context()); code != 1 {
+		t.Errorf("list = %d, want 1", code)
+	}
+}
+
+func TestACheckThatCannotShowItsResultExitsWithOne(t *testing.T) {
+	passing := func(*exec.Cmd) (string, int) { return "", 0 }
+
+	for _, args := range [][]string{{"check"}, {"check", "-json"}} {
+		if code := console.New(built(t, app), args, failingWriter{}, passing).Run(t.Context()); code != 1 {
+			t.Errorf("%v = %d, want 1", args, code)
+		}
+	}
+}
+
+func TestAnMCPServerThatCannotAnswerExitsWithOne(t *testing.T) {
+	server := console.New(built(t, app), []string{"mcp"}, failingWriter{}, nil)
+	server.SetInput(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n"))
+
+	if code := server.Run(t.Context()); code != 1 {
+		t.Errorf("mcp = %d, want 1", code)
 	}
 }
 
@@ -102,7 +120,7 @@ func TestAIInstallReportsATargetItCannotWrite(t *testing.T) {
 	file(t, ".claude", "")
 
 	if _, code := run(t, []string{"ai", "install"}, nil); code != 1 {
-		t.Errorf("ai:install over a file = %d, want 1", code)
+		t.Errorf("ai install over a file = %d, want 1", code)
 	}
 }
 
@@ -112,19 +130,21 @@ func TestMakeResourceReportsAFolderItCannotMake(t *testing.T) {
 	file(t, "internal", "")
 
 	if _, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 {
-		t.Errorf("make:resource = %d, want 1", code)
+		t.Errorf("make resource = %d, want 1", code)
 	}
 }
 
 func TestMakeResourceNeedsTheRoutesOfTheProject(t *testing.T) {
 	t.Chdir(t.TempDir())
+	file(t, "go.mod", "module app\n")
 
 	if err := os.Mkdir("routes", 0o750); err != nil {
 		t.Fatal(err)
 	}
 
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 || !strings.Contains(out, "routes/api.go") {
-		t.Errorf("make:resource without routes/api.go = %d %s", code, out)
+	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 ||
+		!strings.Contains(out, "routes/api.go") {
+		t.Errorf("make resource without routes/api.go = %d %s", code, out)
 	}
 }
 
@@ -133,25 +153,26 @@ func TestMakeResourceRefusesRoutesThatAreNotGo(t *testing.T) {
 	project(t)
 	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tbroken(\n}\n")
 
-	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 || !strings.HasPrefix(out, "routes/v1.go: ") {
-		t.Errorf("make:resource on broken routes = %d %s", code, out)
+	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 ||
+		!strings.HasPrefix(out, "routes/v1.go: ") {
+		t.Errorf("make resource on broken routes = %d %s", code, out)
 	}
 }
 
 func TestMakeAPIRefusesARoutesFileThatIsNotGo(t *testing.T) {
 	t.Chdir(t.TempDir())
+	file(t, "go.mod", "module app\n")
 	file(t, "routes/api.go", "package routes\n\nfunc API() {\n\tapp.Version(1, V1)\n\tbroken(\n}\n")
 	file(t, "openapi.json", `{"openapi": "3.1.0", "paths": {"/v2/orders": {"post": {"requestBody": {"content": `+
 		`{"application/json": {"schema": {"properties": {"email": {"type": "string"}}}}}}}}}}`)
 
 	if out, code := run(t, []string{"make", "api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go: ") {
-		t.Errorf("make:api on a broken routes/api.go = %d %s", code, out)
+		t.Errorf("make api on a broken routes/api.go = %d %s", code, out)
 	}
 }
 
 func TestMigrateNeedsTheURLOfADatabaseSetInCode(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "app.sqlite"))
-
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,28 +190,26 @@ func TestMigrateNeedsTheURLOfADatabaseSetInCode(t *testing.T) {
 	}
 }
 
-func TestMakeResourceNeedsToOpenTheProjectFolder(t *testing.T) {
+func TestACommandNeedsToOpenTheProjectFolder(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root opens a folder without the read permission")
 	}
 
-	dir := t.TempDir()
-	t.Chdir(dir)
-	project(t)
-
 	application := built(t, app)
-	var out bytes.Buffer
+	dir := filepath.Join(t.TempDir(), "locked")
 
-	// The routes stay reachable, but the folder of the project cannot be listed, so it cannot be opened.
-	if err := os.Chmod(dir, 0o300); err != nil {
+	// The folder can be entered but not listed, so it cannot be opened; it stays empty, so the test removes it.
+	if err := os.Mkdir(dir, 0o300); err != nil {
 		t.Fatal(err)
 	}
 
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Chdir(dir)
 
-	code := console.New(application, []string{"make", "resource", "Tag", "name:string"}, &out, nil).Run(t.Context())
+	var out bytes.Buffer
 
-	if code != 1 || !strings.Contains(out.String(), "permission denied") {
-		t.Errorf("make:resource = %d %s", code, out.String())
+	code := console.New(application, []string{"list"}, &out, nil).Run(t.Context())
+
+	if code != 1 || !strings.Contains(out.String(), "Cannot open the folder of the project") {
+		t.Errorf("list = %d %s", code, out.String())
 	}
 }

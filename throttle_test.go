@@ -19,7 +19,6 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 
 	client := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}
@@ -47,7 +46,6 @@ func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
 	app := orbeltest.New(t, func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +92,6 @@ func (c *counter) Hit(_ context.Context, key string, window time.Duration) (int,
 func throttledBy(rates orbel.RateCounter) func() (*orbel.App, error) {
 	return func() (*orbel.App, error) {
 		app, err := api()
-
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +159,6 @@ func TestAWrongTrustedProxyIsAnError(t *testing.T) {
 // throttled is the test API with one request per hour for each client.
 func throttled() (*orbel.App, error) {
 	app, err := api()
-
 	if err != nil {
 		return nil, err
 	}
