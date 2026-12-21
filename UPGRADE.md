@@ -13,6 +13,8 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
 - `problem.Newf` is gone: write `problem.New(404, fmt.Sprintf("User %d does not exist.", id))`.
 - `orbel.CORS()` is `orbel.CORS("*")`; `orbel.CORS("https://app.example.com")` is unchanged.
 - `r.ID()` panics on a route without `{id}`: on `/users/{user_id}`, read `r.Int("user_id")`.
+- `orbel check` has a `strict` step: fix each block nested twice, constructor of more than 2 parameters and vague
+  name it lists.
 - Declare every route and middleware before the API serves: `Route.Use`, `app.Version` and a route added after the
   first request panic.
 - `Page.Items` is `Page.Entries`, and `orbel.Response.Data` is `orbel.Response.Body`. `Created(location, body)` is
