@@ -20,7 +20,7 @@ import (
 )
 
 // Version is the version of Orbel.
-const Version = "0.11.1"
+const Version = "0.12.0"
 
 // App is an Orbel API: its configuration, its database, its storage, its cache, its sessions and its routes.
 type App struct {
