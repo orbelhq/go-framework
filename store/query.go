@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"fmt"
@@ -22,16 +22,16 @@ func SortBy(field string) Option {
 }
 
 // check refuses a filter or a sort on a field that the model does not have.
-func (s *Store[T]) check(q query) error {
+func (s *Table[T]) check(q query) error {
 	for field := range q.where {
 		if _, ok := s.kinds[field]; !ok {
-			return fmt.Errorf("data: %s has no field %q to filter by", s.name, field)
+			return fmt.Errorf("store: %s has no field %q to filter by", s.name, field)
 		}
 	}
 
 	if field := strings.TrimPrefix(q.sort, "-"); field != "" && field != "id" {
 		if _, ok := s.kinds[field]; !ok {
-			return fmt.Errorf("data: %s has no field %q to sort by", s.name, field)
+			return fmt.Errorf("store: %s has no field %q to sort by", s.name, field)
 		}
 	}
 

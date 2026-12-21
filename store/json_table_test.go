@@ -1,4 +1,4 @@
-package data_test
+package store_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/store"
 )
 
 func TestAJSONTableReportsAFileItCannotUse(t *testing.T) {
@@ -19,19 +19,19 @@ func TestAJSONTableReportsAFileItCannotUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	books := data.NewStorage(dir).Table("books")
+	books := store.NewStorage(dir).Table("books")
 
-	if _, err := books.Paginate(t.Context(), first, data.Query(nil, "")); err == nil {
+	if _, err := books.Paginate(t.Context(), first, store.Query(nil, "")); err == nil {
 		t.Error("Paginate read a folder")
 	}
 
-	if _, err := books.Insert(t.Context(), data.Row{"title": "Dune"}); err == nil {
+	if _, err := books.Insert(t.Context(), store.Row{"title": "Dune"}); err == nil {
 		t.Error("Insert read a folder")
 	}
 }
 
 func TestAJSONTableStopsOnACanceledRequestAndRefusesAnInfinity(t *testing.T) {
-	books := data.NewStorage(t.TempDir()).Table("books")
+	books := store.NewStorage(t.TempDir()).Table("books")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -39,7 +39,7 @@ func TestAJSONTableStopsOnACanceledRequestAndRefusesAnInfinity(t *testing.T) {
 		t.Error("Find read after the request was canceled")
 	}
 
-	if _, err := books.Insert(t.Context(), data.Row{"price": math.Inf(1)}); err == nil {
+	if _, err := books.Insert(t.Context(), store.Row{"price": math.Inf(1)}); err == nil {
 		t.Error("Insert stored +Inf")
 	}
 }
@@ -51,7 +51,7 @@ func TestAJSONTableReportsAFolderThatIsAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := data.NewStorage(file).Table("books").Find(t.Context(), 1); err == nil {
+	if _, err := store.NewStorage(file).Table("books").Find(t.Context(), 1); err == nil {
 		t.Error("Find read a table under a file")
 	}
 }
@@ -65,7 +65,7 @@ func TestAJSONTableReportsAFileThatIsNotATable(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, err := data.NewStorage(dir).Table("books").Find(t.Context(), 1)
+			_, err := store.NewStorage(dir).Table("books").Find(t.Context(), 1)
 			if err == nil || !strings.Contains(err.Error(), "is not a JSON table") {
 				t.Errorf("Find = %v, want a file that is not a JSON table", err)
 			}
@@ -74,19 +74,19 @@ func TestAJSONTableReportsAFileThatIsNotATable(t *testing.T) {
 }
 
 func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
-	table := data.NewStorage(t.TempDir()).Table("books")
+	table := store.NewStorage(t.TempDir()).Table("books")
 
-	for _, row := range []data.Row{{"title": "b", "rank": 5}, {"title": "a", "rank": "x"}, {"title": "a"}} {
+	for _, row := range []store.Row{{"title": "b", "rank": 5}, {"title": "a", "rank": "x"}, {"title": "a"}} {
 		if _, err := table.Insert(t.Context(), row); err != nil {
 			t.Fatal(err)
 		}
 	}
 
 	for sort, want := range map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}} {
-		page, err := table.Paginate(t.Context(), first, data.Query(nil, sort))
+		page, err := table.Paginate(t.Context(), first, store.Query(nil, sort))
 		ids := []int{}
 
-		for _, row := range page.Items {
+		for _, row := range page.Entries {
 			id, _ := row["id"].(int)
 			ids = append(ids, id)
 		}
@@ -98,12 +98,12 @@ func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
 }
 
 func TestRowsWithoutTheSortedFieldComeFirst(t *testing.T) {
-	table := data.NewStorage(t.TempDir()).Table("users")
-	_, _ = table.Insert(t.Context(), data.Row{"name": "Zoe"})
-	_, _ = table.Insert(t.Context(), data.Row{})
-	page, _ := table.Paginate(t.Context(), data.PageRequest{Number: 1, Size: 10}, data.Query(nil, "name"))
+	table := store.NewStorage(t.TempDir()).Table("users")
+	_, _ = table.Insert(t.Context(), store.Row{"name": "Zoe"})
+	_, _ = table.Insert(t.Context(), store.Row{})
+	page, _ := table.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 10}, store.Query(nil, "name"))
 
-	if len(page.Items) != 2 || page.Items[0]["name"] != nil {
-		t.Errorf("items = %v", page.Items)
+	if len(page.Entries) != 2 || page.Entries[0]["name"] != nil {
+		t.Errorf("items = %v", page.Entries)
 	}
 }

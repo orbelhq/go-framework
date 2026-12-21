@@ -56,7 +56,7 @@ These cannot be checked by a tool; the reviewer refuses the pull request.
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
   only; `servers/` is a module of its own for the tests against PostgreSQL and MySQL.
 - No global mutable state: everything hangs off `*orbel.App`.
-- Each package is a module whose exported names are its façade. `cache`, `config`, `data`, `database`,
+- Each package is a module whose exported names are its façade. `cache`, `config`, `database`, `store`,
   `internal/mcp` and `internal/validation` depend only on `problem`, `internal/` helpers (`atomicfile`, `jsonconv`,
   `noun`) and the standard library; the root package `orbel` ties them together; `console` and `orbeltest` build on
   it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read it before a

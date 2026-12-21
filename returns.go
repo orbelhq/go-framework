@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Returns gives the example of the response of the route in the OpenAPI document. The schema comes from the
 // output type of the handler, or from the example when the handler returns any or a *Response. A handler that
-// answers a data.Page documents the items of its page, with its meta, and takes the items as example:
+// answers a store.Page documents the items of its page, with its meta, and takes the items as example:
 //
 //	orbel.Get(r, "/users/{id}", user.Get).Returns(users.Response{ID: 1, Name: "Ada"})
 //	orbel.Get(r, "/users", user.List).Returns([]users.Response{{ID: 1, Name: "Ada"}})
@@ -27,7 +27,7 @@ func (route *Route) Returns(example any) *Route {
 func pageParameters() map[string]JSON {
 	return map[string]JSON{
 		"page":     {"type": "integer", "minimum": 1, "default": 1},
-		"per_page": {"type": "integer", "minimum": 1, "maximum": data.MaxPageSize, "default": data.DefaultPageSize},
+		"per_page": {"type": "integer", "minimum": 1, "maximum": store.MaxPageSize, "default": store.DefaultPageSize},
 	}
 }
 
@@ -58,7 +58,7 @@ func (route *Route) responseSchema() JSON {
 	properties := JSON{"data": schema}
 
 	if route.paginated {
-		properties["meta"], _ = valueSchema(reflect.ValueOf(data.Meta{}), map[reflect.Type]bool{})
+		properties["meta"], _ = valueSchema(reflect.ValueOf(store.Meta{}), map[reflect.Type]bool{})
 	}
 
 	return JSON{"type": "object", "properties": properties}
@@ -67,14 +67,14 @@ func (route *Route) responseSchema() JSON {
 // addExample gives the schema its example, or the first item of a list to the schema of its items.
 func addExample(schema JSON, example any) {
 	sample, ok := decoded(example)
-	items, _ := sample.([]any)
+	elements, _ := sample.([]any)
 
 	switch {
 	case ok && reflect.ValueOf(example).Kind() != reflect.Slice:
 		schema["examples"] = []any{sample}
-	case ok && len(items) > 0:
-		if itemSchema, hasItems := schema["items"].(JSON); hasItems {
-			itemSchema["examples"] = []any{items[0]}
+	case ok && len(elements) > 0:
+		if elementSchema, hasElements := schema["items"].(JSON); hasElements {
+			elementSchema["examples"] = []any{elements[0]}
 		}
 	}
 }
@@ -163,15 +163,15 @@ func listSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
 		return JSON{"type": "string", "contentEncoding": "base64"}, true
 	}
 
-	item := reflect.Zero(value.Type().Elem())
+	element := reflect.Zero(value.Type().Elem())
 
 	if value.Len() > 0 {
-		item = value.Index(0)
+		element = value.Index(0)
 	}
 
-	items, ok := valueSchema(item, seen)
+	elements, ok := valueSchema(element, seen)
 
-	return JSON{"type": "array", "items": items}, ok
+	return JSON{"type": "array", "items": elements}, ok
 }
 
 // mapSchema is an object: the schema of each key of the value for a map of any value, such as orbel.JSON, else the
@@ -185,8 +185,8 @@ func mapSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
 
 	properties := JSON{}
 
-	for key, item := range value.Seq2() {
-		schema, ok := valueSchema(item, seen)
+	for key, element := range value.Seq2() {
+		schema, ok := valueSchema(element, seen)
 		if !ok {
 			return nil, false
 		}

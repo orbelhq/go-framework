@@ -21,7 +21,7 @@ func responses(cfg orbel.Config) (*orbel.App, error) {
 			return orbel.Created(r.Location(7), orbel.JSON{"id": 7}), nil
 		})
 		orbel.Post(r, "/jobs", func(*orbel.Request, orbel.None) (any, error) {
-			return orbel.Response{Status: http.StatusAccepted, Data: orbel.JSON{"queued": true}}, nil
+			return orbel.Response{Status: http.StatusAccepted, Body: orbel.JSON{"queued": true}}, nil
 		})
 		orbel.Put(r, "/flags", func(*orbel.Request, orbel.None) (any, error) {
 			return (*orbel.Response)(nil), nil

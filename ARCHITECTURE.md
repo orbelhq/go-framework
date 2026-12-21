@@ -22,7 +22,7 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id (requestid.go), one log li
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
   7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415; a cut body is
                                        400); multipart/form-data only on a route that takes a file (input.go);
-                                       ?page= and ?per_page= only on a route whose handler answers a data.Page
+                                       ?page= and ?per_page= only on a route whose handler answers a store.Page
                                        (400 out of range)
   8. validate it with route rules   → 422 with every failing field
   9. call the handler               → (result, error); a write handler checks If-Match and If-None-Match against
@@ -43,7 +43,7 @@ Any error                           → application/problem+json (response.go), 
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |
-| `data` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `query.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Store[T]` with its filters and `SortBy`, `ErrConflict` on a constraint, pages, seeds and fake values |
+| `store` | `storage.go`, `table.go`, `sql.go`, `dialect.go`, `conflict.go`, `store.go`, `query.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Table[T]` with its filters and `SortBy`, `ErrConflict` on a constraint, pages, seeds and fake values |
 | `nullable` | `nullable.go` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `database` | `database.go`, `dialect.go`, `migrate.go` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL); applies `database/migrations/*.sql` |
 | `cache` | `cache.go` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |

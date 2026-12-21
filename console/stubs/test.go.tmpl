@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/store"
 	"github.com/orbelhq/go-framework/orbeltest"
 
 	"{{.Module}}/internal/{{.Package}}"
@@ -24,15 +24,17 @@ func Test{{.Name}}IsCreatedShownListedThenDeleted(t *testing.T) {
 		t.Fatalf("POST /v{{.Version}}/{{.Path}} = %d, Location %q; body: %s", created.Status, created.Header.Get("Location"), created.Body)
 	}
 
-	var shown struct{ Data {{.Package}}.Response }
+	var shown struct {
+		Body {{.Package}}.Response `json:"data"`
+	}
 
 	api.Get("/v{{.Version}}/{{.Path}}/1").Decode(&shown)
 
-	if shown.Data.ID != 1 {
-		t.Errorf("GET /v{{.Version}}/{{.Path}}/1 = %+v, want id 1", shown.Data)
+	if shown.Body.ID != 1 {
+		t.Errorf("GET /v{{.Version}}/{{.Path}}/1 = %+v, want id 1", shown.Body)
 	}
 
-	var list struct{ Meta data.Meta }
+	var list struct{ Meta store.Meta }
 
 	api.Get("/v{{.Version}}/{{.Path}}").Decode(&list)
 

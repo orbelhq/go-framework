@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"bytes"
@@ -27,21 +27,21 @@ func (e *NotFoundError) Error() string {
 	return fmt.Sprintf("%s %d does not exist", e.Model, e.ID)
 }
 
-// Store keeps one model in the table named after it: User in storage/data/users.json. The model is a struct with
+// Table keeps one model in the table named after it: User in storage/data/users.json. The model is a struct with
 // json tags in snake_case and an int ID tagged "id". The values of Create, Update and Paginate are structs too,
 // read through their json tags: a field tagged omitempty is left out when it is empty, a nil pointer when it is nil.
-type Store[T any] struct {
+type Table[T any] struct {
 	table rowTable
 	name  string
 	kinds map[string]reflect.Kind
 }
 
-// NewStore returns the store of the model: data.NewStore[User](storage).
-func NewStore[T any](storage *Storage) *Store[T] {
+// NewTable returns the store of the model: store.NewTable[User](storage).
+func NewTable[T any](storage *Storage) *Table[T] {
 	name := reflect.TypeFor[T]().Name()
 	table := noun.Plural(strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}")))
 
-	return &Store[T]{table: storage.open(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
+	return &Table[T]{table: storage.open(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
 }
 
 // kinds gives the kind of each field of the model by its json name, a pointer read as the value it points to.
@@ -68,9 +68,9 @@ func kinds(model reflect.Type) map[string]reflect.Kind {
 }
 
 // Paginate returns one page of the models equal to every field of the filter, a struct read through its json tags,
-// in the order of SortBy: users.Paginate(ctx, r.Page(), Filter{Name: "Ada"}, data.SortBy("-id")). A field of the
+// in the order of SortBy: users.Paginate(ctx, r.Page(), Filter{Name: "Ada"}, store.SortBy("-id")). A field of the
 // filter or of SortBy that the model does not have is an error, whatever the storage.
-func (s *Store[T]) Paginate(ctx context.Context, page PageRequest, filter any, options ...Option) (Page[T], error) {
+func (s *Table[T]) Paginate(ctx context.Context, page PageRequest, filter any, options ...Option) (Page[T], error) {
 	where, err := rowOf(filter)
 	if err != nil {
 		return Page[T]{}, err
@@ -91,10 +91,10 @@ func (s *Store[T]) Paginate(ctx context.Context, page PageRequest, filter any, o
 		return Page[T]{}, err
 	}
 
-	models := Page[T]{Items: make([]T, len(rows.Items)), Total: rows.Total, Request: page}
+	models := Page[T]{Entries: make([]T, len(rows.Entries)), Total: rows.Total, Request: page}
 
-	for i, row := range rows.Items {
-		if models.Items[i], err = s.hydrate(row); err != nil {
+	for i, row := range rows.Entries {
+		if models.Entries[i], err = s.hydrate(row); err != nil {
 			return Page[T]{}, err
 		}
 	}
@@ -103,7 +103,7 @@ func (s *Store[T]) Paginate(ctx context.Context, page PageRequest, filter any, o
 }
 
 // Find returns the model, or a *NotFoundError when it does not exist.
-func (s *Store[T]) Find(ctx context.Context, id int) (T, error) {
+func (s *Table[T]) Find(ctx context.Context, id int) (T, error) {
 	row, err := s.table.Find(ctx, id)
 	if err != nil {
 		return *new(T), err
@@ -114,7 +114,7 @@ func (s *Store[T]) Find(ctx context.Context, id int) (T, error) {
 
 // FindMany returns the models of the ids that exist, by id, in one read of the table: the authors of a page of
 // books without a query per book.
-func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
+func (s *Table[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
 	rows, err := s.table.FindMany(ctx, slices.Compact(slices.Sorted(slices.Values(ids))))
 	if err != nil {
 		return nil, err
@@ -135,17 +135,17 @@ func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
 
 // First returns the first model equal to every field of the filter, in the order of SortBy, and whether there is
 // one: the user of an email, to sign in.
-func (s *Store[T]) First(ctx context.Context, filter any, options ...Option) (T, bool, error) {
+func (s *Table[T]) First(ctx context.Context, filter any, options ...Option) (T, bool, error) {
 	page, err := s.Paginate(ctx, PageRequest{Number: 1, Size: 1}, filter, options...)
-	if err != nil || len(page.Items) == 0 {
+	if err != nil || len(page.Entries) == 0 {
 		return *new(T), false, err
 	}
 
-	return page.Items[0], true, nil
+	return page.Entries[0], true, nil
 }
 
 // Create stores a model from the values, such as the CreateParams of a route, and returns it with its id.
-func (s *Store[T]) Create(ctx context.Context, values any) (T, error) {
+func (s *Table[T]) Create(ctx context.Context, values any) (T, error) {
 	row, err := rowOf(values)
 	if err != nil {
 		return *new(T), err
@@ -161,7 +161,7 @@ func (s *Store[T]) Create(ctx context.Context, values any) (T, error) {
 
 // Update changes the fields of the values, such as the UpdateParams of a route, and returns the model, or a
 // *NotFoundError when it does not exist.
-func (s *Store[T]) Update(ctx context.Context, id int, values any) (T, error) {
+func (s *Table[T]) Update(ctx context.Context, id int, values any) (T, error) {
 	row, err := rowOf(values)
 	if err != nil {
 		return *new(T), err
@@ -176,7 +176,7 @@ func (s *Store[T]) Update(ctx context.Context, id int, values any) (T, error) {
 }
 
 // Delete removes the model, or returns a *NotFoundError when it does not exist.
-func (s *Store[T]) Delete(ctx context.Context, id int) error {
+func (s *Table[T]) Delete(ctx context.Context, id int) error {
 	deleted, err := s.table.Delete(ctx, id)
 	if err != nil {
 		return err
@@ -190,7 +190,7 @@ func (s *Store[T]) Delete(ctx context.Context, id int) error {
 }
 
 // found returns the model of the row, or a *NotFoundError when there is no row.
-func (s *Store[T]) found(id int, row record) (T, error) {
+func (s *Table[T]) found(id int, row record) (T, error) {
 	if row == nil {
 		return *new(T), s.notFound(id)
 	}
@@ -198,13 +198,13 @@ func (s *Store[T]) found(id int, row record) (T, error) {
 	return s.hydrate(row)
 }
 
-func (s *Store[T]) notFound(id int) error {
+func (s *Table[T]) notFound(id int) error {
 	return &NotFoundError{Model: s.name, ID: id}
 }
 
 // hydrate fills the model from a row through its json tags. A SQL column holds a boolean as 0 or 1 on SQLite and
 // MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back.
-func (s *Store[T]) hydrate(row record) (T, error) {
+func (s *Table[T]) hydrate(row record) (T, error) {
 	var model T
 
 	for name, value := range row {

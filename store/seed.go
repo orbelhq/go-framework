@@ -1,4 +1,4 @@
-package data
+package store
 
 import (
 	"context"
@@ -20,7 +20,7 @@ func NewSeeder(storage *Storage) *Seeder {
 // Table inserts count rows in the table, each made by row from the fake values and its number, from 1. A row is a
 // struct read through its json tags, such as the CreateParams of the domain:
 //
-//	return seed.Table(ctx, "users", 20, func(fake *data.Fake, n int) any {
+//	return seed.Table(ctx, "users", 20, func(fake *store.Fake, n int) any {
 //		return users.CreateParams{Name: fake.Name(), Email: fake.Email()}
 //	})
 //

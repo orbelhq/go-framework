@@ -28,8 +28,8 @@ const csrfHeader = "X-CSRF-Token"
 // Session is a signed-in client: its opaque token, sent as Authorization: Bearer <token>, and its data, the JSON of
 // the value given to Sessions.Start.
 type Session struct {
-	token string
-	data  json.RawMessage
+	token   string
+	content json.RawMessage
 }
 
 // Token is the token of the session, to give to the client once: it sends it as Authorization: Bearer <token>.
@@ -42,7 +42,7 @@ func (s *Session) Token() string {
 //	var account auth.Account
 //	err := r.Session().Decode(&account)
 func (s *Session) Decode(v any) error {
-	return json.Unmarshal(s.data, v)
+	return json.Unmarshal(s.content, v)
 }
 
 // CSRFToken is the token a browser sends in X-CSRFToken-Token with the session cookie, on every request that changes
@@ -93,22 +93,22 @@ func (s *Sessions) ExpiredCookie() *http.Cookie {
 
 // Start starts a session for the data, such as auth.Account{ID: 7}, and returns it: give its token to the client
 // once. The data is kept as JSON, read back with Session.Decode.
-func (s *Sessions) Start(ctx context.Context, data any) (*Session, error) {
-	content, err := json.Marshal(data)
+func (s *Sessions) Start(ctx context.Context, value any) (*Session, error) {
+	content, err := json.Marshal(value)
 	if err != nil {
 		return nil, fmt.Errorf("orbel: the data of a session must be JSON: %w", err)
 	}
 
-	session := &Session{token: newToken(), data: content}
+	session := &Session{token: newToken(), content: content}
 
-	return session, s.store.Set(ctx, sessionKey(session.token), session.data, s.lifetime)
+	return session, s.store.Set(ctx, sessionKey(session.token), session.content, s.lifetime)
 }
 
 // Find returns the session of a token, or ErrNoSession when the token is unknown or expired.
 func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
-	var data json.RawMessage
+	var content json.RawMessage
 
-	found, err := s.store.Get(ctx, sessionKey(token), &data)
+	found, err := s.store.Get(ctx, sessionKey(token), &content)
 	if err != nil {
 		return nil, err
 	}
@@ -117,14 +117,14 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 		return nil, ErrNoSession
 	}
 
-	return &Session{token: token, data: data}, nil
+	return &Session{token: token, content: content}, nil
 }
 
 // Rotate gives the session a new token and ends the old one, for example after a login or a change of password:
 // a token that leaked before stops working. Give the new token, or the new cookie, to the client. On an error, the
 // old session goes on and no new one is left behind.
 func (s *Sessions) Rotate(ctx context.Context, session *Session) (*Session, error) {
-	rotated, err := s.Start(ctx, session.data)
+	rotated, err := s.Start(ctx, session.content)
 	if err != nil {
 		return nil, err
 	}

@@ -2,24 +2,24 @@ package {{.Package}}
 
 import (
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Handler answers the routes of {{.Plural}}. An unknown id answers 404 by itself.
 type Handler struct {
-	{{.Package}} *data.Store[{{.Name}}]
+	{{.Package}} *store.Table[{{.Name}}]
 }
 
 // NewHandler keeps the {{.Plural}} in the table {{.Table}} of the storage.
-func NewHandler(storage *data.Storage) *Handler {
-	return &Handler{ {{- .Package}}: data.NewStore[{{.Name}}](storage)}
+func NewHandler(storage *store.Storage) *Handler {
+	return &Handler{ {{- .Package}}: store.NewTable[{{.Name}}](storage)}
 }
 
 // List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
-func (h *Handler) List(r *orbel.Request, _ orbel.None) (data.Page[Response], error) {
+func (h *Handler) List(r *orbel.Request, _ orbel.None) (store.Page[Response], error) {
 	{{.Package}}, err := h.{{.Package}}.Paginate(r.Context(), r.Page(), nil)
 
-	return data.MapPage({{.Package}}, NewResponse), err
+	return store.MapPage({{.Package}}, NewResponse), err
 }
 
 // Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.

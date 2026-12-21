@@ -8,7 +8,7 @@ import (
 )
 
 // Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
-// DATABASE_URL; data.NewSQLStorage and Migrate take it.
+// DATABASE_URL; store.NewSQLStorage and Migrate take it.
 type Dialect interface {
 	// Name is sqlite, postgres or mysql, the scheme of DATABASE_URL.
 	Name() string

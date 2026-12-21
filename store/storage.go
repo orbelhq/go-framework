@@ -1,6 +1,6 @@
-// Package data stores models in tables: a JSON file per table, enough to prototype without a database, or the
+// Package store stores models in tables: a JSON file per table, enough to prototype without a database, or the
 // tables of a SQL database.
-package data
+package store
 
 import (
 	"context"
@@ -79,7 +79,7 @@ func (s *Storage) Unique(ctx context.Context, table, column string, value any, i
 		return false, err
 	}
 
-	for _, row := range rows.Items {
+	for _, row := range rows.Entries {
 		if row["id"] != id {
 			return false, nil
 		}

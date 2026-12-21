@@ -9,7 +9,7 @@ import (
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/console"
-	"github.com/orbelhq/go-framework/data"
+	"github.com/orbelhq/go-framework/store"
 )
 
 func TestAboutShowsTheVersions(t *testing.T) {
@@ -34,7 +34,7 @@ func TestAboutNamesTheDatabase(t *testing.T) {
 	}
 }
 
-func seeded(t *testing.T, args []string, seeds ...func(context.Context, *data.Seeder) error) (string, int) {
+func seeded(t *testing.T, args []string, seeds ...func(context.Context, *store.Seeder) error) (string, int) {
 	t.Helper()
 
 	var out bytes.Buffer
@@ -54,8 +54,8 @@ type user struct {
 }
 
 func TestDbSeedFillsTheTables(t *testing.T) {
-	users := func(ctx context.Context, seed *data.Seeder) error {
-		return seed.Table(ctx, "users", 3, func(fake *data.Fake, n int) any {
+	users := func(ctx context.Context, seed *store.Seeder) error {
+		return seed.Table(ctx, "users", 3, func(fake *store.Fake, n int) any {
 			return user{Name: fake.Name(), Rank: n}
 		})
 	}
@@ -76,7 +76,7 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 		t.Errorf("db seed -json = %s", out.String())
 	}
 
-	page, _ := data.NewStore[user](app.Storage()).Paginate(t.Context(), data.PageRequest{Number: 1, Size: 10}, nil)
+	page, _ := store.NewTable[user](app.Storage()).Paginate(t.Context(), store.PageRequest{Number: 1, Size: 10}, nil)
 	if page.Total != 6 {
 		t.Errorf("total = %d", page.Total)
 	}
@@ -91,11 +91,11 @@ func TestDbSeedWithoutSeeds(t *testing.T) {
 }
 
 func TestDbSeedStopsAtTheFirstError(t *testing.T) {
-	broken := func(ctx context.Context, seed *data.Seeder) error {
-		return seed.Table(ctx, "users", 2, func(*data.Fake, int) any { return map[string]any{"bad": make(chan int)} })
+	broken := func(ctx context.Context, seed *store.Seeder) error {
+		return seed.Table(ctx, "users", 2, func(*store.Fake, int) any { return map[string]any{"bad": make(chan int)} })
 	}
 	calls := 0
-	counted := func(context.Context, *data.Seeder) error {
+	counted := func(context.Context, *store.Seeder) error {
 		calls++
 
 		return nil

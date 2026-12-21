@@ -14,7 +14,7 @@ func TestRotateKeepsTheOldSessionWhenTheNewOneCannotStart(t *testing.T) {
 	}
 
 	// Data that is not JSON cannot be stored: the new session cannot start.
-	broken := &Session{token: old.token, data: json.RawMessage("{")}
+	broken := &Session{token: old.token, content: json.RawMessage("{")}
 
 	if rotated, err := sessions.Rotate(t.Context(), broken); err == nil {
 		t.Fatalf("Rotate = %v, want the error of Start", rotated)

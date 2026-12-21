@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Request is what a handler receives beside its input: the HTTP request, with its path parameters in PathValue,
@@ -18,7 +18,7 @@ type Request struct {
 
 	route   *Route
 	input   any
-	page    data.PageRequest
+	page    store.PageRequest
 	session *Session
 }
 
@@ -41,25 +41,25 @@ func (r *Request) Int(name string) int {
 	return number
 }
 
-// Page is the page asked by ?page=2&per_page=20 on a route that answers a data.Page: 20 items by default, 100 at most.
-func (r *Request) Page() data.PageRequest {
+// Page is the page asked by ?page=2&per_page=20 on a route that answers a store.Page: 20 items by default, 100 at most.
+func (r *Request) Page() store.PageRequest {
 	return r.page
 }
 
 // readPage reads ?page= and ?per_page= of a paginated route, and answers 400 for a page out of range.
-func readPage(r *http.Request) (data.PageRequest, error) {
+func readPage(r *http.Request) (store.PageRequest, error) {
 	query := r.URL.Query()
 	number, numberOK := positive(query.Get("page"), 1)
-	size, sizeOK := positive(query.Get("per_page"), data.DefaultPageSize)
+	size, sizeOK := positive(query.Get("per_page"), store.DefaultPageSize)
 
 	// A page past math.MaxInt / per_page would overflow its offset.
-	if !numberOK || !sizeOK || size > data.MaxPageSize || number > math.MaxInt/size {
-		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", data.MaxPageSize)
+	if !numberOK || !sizeOK || size > store.MaxPageSize || number > math.MaxInt/size {
+		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", store.MaxPageSize)
 
-		return data.PageRequest{}, problem.New(http.StatusBadRequest, detail)
+		return store.PageRequest{}, problem.New(http.StatusBadRequest, detail)
 	}
 
-	return data.PageRequest{Number: number, Size: size}, nil
+	return store.PageRequest{Number: number, Size: size}, nil
 }
 
 // positive reads a whole number of at least 1, or the fallback for an empty value; false when it is not one.

@@ -17,7 +17,7 @@ var commandTable struct {
 // commands are the commands of the project, sorted by name, with their words split once.
 func commands() []command {
 	commandTable.once.Do(func() {
-		all := slices.Concat(projectCommands(), codeCommands(), dataCommands())
+		all := slices.Concat(projectCommands(), codeCommands(), storageCommands())
 
 		for i := range all {
 			all[i].words = strings.Fields(all[i].name)
@@ -71,8 +71,8 @@ func codeCommands() []command {
 	}
 }
 
-// dataCommands change the database, the tables and the cache.
-func dataCommands() []command {
+// storageCommands change the database, the tables and the cache.
+func storageCommands() []command {
 	return []command{
 		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear,
 			needsApp: true},

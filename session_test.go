@@ -43,7 +43,7 @@ func sessionRoutes(r *orbel.Router, app *orbel.App) {
 		}
 
 		token := orbel.JSON{"token": session.Token(), "csrf": session.CSRFToken()}
-		started := &orbel.Response{Status: http.StatusCreated, Data: token}
+		started := &orbel.Response{Status: http.StatusCreated, Body: token}
 
 		return started.WithCookie(app.Sessions().Cookie(session)), nil
 	})
@@ -90,7 +90,7 @@ func TestASessionStartsAnswersThenEnds(t *testing.T) {
 	)
 }
 
-func TestARotatedSessionKeepsItsDataUnderANewToken(t *testing.T) {
+func TestARotatedSessionKeepsItsContentUnderANewToken(t *testing.T) {
 	client := orbeltest.New(t, withSessions)
 	old, _ := jsonPath(t, client.Post("/v1/sessions", map[string]any{"name": "Ada"}), "data.token").(string)
 	rotated := client.Put("/v1/sessions", nil, "Authorization", "Bearer "+old)
@@ -200,7 +200,7 @@ func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
 	}
 }
 
-func TestTheDataOfASessionIsJSON(t *testing.T) {
+func TestTheContentOfASessionIsJSON(t *testing.T) {
 	if session, err := built(t, orbel.New).Sessions().Start(t.Context(), make(chan int)); err == nil {
 		t.Errorf("Start = %v, want an error for data that is not JSON", session)
 	}

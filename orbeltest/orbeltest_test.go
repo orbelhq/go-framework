@@ -86,13 +86,13 @@ func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
 	client := orbeltest.New(t, echo)
 
 	var echoed struct {
-		Data map[string]string `json:"data"`
+		Body map[string]string `json:"data"`
 	}
 
 	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2")
 	response.Decode(&echoed)
 
-	if response.Status != http.StatusOK || echoed.Data["a"] != "1" || echoed.Data["b"] != "2" {
+	if response.Status != http.StatusOK || echoed.Body["a"] != "1" || echoed.Body["b"] != "2" {
 		t.Errorf("response = %d %s, want both headers echoed", response.Status, response.Body)
 	}
 }

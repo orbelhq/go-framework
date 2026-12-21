@@ -8,16 +8,16 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // JSON is a JSON object of any shape, such as the data of a session: orbel.JSON{"user_id": 7}.
 type JSON = map[string]any
 
 type paginated interface {
-	Meta() data.Meta
-	Data() any
+	Meta() store.Meta
+	Contents() any
 }
 
 // Response is what a handler returns to choose the status or headers of its answer, such as a 201 with its
@@ -27,15 +27,15 @@ type Response struct {
 	Status int
 	// Header holds the headers of the answer, added to those of the API.
 	Header http.Header
-	// Data is the value of {"data": ...}, a data.Page for a page.
-	Data any
+	// Body is the value of {"data": ...}, a store.Page for a page.
+	Body any
 }
 
 // Created is the 201 of a POST that created a resource, with its Location and its data:
 //
 //	return orbel.Created(r.Location(user.ID), NewResponse(user)), nil
-func Created(location string, data any) *Response {
-	return &Response{Status: http.StatusCreated, Header: http.Header{"Location": {location}}, Data: data}
+func Created(location string, body any) *Response {
+	return &Response{Status: http.StatusCreated, Header: http.Header{"Location": {location}}, Body: body}
 }
 
 // WithCookie adds a Set-Cookie header to the response: orbel.Created(...).WithCookie(app.Sessions().Cookie(session)).
@@ -60,7 +60,7 @@ func responseOf(result any) *Response {
 		return &typed
 	}
 
-	return &Response{Data: result}
+	return &Response{Body: result}
 }
 
 // writeHeader adds the headers of the response and writes the status.
@@ -79,12 +79,12 @@ func (r *Response) writeHeader(w http.ResponseWriter, status int) {
 }
 
 // envelope is the body of a successful response: {"data": ...}, with "meta" for a page.
-func envelope(data any) map[string]any {
-	if page, ok := data.(paginated); ok {
-		return map[string]any{"data": page.Data(), "meta": page.Meta()}
+func envelope(value any) map[string]any {
+	if page, ok := value.(paginated); ok {
+		return map[string]any{"data": page.Contents(), "meta": page.Meta()}
 	}
 
-	return map[string]any{"data": data}
+	return map[string]any{"data": value}
 }
 
 // unencodable is the body of a 500 for a value that encoding/json cannot encode.
@@ -162,11 +162,11 @@ func toProblem(err error) (*problem.Error, bool) {
 		return known, true
 	}
 
-	if notFound, ok := errors.AsType[*data.NotFoundError](err); ok {
+	if notFound, ok := errors.AsType[*store.NotFoundError](err); ok {
 		return problem.New(http.StatusNotFound, notFound.Error()+"."), true
 	}
 
-	if errors.Is(err, data.ErrConflict) {
+	if errors.Is(err, store.ErrConflict) {
 		return problem.New(http.StatusConflict,
 			"The data conflicts with a stored row, such as a value that must be unique."), true
 	}
@@ -181,13 +181,13 @@ func toProblem(err error) (*problem.Error, bool) {
 func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
 	response := responseOf(result)
 
-	if response.Data == nil {
+	if response.Body == nil {
 		response.writeHeader(w, http.StatusNoContent)
 
 		return nil
 	}
 
-	content, err := json.Marshal(envelope(response.Data))
+	content, err := json.Marshal(envelope(response.Body))
 	if err != nil {
 		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
 	}

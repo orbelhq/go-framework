@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/orbeltest"
 	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/store"
 )
 
 type User struct {
@@ -56,7 +56,7 @@ func api(cfg orbel.Config) (*orbel.App, error) {
 	}
 
 	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		userRoutes(r, data.NewStore[User](app.Storage()))
+		userRoutes(r, store.NewTable[User](app.Storage()))
 		failingRoutes(r)
 	})
 
@@ -64,11 +64,11 @@ func api(cfg orbel.Config) (*orbel.App, error) {
 }
 
 // userRoutes are the routes of the users, stored in a JSON table.
-func userRoutes(r *orbel.Router, users *data.Store[User]) {
-	orbel.Get(r, "/users", func(r *orbel.Request, params ListParams) (data.Page[UserResponse], error) {
-		page, err := users.Paginate(r.Context(), r.Page(), UserFilter{Name: params.Name}, data.SortBy(params.Sort))
+func userRoutes(r *orbel.Router, users *store.Table[User]) {
+	orbel.Get(r, "/users", func(r *orbel.Request, params ListParams) (store.Page[UserResponse], error) {
+		page, err := users.Paginate(r.Context(), r.Page(), UserFilter{Name: params.Name}, store.SortBy(params.Sort))
 
-		return data.MapPage(page, newResponse), err
+		return store.MapPage(page, newResponse), err
 	})
 	orbel.Get(r, "/users/{id}", func(r *orbel.Request, _ orbel.None) (UserResponse, error) {
 		user, err := users.Find(r.Context(), r.ID())
@@ -87,7 +87,7 @@ func userRoutes(r *orbel.Router, users *data.Store[User]) {
 }
 
 // userWrites are the routes that change or delete a user, unless If-Match names another version of it.
-func userWrites(r *orbel.Router, users *data.Store[User]) {
+func userWrites(r *orbel.Router, users *store.Table[User]) {
 	orbel.Patch(r, "/users/{id}", func(r *orbel.Request, params UpdateParams) (UserResponse, error) {
 		if err := unchanged(r, users); err != nil {
 			return UserResponse{}, err
@@ -107,7 +107,7 @@ func userWrites(r *orbel.Router, users *data.Store[User]) {
 }
 
 // unchanged reads the user of the request and checks its If-Match and If-None-Match against it.
-func unchanged(r *orbel.Request, users *data.Store[User]) error {
+func unchanged(r *orbel.Request, users *store.Table[User]) error {
 	user, err := users.Find(r.Context(), r.ID())
 	if err != nil {
 		return err
@@ -120,7 +120,7 @@ func unchanged(r *orbel.Request, users *data.Store[User]) error {
 func failingRoutes(r *orbel.Router) {
 	orbel.Get(r, "/conflict", func(*orbel.Request, orbel.None) (any, error) { return nil, problem.New(409, "Taken.") })
 	orbel.Get(r, "/taken", func(*orbel.Request, orbel.None) (any, error) {
-		return nil, fmt.Errorf("insert: %w", data.ErrConflict)
+		return nil, fmt.Errorf("insert: %w", store.ErrConflict)
 	})
 	orbel.Get(r, "/crash", func(*orbel.Request, orbel.None) (any, error) {
 		return nil, errors.New("database password leaked")

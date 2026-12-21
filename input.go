@@ -10,9 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/internal/validation"
 	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // maxBody is the largest JSON body read, 1 MB; maxForm the largest multipart/form-data body, 10 MB, of which
@@ -166,7 +166,7 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 
 // newRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
 func (a *App) newRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	request := &Request{Request: r, route: route, page: data.PageRequest{Number: 1, Size: data.DefaultPageSize}}
+	request := &Request{Request: r, route: route, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
 	raw, err := readInput(w, r, route.rules)
 	if err != nil {
 		return nil, err
