@@ -127,10 +127,8 @@ session.go
 session_internal_test.go
 session_test.go
 sql_test.go
-throttle.go
 throttle_internal_test.go
 throttle_test.go
 typed.go
 typed_test.go
-upload.go
 upload_test.go

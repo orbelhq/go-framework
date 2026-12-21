@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -33,27 +34,49 @@ type RateCounter interface {
 // 500 and the error is logged. Throttle panics on a name that is not snake_case or already taken, on fewer than one
 // request and on a window that is not a whole number of seconds.
 func (a *App) Throttle(name string, requests int, window time.Duration) Middleware {
-	switch {
-	case !noun.IsSnake(name):
-		panic(fmt.Sprintf("orbel: the throttle name %q is not snake_case", name))
-	case a.throttles[name]:
-		panic(fmt.Sprintf("orbel: the throttle %q is declared twice", name))
-	case requests < 1:
-		panic(fmt.Sprintf("orbel: the throttle %q allows %d requests, fewer than one", name, requests))
-	case window < time.Second || window%time.Second != 0:
-		panic(fmt.Sprintf("orbel: the window of the throttle %q, %v, is not a whole number of seconds", name, window))
-	}
-
+	checkThrottle(a.throttles[name], name, requests, window)
 	a.throttles[name] = true
 	l := &limiter{
-		app: a, requests: requests, window: window, prefix: "throttle." + name + ".", counter: a.config.RateCounter,
-	}
-
-	if l.counter == nil {
-		l.counter = &memoryCounter{}
+		app: a, requests: requests, window: window, prefix: "throttle." + name + ".",
+		counter: counterOr(a.config.RateCounter),
 	}
 
 	return l.middleware
+}
+
+// throttleCheck is a check of the arguments of Throttle and the message of its failure.
+type throttleCheck struct {
+	failed  bool
+	message string
+}
+
+// checkThrottle panics on the first wrong argument of Throttle.
+func checkThrottle(taken bool, name string, requests int, window time.Duration) {
+	checks := []throttleCheck{
+		{!noun.IsSnake(name), fmt.Sprintf("the throttle name %q is not snake_case", name)},
+		{taken, fmt.Sprintf("the throttle %q is declared twice", name)},
+		{requests < 1, fmt.Sprintf("the throttle %q allows %d requests, fewer than one", name, requests)},
+		{!wholeSeconds(window), fmt.Sprintf("the window of the throttle %q, %v, is not a whole number of seconds",
+			name, window)},
+	}
+
+	if i := slices.IndexFunc(checks, func(check throttleCheck) bool { return check.failed }); i >= 0 {
+		panic("orbel: " + checks[i].message)
+	}
+}
+
+// wholeSeconds tells whether the window is one second or more, in whole seconds.
+func wholeSeconds(window time.Duration) bool {
+	return window >= time.Second && window%time.Second == 0
+}
+
+// counterOr is the counter, or one in memory when it is nil.
+func counterOr(counter RateCounter) RateCounter {
+	if counter == nil {
+		return &memoryCounter{}
+	}
+
+	return counter
 }
 
 // limiter is one Throttle: its limit, its window, the prefix of its keys and its counter, that of the app or one
@@ -68,27 +91,51 @@ type limiter struct {
 
 func (l *limiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		count, err := l.counter.Hit(r.Context(), l.prefix+clientKey(l.app.clientIP(r)), l.window)
-		if err != nil {
-			l.app.writeError(w, r, fmt.Errorf("throttle: %w", err))
-
-			return
+		if l.admit(w, r) {
+			next.ServeHTTP(w, r)
 		}
-
-		seconds := int64(l.window / time.Second)
-		reset := strconv.FormatInt(seconds-time.Now().Unix()%seconds, 10)
-		setRateLimit(w.Header(), l.requests, count, reset)
-
-		if count > l.requests {
-			l.app.writeError(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").
-				WithHeader("Retry-After", reset))
-
-			return
-		}
-
-		next.ServeHTTP(w, r)
 	})
 }
+
+// admit counts the request and tells whether it is within the limit. It sets the RateLimit headers, and answers 429
+// beyond the limit or 500 when the counter fails.
+func (l *limiter) admit(w http.ResponseWriter, r *http.Request) bool {
+	count, err := l.counter.Hit(r.Context(), l.prefix+clientKey(l.app.clientIP(r)), l.window)
+
+	if err != nil {
+		return l.refuse(w, r, fmt.Errorf("throttle: %w", err))
+	}
+
+	reset := l.reset()
+	setRateLimit(w.Header(), l.requests, count, reset)
+
+	if count > l.requests {
+		return l.refuse(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").
+			WithHeader("Retry-After", reset))
+	}
+
+	return true
+}
+
+// reset is the number of seconds until the current window ends.
+func (l *limiter) reset() string {
+	seconds := int64(l.window / time.Second)
+
+	return strconv.FormatInt(seconds-time.Now().Unix()%seconds, 10)
+}
+
+func (l *limiter) refuse(w http.ResponseWriter, r *http.Request, err error) bool {
+	l.app.writeError(w, r, err)
+
+	return false
+}
+
+// maxClients is the most clients that a memory counter keeps apart in a window. Beyond it, the new clients of the
+// window share one count, so that a flood of addresses cannot grow the memory of the process without end.
+const maxClients = 100_000
+
+// overflowKey is the key of the clients beyond maxClients.
+const overflowKey = "overflow"
 
 // memoryCounter counts the requests of one Throttle in the memory of the process. It keeps the counts of the
 // current window only: a new window starts them again and frees the old ones.
@@ -99,18 +146,32 @@ type memoryCounter struct {
 }
 
 func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration) (int, error) {
-	current := time.Now().UnixNano() / int64(window)
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if c.counts == nil || current != c.current {
-		c.current, c.counts = current, map[string]int{}
-	}
-
+	c.startWindow(time.Now().UnixNano() / int64(window))
+	key = c.bounded(key)
 	c.counts[key]++
 
 	return c.counts[key], nil
+}
+
+// startWindow forgets the counts of a window that ended.
+func (c *memoryCounter) startWindow(current int64) {
+	if c.counts != nil && current == c.current {
+		return
+	}
+
+	c.current, c.counts = current, map[string]int{}
+}
+
+// bounded is the key, or overflowKey for a new client once the window counts maxClients.
+func (c *memoryCounter) bounded(key string) string {
+	if _, known := c.counts[key]; known || len(c.counts) < maxClients {
+		return key
+	}
+
+	return overflowKey
 }
 
 func setRateLimit(header http.Header, requests, count int, reset string) {
