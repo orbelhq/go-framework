@@ -14,6 +14,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `array` that takes an object.
 - A validate rule of another kind than the field (`validate:"integer"` on a `string`, `image` on a text) stops the
   API when it starts.
+- `orbel list`, `make resource`, `make api`, `make migration`, `check`, `up`, `down`, `logs` and the `version`
+  commands run without building the API: a wrong `.env` or a database that is down no longer stops them.
+- `orbel version deprecate -sunset=2027-13-01` names what is wrong with the date.
 - `orbel.New` and `database.Open` check that the database of `DATABASE_URL` answers: a wrong URL or a database
   that is down stops the API when it starts, instead of failing at the first request.
 - An image upload that cannot be read (its temporary file is gone, the disk fails) is a logged `500`, instead of a

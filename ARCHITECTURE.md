@@ -50,7 +50,7 @@ Any error                           → application/problem+json (response.go), 
 | `internal/noun` | `noun.go` | The plural and the singular of an English noun, for table names and `make` |
 | `internal/jsonconv` | `jsonconv.go` | Turns a value into another through their JSON: a row into its model, the valid input into the input struct of a route |
 | `orbeltest` | `orbeltest.go` | Requests without a server; the response gives its status, headers and body |
-| `console` | `console.go`, `output.go`, `inspect.go`, `gosource.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make.go`, `api.go`, `schema.go`, `version.go`, `commands.go` + `stubs/` | The project command: `about`, `ai install`, `list`, `routes`, `openapi`, `cache clear`, `db seed`, `up`, `down`, `logs`, `migrate`, `migrate status`, `make migration`, `make resource`, `make api`, `mcp`, `check`, `serve`, `version new`, `version deprecate`, with `-json`; `output.go` renders the result of a command as text or JSON and its error on the standard error; `gosource.go` changes the Go files of the project through their syntax tree |
+| `console` | `console.go`, `output.go`, `inspect.go`, `gosource.go`, `check.go`, `ai.go`, `migrate.go`, `mcp.go`, `project.go`, `make_resource.go`, `make_api.go`, `make_api_schema.go`, `version.go`, `commands.go` + `stubs/` | The project command: `about`, `ai install`, `list`, `routes`, `openapi`, `cache clear`, `db seed`, `up`, `down`, `logs`, `migrate`, `migrate status`, `make migration`, `make resource`, `make api`, `mcp`, `check`, `serve`, `version new`, `version deprecate`, with `-json`; `output.go` renders the result of a command as text or JSON and its error on the standard error; `gosource.go` changes the Go files of the project through their syntax tree |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.
@@ -63,7 +63,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 - **An error**: return `problem.New(status, detail)` from a handler or a package; never write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.
-- **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with its flags
+- **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with
+  `needsApp` when it reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags
   besides `-json`, and a test in `console/console_test.go`. Flags come before the arguments, as the `flag`
   package reads them. Its run returns a result (a struct with json tags and a `text()`) and an error, never
   prints: the console writes the result as text or JSON, the error on the standard error (or as

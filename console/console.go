@@ -15,19 +15,22 @@ import (
 	"os/exec"
 	"os/signal"
 	"slices"
-	"strings"
 	"syscall"
 
 	orbel "github.com/orbelhq/go-framework"
 )
 
-// command is one command: its words, such as "make resource", its description and its run. flags declares the
-// flags of the command besides -json.
+// command is one command: its name, such as "make resource", its description and its run. flags declares the
+// flags of the command besides -json. needsApp builds the API before it runs; tool gives it to the AI agents of
+// orbel mcp.
 type command struct {
 	name        string
+	words       []string
 	description string
 	run         func(ctx context.Context, c *cli) (result, error)
 	flags       func(flags *flag.FlagSet, c *cli)
+	needsApp    bool
+	tool        bool
 }
 
 // project is the folder of the project, where the commands read and write its files: no path leaves it.
@@ -38,6 +41,7 @@ type project struct {
 // cli runs the commands of one API. args are the arguments after the words of the command and its flags.
 type cli struct {
 	app     *orbel.App
+	build   func() (*orbel.App, error)
 	project project
 	args    []string
 	json    bool
@@ -51,23 +55,19 @@ type cli struct {
 	streams processRunner
 }
 
-// Run builds the API with the configuration of .env, runs the command named by the first argument and returns the
-// exit code: os.Exit(console.Run(routes.API, os.Args[1:])). An interrupt or a SIGTERM cancels the command.
+// Run runs the command named by the first argument and returns the exit code:
+// os.Exit(console.Run(routes.API, os.Args[1:])). A command that needs the API builds it first with the
+// configuration of .env; the others, such as list, make resource or check, run even when .env or the database is
+// wrong. An interrupt or a SIGTERM cancels the command.
 func Run(build func(orbel.Config) (*orbel.App, error), args []string) int {
-	app, err := loadAPI(build)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-
-		return 1
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	console := newCLI(app, args, os.Stdout, os.Stderr, execRunner)
+	console := newCLI(nil, args, os.Stdout, os.Stderr, execRunner)
+	console.build = func() (*orbel.App, error) { return loadAPI(build) }
 	console.streams = streamRunner
 
-	return console.Run(ctx)
+	return console.run(ctx)
 }
 
 // loadAPI builds the API with the configuration of .env.
@@ -104,8 +104,8 @@ func (c *cli) stream(process *exec.Cmd) (result, error) {
 	return streamed{Output: output}, nil
 }
 
-// Run runs the command in the project of the working directory, writes its result and returns its exit code.
-func (c *cli) Run(ctx context.Context) int {
+// run runs the command in the project of the working directory, writes its result and returns its exit code.
+func (c *cli) run(ctx context.Context) int {
 	root, err := os.OpenRoot(".")
 	if err != nil {
 		return c.render(nil, fmt.Errorf("cannot open the folder of the project: %w", err))
@@ -150,6 +150,15 @@ func (c *cli) runCommand(ctx context.Context, command command, args []string) in
 
 	c.args = flags.Args()
 
+	if command.needsApp && c.app == nil {
+		app, err := c.build()
+		if err != nil {
+			return c.render(nil, err)
+		}
+
+		c.app = app
+	}
+
 	return c.render(command.run(ctx, c))
 }
 
@@ -160,7 +169,7 @@ func find(args []string) (command, []string, bool) {
 	bestWords := 0
 
 	for _, candidate := range commands() {
-		words := strings.Fields(candidate.name)
+		words := candidate.words
 
 		if len(words) > bestWords && len(args) >= len(words) && slices.Equal(args[:len(words)], words) {
 			best, bestWords = candidate, len(words)

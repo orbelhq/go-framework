@@ -3,19 +3,40 @@ package console
 import (
 	"flag"
 	"slices"
+	"strings"
+	"sync"
 )
 
-// commands are the commands of the project.
+// commandTable holds the commands of the project, built at the first use: a variable initialised with them would
+// refer to itself through runList.
+var commandTable struct {
+	once     sync.Once
+	commands []command
+}
+
+// commands are the commands of the project, sorted by name, with their words split once.
 func commands() []command {
-	return slices.Concat(projectCommands(), codeCommands(), dataCommands())
+	commandTable.once.Do(func() {
+		all := slices.Concat(projectCommands(), codeCommands(), dataCommands())
+
+		for i := range all {
+			all[i].words = strings.Fields(all[i].name)
+		}
+
+		slices.SortFunc(all, func(a, b command) int { return strings.Compare(a.name, b.name) })
+		commandTable.commands = all
+	})
+
+	return commandTable.commands
 }
 
 // projectCommands run, check and describe the project.
 func projectCommands() []command {
 	return []command{
-		{name: "about", description: "Show the versions and settings of the project", run: runAbout},
+		{name: "about", description: "Show the versions and settings of the project", run: runAbout,
+			needsApp: true},
 		{name: "check", description: "Run code style, vet, lint and tests; the work is done when this passes",
-			run: runCheck},
+			run: runCheck, tool: true},
 		{name: "down", description: "Stop and remove the Docker services of the project (docker compose down)",
 			run: runDown},
 		{name: "list", description: "List the commands", run: runList},
@@ -23,8 +44,10 @@ func projectCommands() []command {
 			run: runLogs},
 		{name: "mcp", description: "Start the development MCP server on stdio, for the AI agents of the project",
 			run: runMCP},
-		{name: "routes", description: "List the routes by version, with their rules and handler", run: runRoutes},
-		{name: "serve", description: "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", run: runServe},
+		{name: "routes", description: "List the routes by version, with their rules and handler", run: runRoutes,
+			tool: true, needsApp: true},
+		{name: "serve", description: "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", run: runServe,
+			needsApp: true},
 		{name: "up", description: "Build and start the API and its services with Docker, in the background " +
 			"(docker compose up --build --detach --wait)", run: runUp},
 	}
@@ -40,7 +63,7 @@ func codeCommands() []command {
 		{name: "make resource", description: "Create a domain in internal/: make resource Product name:string",
 			run: runMakeResource},
 		{name: "openapi", description: "Print the OpenAPI 3.1 document of the routes, or write it with -output=file",
-			run: runOpenAPI, flags: outputFlag},
+			run: runOpenAPI, flags: outputFlag, tool: true, needsApp: true},
 		{name: "version deprecate", description: "Deprecate an API version: version deprecate -sunset=2027-07-01 1",
 			run: runVersionDeprecate, flags: sunsetFlag},
 		{name: "version new", description: "Start the next API version: copy the last routes/vN.go to routes/vN+1.go",
@@ -51,12 +74,16 @@ func codeCommands() []command {
 // dataCommands change the database, the tables and the cache.
 func dataCommands() []command {
 	return []command{
-		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear},
-		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.AddSeeds(...)", run: runSeed},
+		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear,
+			needsApp: true},
+		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.AddSeeds(...)", run: runSeed,
+			needsApp: true},
 		{name: "make migration", description: "Create the next migration of database/migrations: make migration create_posts",
 			run: runMakeMigration},
-		{name: "migrate", description: "Apply the migrations of database/migrations not applied yet", run: runMigrate},
-		{name: "migrate status", description: "List the migrations, with when each was applied", run: runMigrateStatus},
+		{name: "migrate", description: "Apply the migrations of database/migrations not applied yet", run: runMigrate,
+			needsApp: true},
+		{name: "migrate status", description: "List the migrations, with when each was applied", run: runMigrateStatus,
+			needsApp: true},
 	}
 }
 

@@ -1,6 +1,7 @@
 package console
 
 import (
+	"context"
 	"io"
 
 	orbel "github.com/orbelhq/go-framework"
@@ -19,3 +20,6 @@ func (c *cli) SetErrors(errs io.Writer) { c.errs = errs }
 
 // SetInput sets what the console reads, for the tests of the package.
 func (c *cli) SetInput(in io.Reader) { c.in = in }
+
+// Run runs the command, for the tests of the package.
+func (c *cli) Run(ctx context.Context) int { return c.run(ctx) }
