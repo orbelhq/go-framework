@@ -1,7 +1,7 @@
 package orbel
 
 import (
-	"encoding/hex"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -39,7 +39,7 @@ func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) 
 		return "", fmt.Errorf("orbel: %q is not a valid folder name", folder)
 	}
 
-	name := hex.EncodeToString(randomBytes(8)) + extension(file)
+	name := strings.ToLower(rand.Text()) + extension(file)
 	dir := filepath.Join(a.config.UploadPath, folder)
 
 	if err := os.MkdirAll(dir, 0o750); err != nil {

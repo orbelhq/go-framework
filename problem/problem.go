@@ -8,12 +8,14 @@ import (
 	"net/http"
 )
 
-// Error is an HTTP error: its status, a detail for the client, extra members and headers.
+// Error is an HTTP error: its status, a detail for the client, extra members, headers, and the cause that the API
+// logs when the status is 500 or more, never shown to the client.
 type Error struct {
 	Status     int
 	Detail     string
 	Extensions map[string]any
-	Headers    map[string]string
+	Header     http.Header
+	Cause      error
 }
 
 // New returns an error that answers with the status and the detail: problem.New(409, "The email is taken.").
@@ -30,17 +32,60 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("%d %s: %s", e.Status, http.StatusText(e.Status), e.Detail)
 }
 
-// Body is the problem document: type, title, status, detail and the extensions.
-func (e *Error) Body() map[string]any {
-	body := map[string]any{"type": "about:blank", "title": Title(e.Status), "status": e.Status}
+// Unwrap is the cause of the error, for errors.Is and errors.As.
+func (e *Error) Unwrap() error {
+	return e.Cause
+}
 
-	if e.Detail != "" {
-		body["detail"] = e.Detail
+// WithHeader adds a header to the response and returns the error:
+// problem.New(401, "Sign in first.").WithHeader("WWW-Authenticate", "Bearer").
+func (e *Error) WithHeader(name, value string) *Error {
+	if e.Header == nil {
+		e.Header = http.Header{}
 	}
 
-	maps.Copy(body, e.Extensions)
+	e.Header.Add(name, value)
 
-	return body
+	return e
+}
+
+// WithExtension adds a member to the problem document and returns the error:
+// problem.New(422, "The data is invalid.").WithExtension("errors", errs).
+func (e *Error) WithExtension(name string, value any) *Error {
+	if e.Extensions == nil {
+		e.Extensions = map[string]any{}
+	}
+
+	e.Extensions[name] = value
+
+	return e
+}
+
+// WithCause keeps the error behind the problem, which the API logs for a status of 500 or more, and returns it.
+func (e *Error) WithCause(cause error) *Error {
+	e.Cause = cause
+
+	return e
+}
+
+// Document is the problem document: the extensions, then type, title, status and detail, which no extension can
+// replace.
+func (e *Error) Document() map[string]any {
+	document := maps.Clone(e.Extensions)
+
+	if document == nil {
+		document = map[string]any{}
+	}
+
+	document["type"], document["title"], document["status"] = "about:blank", title(e.Status), e.Status
+
+	if e.Detail != "" {
+		document["detail"] = e.Detail
+	} else {
+		delete(document, "detail")
+	}
+
+	return document
 }
 
 // titles are the reason phrases of RFC 9110 that net/http still writes as RFC 7231 did.
@@ -51,8 +96,8 @@ var titles = map[int]string{
 	http.StatusUnprocessableEntity:          "Unprocessable Content",
 }
 
-// Title is the reason phrase of a status in RFC 9110: "Content Too Large" for 413, "Unprocessable Content" for 422.
-func Title(status int) string {
+// title is the reason phrase of a status in RFC 9110: "Content Too Large" for 413, "Unprocessable Content" for 422.
+func title(status int) string {
 	if title, ok := titles[status]; ok {
 		return title
 	}

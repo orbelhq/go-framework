@@ -31,7 +31,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = withRequestID(w, r)
 	setDefaultHeaders(w.Header(), r)
 	defer a.recoverPanic(w, r)
-	a.logRequest(w, r, a.dispatch)
+	a.access.ServeHTTP(w, r)
 }
 
 // recoverPanic answers a panic of a handler with a 500 problem, logged with its stack like any internal error.
@@ -89,9 +89,8 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", strings.Join(allow, ", "))
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		err := problem.Newf(http.StatusMethodNotAllowed, "Method %s is not allowed on %q.", r.Method, path)
-		err.Headers = map[string]string{"Allow": strings.Join(allow, ", ")}
-		a.writeError(w, r, err)
+		a.writeError(w, r, problem.Newf(http.StatusMethodNotAllowed, "Method %s is not allowed on %q.", r.Method, path).
+			WithHeader("Allow", strings.Join(allow, ", ")))
 	}
 }
 
@@ -272,8 +271,5 @@ func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[s
 		return valid, err
 	}
 
-	invalid := problem.New(http.StatusUnprocessableEntity, "The request is invalid.")
-	invalid.Extensions = map[string]any{"errors": errs}
-
-	return nil, invalid
+	return nil, problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors", errs)
 }

@@ -64,7 +64,7 @@ func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 	want(t, response, http.StatusOK, body("data.name", "Ada"), body("data.rank", 2))
 	path, _ := jsonPath(t, response, "data.path").(string)
 
-	if !strings.HasPrefix(path, "uploads/avatars/") || !strings.HasSuffix(path, ".png") || len(path) != 36 {
+	if !strings.HasPrefix(path, "uploads/avatars/") || !strings.HasSuffix(path, ".png") || len(path) != 46 {
 		t.Fatalf("path = %q", path)
 	}
 

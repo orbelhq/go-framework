@@ -53,3 +53,28 @@ func TestDeprecateWithoutSunset(t *testing.T) {
 func day(year int, month time.Month, d int) time.Time {
 	return time.Date(year, month, d, 0, 0, 0, 0, time.UTC)
 }
+
+func TestAWrongVersionPanicsWhenDeclared(t *testing.T) {
+	noRoutes := func(*orbel.Router, *orbel.App) {}
+
+	for name, declare := range map[string]func(app *orbel.App){
+		"version 0":           func(app *orbel.App) { app.Version(0, noRoutes) },
+		"version taken":       func(app *orbel.App) { app.Version(1, noRoutes) },
+		"unknown deprecation": func(app *orbel.App) { app.Deprecate(3, day(2026, time.December, 20), time.Time{}) },
+		"sunset before since": func(app *orbel.App) {
+			app.Deprecate(1, day(2026, time.December, 20), day(2026, time.December, 19))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := built(t, api)
+
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s did not panic", name)
+				}
+			}()
+
+			declare(app)
+		})
+	}
+}

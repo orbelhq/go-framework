@@ -41,6 +41,11 @@ func New(tb testing.TB, build func(orbel.Config) (*orbel.App, error)) *Client {
 	return &Client{tb: tb, app: app}
 }
 
+// App is the API the client sends its requests to, to reach its storage, its cache or its sessions in a test.
+func (c *Client) App() *orbel.App {
+	return c.app
+}
+
 // Config is the configuration of .env and the environment, with the storage, the uploads and the cache in
 // temporary folders that are removed after the test.
 func Config(tb testing.TB) orbel.Config {
@@ -156,7 +161,14 @@ func (c *Client) Request(method, path string, body any, headers ...string) *Resp
 	return c.send(request, headers)
 }
 
+// send sends the request with the headers, given in pairs: an odd number fails the test.
 func (c *Client) send(request *http.Request, headers []string) *Response {
+	c.tb.Helper()
+
+	if len(headers)%2 != 0 {
+		c.tb.Fatalf("%s %s: the headers come in pairs, name then value: %q", request.Method, request.URL, headers)
+	}
+
 	for i := 0; i+1 < len(headers); i += 2 {
 		request.Header.Set(headers[i], headers[i+1])
 	}
