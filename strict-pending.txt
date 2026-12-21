@@ -37,11 +37,9 @@ console/serve_test.go
 console/signal_unix_test.go
 console/version.go
 console/version_test.go
-database/database.go
 database/database_internal_test.go
 database/database_test.go
 database/dialect_test.go
-database/migrate.go
 database/migrate_test.go
 declaration_test.go
 deprecation_test.go
@@ -63,7 +61,6 @@ mcp_test.go
 middleware_test.go
 openapi_test.go
 orbel_test.go
-orbeltest/orbeltest.go
 orbeltest/orbeltest_test.go
 problem/problem_test.go
 proxy_internal_test.go

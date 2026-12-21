@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,13 @@ func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) 
 	return applied, errors.Join(err, db.Close())
 }
 
+// migrator applies the migration files of dir to the database.
+type migrator struct {
+	db      *sql.DB
+	dialect Dialect
+	dir     string
+}
+
 // Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the
 // names of the files it applied. On MySQL, a CREATE, ALTER or DROP commits at once, inside a transaction too: a file
 // that fails halfway keeps the statements before the one that failed and is not recorded. Its error says so; undo
@@ -48,21 +56,43 @@ func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, dir string) ([]st
 		return nil, err
 	}
 
-	applied := []string{}
+	return migrator{db: db, dialect: dialect, dir: dir}.applyAll(ctx, pendingNames(status))
+}
 
-	for _, migration := range status {
-		if migration.AppliedAt != "" {
-			continue
-		}
+// pendingNames are the names of the migrations not applied yet, in name order.
+func pendingNames(status []Migration) []string {
+	pending := slices.DeleteFunc(slices.Clone(status), func(migration Migration) bool {
+		return migration.AppliedAt != ""
+	})
+	names := make([]string, len(pending))
 
-		if err := apply(ctx, db, dialect, dir, migration.Name); err != nil {
-			return applied, err
-		}
-
-		applied = append(applied, migration.Name)
+	for i, migration := range pending {
+		names[i] = migration.Name
 	}
 
-	return applied, nil
+	return names
+}
+
+// applyAll applies the files in order, stops at the first that fails, and returns the names of those it applied.
+func (m migrator) applyAll(ctx context.Context, names []string) ([]string, error) {
+	var err error
+
+	count := 0
+
+	for ; count < len(names) && err == nil; count++ {
+		err = m.apply(ctx, names[count])
+	}
+
+	return appliedOf(names, count, err), err
+}
+
+// appliedOf are the names of the files applied, the count tried less the one that failed.
+func appliedOf(names []string, count int, err error) []string {
+	if err != nil {
+		count--
+	}
+
+	return append([]string{}, names[:count]...)
 }
 
 // Status lists the files of dir in name order, with when each was applied.
@@ -77,29 +107,39 @@ func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
 		return nil, err
 	}
 
+	return withDates(names, done), nil
+}
+
+// withDates are the migrations of the names, with when each was applied.
+func withDates(names []string, done map[string]string) []Migration {
 	migrations := make([]Migration, len(names))
 
 	for i, name := range names {
 		migrations[i] = Migration{Name: name, AppliedAt: done[name]}
 	}
 
-	return migrations, nil
+	return migrations
 }
 
 // migrationFiles are the names of the .sql files of dir, in name order; none when dir does not exist.
 func migrationFiles(dir string) ([]string, error) {
 	root, err := os.OpenRoot(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-
 	if err != nil {
-		return nil, err
+		return nil, ignoreMissing(err)
 	}
 
 	names, err := fs.Glob(root.FS(), "*.sql")
 
 	return names, errors.Join(err, root.Close())
+}
+
+// ignoreMissing is the error, nil for a folder that does not exist.
+func ignoreMissing(err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	return err
 }
 
 // NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
@@ -108,21 +148,9 @@ func NewMigration(dir, name string) (string, error) {
 		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
 	}
 
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return "", err
-	}
-
-	names, err := migrationFiles(dir)
+	next, err := nextNumber(dir)
 	if err != nil {
 		return "", err
-	}
-
-	next := 1
-
-	for _, existing := range names {
-		prefix, _, _ := strings.Cut(existing, "_")
-		number, _ := strconv.Atoi(prefix)
-		next = max(next, number+1)
 	}
 
 	file := filepath.Join(dir, fmt.Sprintf("%04d_%s.sql", next, name))
@@ -132,13 +160,33 @@ func NewMigration(dir, name string) (string, error) {
 	return file, os.WriteFile(file, []byte(content), 0o600)
 }
 
-func apply(ctx context.Context, db *sql.DB, dialect Dialect, dir, name string) error {
-	content, err := read(dir, name)
-	if err != nil {
-		return err
+// nextNumber is the number of the next migration of dir, which it creates if needed.
+func nextNumber(dir string) (int, error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return 0, err
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	names, err := migrationFiles(dir)
+
+	return nextAfter(names), err
+}
+
+// nextAfter is the number after the largest prefix of the names, 1 for none.
+func nextAfter(names []string) int {
+	next := 1
+
+	for _, existing := range names {
+		prefix, _, _ := strings.Cut(existing, "_")
+		number, _ := strconv.Atoi(prefix)
+		next = max(next, number+1)
+	}
+
+	return next
+}
+
+// apply runs a migration file and records it, in one transaction.
+func (m migrator) apply(ctx context.Context, name string) error {
+	tx, content, err := m.begin(ctx, name)
 	if err != nil {
 		return err
 	}
@@ -146,17 +194,40 @@ func apply(ctx context.Context, db *sql.DB, dialect Dialect, dir, name string) e
 	// Once committed, the rollback does nothing.
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
-		return failed(dialect, name, err)
-	}
-
-	if _, err := tx.ExecContext(ctx, insertMigration(dialect), name, time.Now().UTC().Format(time.DateTime)); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+	if err := m.run(ctx, tx, name, content); err != nil {
+		return err
 	}
 
 	return tx.Commit()
 }
 
+// begin reads a migration file and starts its transaction.
+func (m migrator) begin(ctx context.Context, name string) (*sql.Tx, []byte, error) {
+	content, err := read(m.dir, name)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	tx, err := m.db.BeginTx(ctx, nil)
+
+	return tx, content, err
+}
+
+// run runs the statements of the file, then records it in the migrations table.
+func (m migrator) run(ctx context.Context, tx *sql.Tx, name string, content []byte) error {
+	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
+		return failed(m.dialect, name, err)
+	}
+
+	appliedAt := time.Now().UTC().Format(time.DateTime)
+	if _, err := tx.ExecContext(ctx, insertMigration(m.dialect), name, appliedAt); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	return nil
+}
+
+// appliedAt reads when each migration was applied, from the migrations table, which it creates if needed.
 func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 	if _, err := db.ExecContext(ctx, createMigrations); err != nil {
 		return nil, err
@@ -169,19 +240,30 @@ func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
 
 	defer func() { _ = rows.Close() }()
 
+	return scanApplied(rows)
+}
+
+// scanApplied reads the rows of the migrations table, until one fails.
+func scanApplied(rows *sql.Rows) (map[string]string, error) {
 	done := map[string]string{}
 
-	for rows.Next() {
-		var name, at string
+	var err error
 
-		if err := rows.Scan(&name, &at); err != nil {
-			return nil, err
-		}
-
-		done[name] = at
+	for err == nil && rows.Next() {
+		err = scanMigration(rows, done)
 	}
 
-	return done, rows.Err()
+	return done, errors.Join(err, rows.Err())
+}
+
+// scanMigration reads one row of the migrations table into done.
+func scanMigration(rows *sql.Rows, done map[string]string) error {
+	var name, at string
+
+	err := rows.Scan(&name, &at)
+	done[name] = at
+
+	return err
 }
 
 // failed is the error of a migration file that fails. On MySQL, it tells that the CREATE, ALTER or DROP before the

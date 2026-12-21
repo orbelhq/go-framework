@@ -87,6 +87,15 @@ func (c *Client) Patch(path string, body any, headers ...string) *Response {
 func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 	c.tb.Helper()
 
+	body, contentType := formBody(form)
+	request := httptest.NewRequestWithContext(c.tb.Context(), http.MethodPost, path, body)
+	request.Header.Set("Content-Type", contentType)
+
+	return c.send(request, headers)
+}
+
+// formBody encodes the form as multipart/form-data and returns it with its content type.
+func formBody(form Form) (*bytes.Buffer, string) {
 	var body bytes.Buffer
 
 	writer := multipart.NewWriter(&body)
@@ -97,10 +106,7 @@ func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 
 	_ = writer.Close()
 
-	request := httptest.NewRequestWithContext(c.tb.Context(), http.MethodPost, path, &body)
-	request.Header.Set("Content-Type", writer.FormDataContentType())
-
-	return c.send(request, headers)
+	return &body, writer.FormDataContentType()
 }
 
 // Form is the body of PostForm: a string per text field, a File per file.
@@ -141,24 +147,29 @@ func (c *Client) Delete(path string, headers ...string) *Response {
 func (c *Client) Request(method, path string, body any, headers ...string) *Response {
 	c.tb.Helper()
 
-	var content io.Reader = http.NoBody
-
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			c.tb.Fatalf("cannot encode the body: %v", err)
-		}
-
-		content = bytes.NewReader(encoded)
-	}
-
-	request := httptest.NewRequestWithContext(c.tb.Context(), method, path, content)
+	request := httptest.NewRequestWithContext(c.tb.Context(), method, path, c.encode(body))
 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 
 	return c.send(request, headers)
+}
+
+// encode returns body as JSON, or no body when it is nil; a body that JSON cannot encode fails the test.
+func (c *Client) encode(body any) io.Reader {
+	c.tb.Helper()
+
+	if body == nil {
+		return http.NoBody
+	}
+
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		c.tb.Fatalf("cannot encode the body: %v", err)
+	}
+
+	return bytes.NewReader(encoded)
 }
 
 // send sends the request with the headers, given in pairs: an odd number fails the test.

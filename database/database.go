@@ -39,29 +39,48 @@ func OpenForMigrations(ctx context.Context, databaseURL string) (*sql.DB, Dialec
 }
 
 func open(ctx context.Context, databaseURL string, statements bool) (*sql.DB, Dialect, error) {
+	address, dialect, err := parseURL(databaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	db, err := connect(ctx, drivers[dialect], source(address, dialect, statements))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return db, dialect, nil
+}
+
+// parseURL reads DATABASE_URL and the dialect of its scheme.
+func parseURL(databaseURL string) (*url.URL, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
 		return nil, nil, fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
 	}
 
 	dialect, ok := schemes[address.Scheme]
-
 	if !ok {
 		const known = "sqlite:, postgres:// or mysql://"
 
 		return nil, nil, fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
 	}
 
-	db, err := sql.Open(drivers[dialect], source(address, dialect, statements))
+	return address, dialect, nil
+}
+
+// connect opens the data source with the driver, and checks that the database answers.
+func connect(ctx context.Context, driver, source string) (*sql.DB, error) {
+	db, err := sql.Open(driver, source)
 	if err != nil {
-		return nil, nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, drivers[dialect])
+		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}
 
 	if err := db.PingContext(ctx); err != nil {
-		return nil, nil, errors.Join(fmt.Errorf("orbel: the database of DATABASE_URL does not answer: %w", err), db.Close())
+		return nil, errors.Join(fmt.Errorf("orbel: the database of DATABASE_URL does not answer: %w", err), db.Close())
 	}
 
-	return db, dialect, nil
+	return db, nil
 }
 
 // source is the data source name that the driver of the dialect reads; statements allows several statements in a
@@ -91,20 +110,28 @@ func sqliteSource(address *url.URL) string {
 
 // mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.
 func mysqlSource(address *url.URL, statements bool) string {
-	host := address.Host
-
-	if address.Port() == "" {
-		host = net.JoinHostPort(address.Hostname(), "3306")
-	}
-
 	query := address.Query()
 	query.Set("parseTime", "true")
 	query.Set("multiStatements", strconv.FormatBool(statements))
-	user := address.User.Username()
 
-	if password, ok := address.User.Password(); ok {
-		user += ":" + password
+	return fmt.Sprintf("%s@tcp(%s)%s?%s", credentials(address.User), mysqlHost(address), address.Path, query.Encode())
+}
+
+// mysqlHost is the host and port of the URL, on port 3306 when it has none.
+func mysqlHost(address *url.URL) string {
+	if address.Port() == "" {
+		return net.JoinHostPort(address.Hostname(), "3306")
 	}
 
-	return fmt.Sprintf("%s@tcp(%s)%s?%s", user, host, address.Path, query.Encode())
+	return address.Host
+}
+
+// credentials is user, or user:password, of the URL.
+func credentials(user *url.Userinfo) string {
+	password, ok := user.Password()
+	if !ok {
+		return user.Username()
+	}
+
+	return user.Username() + ":" + password
 }
