@@ -3,6 +3,10 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## From 0.12 to 1.0
+
+Update the core in `go.mod` to `v1.0.0` (`go get github.com/orbelhq/go-framework@v1.0.0`). Nothing else changes.
+
 ## From 0.11 to 0.12
 
 Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framework@v0.12.0`), then:

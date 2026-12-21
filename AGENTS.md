@@ -62,8 +62,8 @@ These cannot be checked by a tool; the reviewer refuses the pull request.
   `noun`) and the standard library; the root package `orbel` ties them together; `console` and `orbeltest` build on
   it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read it before a
   change and update it when a package or an extension point changes.
-- Export only what a project uses; the rest goes under `internal/`. A break before 1.0 is listed in
-  [UPGRADE.md](UPGRADE.md); from 1.0 an exported name cannot change before 2.0 ([RELEASES.md](RELEASES.md)).
+- Export only what a project uses; the rest goes under `internal/`. An exported name cannot change before
+  2.0 ([RELEASES.md](RELEASES.md)); a deprecation is listed in [UPGRADE.md](UPGRADE.md).
 
 ## Code
 
@@ -91,7 +91,7 @@ These cannot be checked by a tool; the reviewer refuses the pull request.
 - Everything else is native Go: API, names, CLI, validation syntax, error handling. Never port code from another core
   or cite it as a reference.
 - Code, comments and messages in English. Commits follow Conventional Commits; a pull request holds exactly one
-  commit (the `Single commit` check). Fixes and features go to `0.x`; breaking changes to `main` once 1.0 is out.
+  commit (the `Single commit` check). Fixes and features go to `1.x`; breaking changes to `main`.
 
 ## Before you hand back
 

@@ -4,7 +4,7 @@
 # refuses the linter directives in Go files.
 set -u
 
-base=${BASE:-origin/0.x}
+base=${BASE:-origin/1.x}
 status=0
 exclusions=$(grep -nE '^[[:space:]]*(exclusions|exclude[a-z-]*|skip-files|skip-dirs|disable[a-z-]*):' .golangci.yml || true)
 
