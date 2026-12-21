@@ -1,6 +1,7 @@
 package console_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -91,7 +92,24 @@ func TestMigrationErrorsExitWithTheirCode(t *testing.T) {
 func TestMigrateNeedsADatabase(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	if out, _ := run(t, []string{"migrate"}, nil); !strings.HasPrefix(out, "No database: set DATABASE_URL") {
+	if out, _ := run(t, []string{"migrate"}, nil); !strings.HasPrefix(out, "no database: set DATABASE_URL") {
 		t.Errorf("migrate = %s", out)
+	}
+}
+
+func TestAMigrationThatFailsListsTheOnesAppliedBeforeIt(t *testing.T) {
+	migration(t)
+	file(t, "database/migrations/0002_broken.sql", "CREATE TABLE nope (;")
+
+	var printed struct {
+		Applied []string `json:"applied"`
+		Error   string   `json:"error"`
+	}
+
+	out, code := run(t, []string{"migrate", "-json"}, nil)
+
+	if err := json.Unmarshal([]byte(out), &printed); err != nil || code != 1 || len(printed.Applied) != 1 ||
+		!strings.HasPrefix(printed.Error, "0002_broken.sql") {
+		t.Errorf("migrate -json = %d %s", code, out)
 	}
 }

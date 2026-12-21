@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"io"
 	"slices"
 	"strings"
 
@@ -14,7 +15,8 @@ import (
 // devTools are the commands that orbel mcp gives to the AI agents that write the project.
 var devTools = []string{"routes", "openapi", "check"}
 
-func runMCP(ctx context.Context, c *cli) int {
+// runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.
+func runMCP(ctx context.Context, c *cli) (result, error) {
 	server := mcp.Server{Version: orbel.Version, Tools: consoleTools{c}}
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(nil, 1<<20)
@@ -25,12 +27,12 @@ func runMCP(ctx context.Context, c *cli) int {
 			continue
 		}
 
-		if code := c.print(response); code != 0 {
-			return code
+		if err := c.encode(response); err != nil {
+			return nil, err
 		}
 	}
 
-	return 0
+	return nil, scanner.Err()
 }
 
 // consoleTools runs commands of the console as tools, with -json.
@@ -61,7 +63,7 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 	var out bytes.Buffer
 
 	args := append(strings.Fields(name), "-json")
-	code := newCLI(t.console.app, args, &out, t.console.runner).Run(ctx)
+	code := newCLI(t.console.app, args, &out, io.Discard, t.console.runner).Run(ctx)
 
 	return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
 }

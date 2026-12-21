@@ -105,7 +105,7 @@ func TestListAndUnknownCommands(t *testing.T) {
 
 	out, code := run(t, []string{"list", "-json"}, nil)
 
-	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
+	if code != 0 || !strings.HasPrefix(out, `{"version":"`) || !strings.Contains(out, `"commands":[{"name":`) {
 		t.Errorf("list -json = %s", out)
 	}
 
@@ -170,5 +170,54 @@ func TestACommandShowsItsFlagsWithH(t *testing.T) {
 
 	if code != 0 || !strings.Contains(out, "-output") || !strings.Contains(out, "-json") {
 		t.Errorf("openapi -h = %d %s", code, out)
+	}
+}
+
+// streams runs the command and returns what it wrote to the output and to the error output.
+func streams(t *testing.T, args []string) (stdout, stderr string, code int) {
+	t.Helper()
+
+	var out, errs bytes.Buffer
+
+	console := console.New(built(t, app), args, &out, nil)
+	console.SetErrors(&errs)
+	code = console.Run(t.Context())
+
+	return out.String(), errs.String(), code
+}
+
+func TestAnErrorGoesToTheErrorOutput(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	stdout, stderr, code := streams(t, []string{"migrate"})
+	if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "no database") {
+		t.Errorf("migrate = %d, out %q, errors %q", code, stdout, stderr)
+	}
+
+	stdout, stderr, code = streams(t, []string{"nope"})
+	if code != 2 || stdout != "" || !strings.Contains(stderr, `unknown command "nope"`) {
+		t.Errorf("nope = %d, out %q, errors %q", code, stdout, stderr)
+	}
+
+	stdout, stderr, code = streams(t, []string{"openapi", "-nope"})
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "flag provided but not defined") {
+		t.Errorf("openapi -nope = %d, out %q, errors %q", code, stdout, stderr)
+	}
+}
+
+func TestWithJSONAnErrorIsAJSONObject(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for args, want := range map[string]int{"migrate -json": 1, "make migration -json": 2} {
+		stdout, stderr, code := streams(t, strings.Fields(args))
+
+		var printed struct {
+			Error string `json:"error"`
+		}
+
+		if err := json.Unmarshal([]byte(stdout), &printed); err != nil || printed.Error == "" || stderr != "" ||
+			code != want {
+			t.Errorf("%s = %d, out %q, errors %q, want %d and {\"error\": ...}", args, code, stdout, stderr, want)
+		}
 	}
 }

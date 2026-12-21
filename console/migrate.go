@@ -3,6 +3,7 @@ package console
 import (
 	"cmp"
 	"context"
+	"errors"
 
 	"github.com/orbelhq/go-framework/database"
 )
@@ -10,91 +11,87 @@ import (
 // migrations is the folder of the .sql migrations of a project.
 const migrations = "database/migrations"
 
-func runMigrate(ctx context.Context, c *cli) int {
+// migrated is the result of orbel migrate: the migrations applied, before the one that failed if any.
+type migrated struct {
+	Applied []string `json:"applied"`
+}
+
+func (m migrated) text() string {
+	if len(m.Applied) == 0 {
+		return lines("Nothing to migrate.")
+	}
+
+	applied := make([]string, len(m.Applied))
+
+	for i, name := range m.Applied {
+		applied[i] = "Applied: " + name
+	}
+
+	return lines(applied...)
+}
+
+func runMigrate(ctx context.Context, c *cli) (result, error) {
 	if c.app.DB() == nil {
-		return c.noDatabase()
+		return nil, errNoDatabase
 	}
 
 	applied, err := database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations)
-	if err != nil {
-		c.listApplied(applied)
-		c.line("%v", err)
-
-		return 1
+	if err != nil && len(applied) == 0 {
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string][]string{"applied": applied})
-	}
-
-	if len(applied) == 0 {
-		c.line("Nothing to migrate.")
-	}
-
-	c.listApplied(applied)
-
-	return 0
+	return migrated{Applied: applied}, err
 }
 
-// listApplied shows the migrations that were applied.
-func (c *cli) listApplied(applied []string) {
-	for _, name := range applied {
-		c.line("Applied: %s", name)
-	}
+// migrationStatus is the result of orbel migrate status.
+type migrationStatus struct {
+	Migrations []database.Migration `json:"migrations"`
 }
 
-func runMigrateStatus(ctx context.Context, c *cli) int {
+func (m migrationStatus) text() string {
+	rows := [][]string{{"MIGRATION", "APPLIED AT"}}
+
+	for _, migration := range m.Migrations {
+		rows = append(rows, []string{migration.Name, cmp.Or(migration.AppliedAt, "pending")})
+	}
+
+	return table(rows)
+}
+
+func runMigrateStatus(ctx context.Context, c *cli) (result, error) {
 	if c.app.DB() == nil {
-		return c.noDatabase()
+		return nil, errNoDatabase
 	}
 
 	status, err := database.Status(ctx, c.app.DB(), migrations)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string][]database.Migration{"migrations": status})
-	}
-
-	rows := [][]string{{"MIGRATION", "APPLIED AT"}}
-
-	for _, migration := range status {
-		rows = append(rows, []string{migration.Name, cmp.Or(migration.AppliedAt, "pending")})
-	}
-
-	c.table(rows)
-
-	return 0
+	return migrationStatus{Migrations: status}, nil
 }
 
-func runMakeMigration(_ context.Context, c *cli) int {
-	if len(c.args) == 0 {
-		c.line("Usage: orbel make migration <name>, such as create_posts")
+// created is the result of a command that creates one file.
+type created struct {
+	Created string `json:"created"`
+}
 
-		return 2
+func (c created) text() string {
+	return lines("Created: " + c.Created)
+}
+
+func runMakeMigration(_ context.Context, c *cli) (result, error) {
+	if len(c.args) == 0 {
+		return nil, usage("usage: orbel make migration <name>, such as create_posts")
 	}
 
 	file, err := database.NewMigration(migrations, c.args[0])
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string]string{"created": file})
-	}
-
-	c.line("Created: %s", file)
-
-	return 0
+	return created{Created: file}, nil
 }
 
-func (c *cli) noDatabase() int {
-	c.line("No database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite.")
-
-	return 1
-}
+// errNoDatabase is the error of a command that needs DATABASE_URL.
+var errNoDatabase = errors.New("no database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite")

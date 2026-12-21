@@ -166,7 +166,7 @@ func TestMakeResourceRefusesRoutesThatAreNotGo(t *testing.T) {
 	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tbroken(\n}\n")
 
 	if out, code := run(t, []string{"make", "resource", "Tag", "name:string"}, nil); code != 1 ||
-		!strings.HasPrefix(out, "routes/v1.go: ") {
+		!strings.HasPrefix(out, "routes/v1.go:5:1: ") {
 		t.Errorf("make resource on broken routes = %d %s", code, out)
 	}
 }
@@ -178,7 +178,7 @@ func TestMakeAPIRefusesARoutesFileThatIsNotGo(t *testing.T) {
 	file(t, "openapi.json", `{"openapi": "3.1.0", "paths": {"/v2/orders": {"post": {"requestBody": {"content": `+
 		`{"application/json": {"schema": {"properties": {"email": {"type": "string"}}}}}}}}}}`)
 
-	if out, code := run(t, []string{"make", "api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go: ") {
+	if out, code := run(t, []string{"make", "api"}, nil); code != 1 || !strings.Contains(out, "routes/api.go:6:1: ") {
 		t.Errorf("make api on a broken routes/api.go = %d %s", code, out)
 	}
 }
@@ -202,7 +202,7 @@ func TestACommandNeedsToOpenTheProjectFolder(t *testing.T) {
 
 	code := console.New(application, []string{"list"}, &out, nil).Run(t.Context())
 
-	if code != 1 || !strings.Contains(out.String(), "Cannot open the folder of the project") {
+	if code != 1 || !strings.Contains(out.String(), "cannot open the folder of the project") {
 		t.Errorf("list = %d %s", code, out.String())
 	}
 }

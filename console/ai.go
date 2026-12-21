@@ -11,21 +11,22 @@ import (
 // skillTargets are the folders where the agents read the skills of .ai/skills.
 var skillTargets = []string{".claude/skills", ".agents/skills"}
 
-func runAIInstall(_ context.Context, c *cli) int {
+// installed is the result of orbel ai install.
+type installed struct {
+	Files []string `json:"files"`
+}
+
+func (i installed) text() string {
+	return lines(fmt.Sprintf("Installed %d skill files in %s.", len(i.Files), strings.Join(skillTargets, " and ")))
+}
+
+func runAIInstall(_ context.Context, c *cli) (result, error) {
 	files, err := c.project.installSkills(".ai/skills")
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string][]string{"files": files})
-	}
-
-	c.line("Installed %d skill files in %s.", len(files), strings.Join(skillTargets, " and "))
-
-	return 0
+	return installed{Files: files}, nil
 }
 
 // installSkills copies every file of source to each target, replacing the older copies.

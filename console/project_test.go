@@ -125,3 +125,23 @@ func TestComposeCommandsRunDockerCompose(t *testing.T) {
 		}
 	}
 }
+
+func TestAboutShowsDebugAsYes(t *testing.T) {
+	debug := built(t, func(cfg orbel.Config) (*orbel.App, error) {
+		cfg.Debug = true
+
+		return app(cfg)
+	})
+
+	if out, code := runOn(t, debug, []string{"about"}, nil); code != 0 || !strings.Contains(out, "debug        yes") {
+		t.Errorf("about = %d %s", code, out)
+	}
+}
+
+func TestAComposeCommandThatPassesShowsItsOutput(t *testing.T) {
+	passing := func(*exec.Cmd) (string, int) { return "started\n", 0 }
+
+	if out, code := run(t, []string{"up", "-json"}, passing); code != 0 || out != `{"output":"started\n"}`+"\n" {
+		t.Errorf("up -json = %d %s", code, out)
+	}
+}
