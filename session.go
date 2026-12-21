@@ -86,9 +86,19 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 	return &Session{Token: token, Data: data}, nil
 }
 
+// Rotate gives the session a new token and ends the old one, for example after a login or a change of password:
+// a token that leaked before stops working. Give the new token, or the new cookie, to the client.
+func (s *Sessions) Rotate(ctx context.Context, session *Session) (*Session, error) {
+	if err := s.End(ctx, session); err != nil {
+		return nil, err
+	}
+
+	return s.Start(ctx, session.Data)
+}
+
 // End ends a session, for example on logout: its token stops working.
-func (s *Sessions) End(ctx context.Context, token string) error {
-	return s.cache.Delete(ctx, sessionKey(token))
+func (s *Sessions) End(ctx context.Context, session *Session) error {
+	return s.cache.Delete(ctx, sessionKey(session.Token))
 }
 
 func sessionKey(token string) string {

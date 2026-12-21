@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/noun"
@@ -91,6 +92,42 @@ func (s *Store[T]) Get(ctx context.Context, id int) (T, error) {
 	row, err := s.table.Find(ctx, id)
 
 	return s.model(id, row, err)
+}
+
+// FindMany returns the models of the ids that exist, by id, in one read of the table: the authors of a page of
+// books without a query per book.
+func (s *Store[T]) FindMany(ctx context.Context, ids []int) (map[int]T, error) {
+	rows, err := s.table.FindMany(ctx, slices.Compact(slices.Sorted(slices.Values(ids))))
+
+	if err != nil {
+		return nil, err
+	}
+
+	models := make(map[int]T, len(rows))
+
+	for _, row := range rows {
+		id, _ := row["id"].(int)
+
+		if models[id], err = s.hydrate(row); err != nil {
+			return nil, err
+		}
+	}
+
+	return models, nil
+}
+
+// First returns the first model equal to every field of the filter, sorted by its "sort" field, and whether there
+// is one: the user of an email, to sign in.
+func (s *Store[T]) First(ctx context.Context, filter any) (T, bool, error) {
+	page, err := s.Paginate(ctx, Page{Number: 1, Size: 1}, filter)
+
+	if err != nil || len(page.Items) == 0 {
+		var zero T
+
+		return zero, false, err
+	}
+
+	return page.Items[0], true, nil
 }
 
 // Create stores a model from the values, such as the CreateParams of a route, and returns it with its id.

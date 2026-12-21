@@ -46,6 +46,7 @@ type App struct {
 	seeds       []func(ctx context.Context, seed *data.Seeder)
 	chain       http.Handler
 	proxies     []netip.Prefix
+	throttles   int
 }
 
 // New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of

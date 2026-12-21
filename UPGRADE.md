@@ -13,6 +13,7 @@ Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framewor
   input struct and `Route.MCP()` instead.
 - `Route.Describe()` returns a `Description` (`Summary`, `Handler`, `Rules`) instead of three values.
 - `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `data.NewStore[T]`.
+- `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions.End(ctx, r.Session())`.
 - `database.Create` is now `database.NewMigration`.
 - `console.New`, `console.Console` and `console.Runner` are no longer exported: `console.Run` is the command.
 - A table of a model ending in `y` after a consonant, or in `s`, `x`, `z`, `ch` or `sh`, takes the English plural:

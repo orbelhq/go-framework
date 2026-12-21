@@ -186,22 +186,7 @@ func addRoutes(version int, call string) error {
 
 // newVersion is the code of a new version, which it registers in routes/api.go after the last version.
 func newVersion(version int) ([]byte, error) {
-	api, err := os.ReadFile("routes/api.go")
-
-	if err != nil {
-		return nil, err
-	}
-
-	last := bytes.LastIndex(api, []byte("app.Version("))
-
-	if last < 0 {
-		return nil, errors.New("routes/api.go has no app.Version(...) line")
-	}
-
-	end := last + bytes.IndexByte(api[last:], '\n') + 1
-	line := fmt.Sprintf("\tapp.Version(%d, V%d)\n", version, version)
-
-	if err := writeGo("routes/api.go", slices.Concat(api[:end], []byte(line), api[end:])); err != nil {
+	if err := registerVersion(version); err != nil {
 		return nil, err
 	}
 

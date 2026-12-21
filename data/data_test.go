@@ -20,6 +20,7 @@ type Book struct {
 }
 
 type bookFilter struct {
+	Title string  `json:"title,omitempty"`
 	Price float64 `json:"price,omitempty"`
 	Sort  string  `json:"sort,omitempty"`
 }

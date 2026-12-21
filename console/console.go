@@ -89,6 +89,8 @@ func commands() []command {
 		{"routes", "List the routes by version, with their rules and handler", runRoutes},
 		{"serve", "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", runServe},
 		{"up", "Start the API and its services with Docker (docker compose up)", compose("up")},
+		{"version:deprecate", "Deprecate an API version: version:deprecate 1 --sunset=2027-07-01", runVersionDeprecate},
+		{"version:new", "Start the next API version: copy the last routes/vN.go to routes/vN+1.go", runVersionNew},
 	}
 }
 
