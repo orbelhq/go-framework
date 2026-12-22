@@ -7,9 +7,9 @@ Patch releases never need one.
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change.
 
-`orbel make resource` and `orbel make api` write the routes of a new domain in `routes/v1.go` and its test in
-`tests/feature/`. To give the older domains the same layout, move the function of `routes/<package>.go` to
-`routes/v1.go`, and the tests of `internal/<package>/interfaces/` to `tests/feature/`, with `users.Response` and
+`orbel make resource` and `orbel make api` write the test of a new domain beside its façade,
+`internal/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of
+`internal/<package>/interfaces/` there, in the package `<package>_test`, with `users.Response` and
 `users.CreateParams` of the façade in place of the names of the layers.
 
 ## From 1.0 to 1.1
