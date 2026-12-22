@@ -1,4 +1,4 @@
-// Package store stores models in tables: a JSON file per table, enough to prototype without a database, or the
+// Package store stores models in tables: a JSON file per table, enough to start without a database, or the
 // tables of a SQL database.
 package store
 

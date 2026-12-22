@@ -1,4 +1,4 @@
-// Package orbel is a micro framework to design and serve JSON APIs in minutes: versioned routes, validation,
+// Package orbel is a framework for JSON APIs that are built to run in production: versioned routes, validation,
 // typed inputs and responses, and errors as RFC 9457 problem details.
 package orbel
 

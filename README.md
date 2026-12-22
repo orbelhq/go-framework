@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>Ship APIs at the speed of thought.</strong></p>
+<p align="center"><strong>Production APIs, domain by domain.</strong></p>
 
 <p align="center">
   <a href="https://github.com/orbelhq/go-framework/actions/workflows/ci.yml"><img src="https://github.com/orbelhq/go-framework/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -18,9 +18,13 @@
 > **Note:** This repository holds the core of Orbel for Go. To build an API, start from the skeleton,
 > [orbelhq/go](https://github.com/orbelhq/go).
 
-Orbel is a small, open source framework for building JSON APIs. You write one line per endpoint and a typed handler;
-Orbel validates the input, shapes the response, formats every error and documents the route. It follows the same design
-in PHP, Go, Node.js and Rust, and keeps the idioms of each language.
+Orbel is an open source framework for JSON APIs that are built to run in production. Each business domain
+is a module of its own, with a façade and four layers, and `orbel check` refuses the code that crosses them.
+
+You write one line per endpoint and a typed handler; Orbel validates the input, shapes the response, formats every
+error and documents the route. An application answers JSON only; the one HTML page, `/docs`, is a
+development tool, served in debug only. Orbel follows the same design in PHP, Go, Node.js and Rust, and keeps the
+idioms of each language.
 
 ## Getting Started
 
