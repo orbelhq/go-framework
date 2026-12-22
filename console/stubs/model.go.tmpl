@@ -1,8 +1,7 @@
-// Package {{.Package}} holds everything about {{.Plural}}: the model, its params, its response and the handler of its
-// routes.
-package {{.Package}}
+// Package domain is the model of the {{.Plural}}: it uses no other layer.
+package domain
 
-// {{.Name}} is {{.A}} as it is stored. The API shows it as a Response, its public contract.
+// {{.Name}} is {{.A}} as it is stored. The API shows it as an interfaces.Response, its public contract.
 type {{.Name}} struct {
 	ID int `json:"id"`
 {{- range .Fields}}

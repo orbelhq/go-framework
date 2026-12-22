@@ -3,29 +3,54 @@ version: "2"
 linters:
   default: standard
   enable:
+    - copyloopvar
     - cyclop
+    - depguard
     - dupl
+    - errorlint
     - funlen
     - gocognit
     - gocritic
     - gosec
+    - intrange
     - lll
     - misspell
+    - modernize
     - nestif
+    - noctx
+    - perfsprint
     - revive
+    - thelper
     - unparam
+    - usestdlibvars
   settings:
-    errcheck:
-      exclude-functions:
-        - fmt.Fprintf
-        - fmt.Fprintln
+    # The limits of AGENTS.md, tests included. strictlint (internal/strictlint) checks the nesting, the
+    # constructors and the names, which no linter here checks as strictly.
     cyclop:
-      max-complexity: 10
+      max-complexity: 3
+    depguard:
+      rules:
+        # The code of the core uses the standard library only.
+        code:
+          files: ["$all", "!$test", "!**/orbeltest/*.go"]
+          allow: [$gostd, github.com/orbelhq/go-framework]
+          deny:
+            - pkg: net/http/httptest
+              desc: a test helper, not for the code that serves requests
+        # The tests reach SQLite in this module, and the database servers in servers/.
+        tests:
+          files: ["$test"]
+          allow:
+            - $gostd
+            - github.com/orbelhq/go-framework
+            - modernc.org/sqlite
+            - github.com/go-sql-driver/mysql
+            - github.com/jackc/pgx/v5
     dupl:
-      threshold: 100
+      threshold: 150
     funlen:
-      lines: 30
-      statements: -1
+      lines: 20
+      statements: 8
       ignore-comments: true
     gocognit:
       min-complexity: 15
@@ -42,17 +67,13 @@ linters:
         - name: file-length-limit
           arguments:
             - max: 300
-              skipComments: true
-              skipBlankLines: true
-  exclusions:
-    rules:
-      # orbel check runs a fixed list of commands.
-      - path: console/check\.go
-        text: G204
-
-      - path: _test\.go
-        linters: [dupl, funlen, lll]
 
 formatters:
   enable:
     - gofmt
+
+# Every issue is listed: none hides behind a count.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

@@ -6,184 +6,181 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"log/slog"
-	"net"
+	"iter"
 	"net/http"
-	"os"
-	"os/signal"
-	"strings"
-	"syscall"
-	"time"
+	"slices"
+	"sync"
+	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/cache"
-	"github.com/orbelhq/go-framework/config"
-	"github.com/orbelhq/go-framework/data"
 	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/store"
 )
 
 // Version is the version of Orbel.
-const Version = "0.9.1"
+const Version = "1.1.0"
 
-// App is an Orbel API: its settings, its database, its storage, its cache, its logger and its routes.
+// App is an Orbel API: its configuration, its database, its storage, its cache, its sessions and its routes.
 type App struct {
-	Name     string
-	Env      config.Env
-	Debug    bool
-	DB       *sql.DB
-	Dialect  string
-	Storage  *data.Storage
-	Cache    *cache.Cache
-	Sessions *Sessions
-	Log      *slog.Logger
+	config   Config
+	db       *sql.DB
+	dialect  database.Dialect
+	storage  *store.Storage
+	cache    *cache.Cache
+	sessions *Sessions
 
 	routes      []*Route
+	tree        *node
+	entries     map[string]http.HandlerFunc
+	validator   validation.Validator
+	tools       []*Route
+	toolsByName map[string]*Route
 	middlewares []Middleware
 	deprecated  map[int]deprecation
-	seeds       []func(ctx context.Context, seed *data.Seeder)
-	chain       http.Handler
+	seeds       []func(ctx context.Context, seed *store.Seeder) error
+	// routesHandler is the router inside the middlewares of app.Use, built at its first call. A middleware that
+	// panics when it is built panics again at each request, which answers 500: no request skips a middleware.
+	routesHandler func() http.Handler
+	chainBuilt    atomic.Bool
+	access        http.Handler
+	throttles     map[string]*limiter
+	writes        WriteLocker
+	versions      map[int]bool
 }
 
-// New reads the .env file of the working directory and returns the API. APP_DEBUG=true shows the message of
-// internal errors, unless APP_ENV=production. DATABASE_URL opens the database, and STORAGE_DRIVER=database keeps
-// the tables of the stores in it. It returns an error for a setting that is wrong.
-func New() (*App, error) {
-	env, err := config.Load(".env")
+// New returns the API of the configuration, each empty field given its default: it opens the database of
+// DatabaseURL, if any, and keeps the tables of the stores in it with StoreInDatabase.
+//
+//	cfg, err := orbel.LoadConfig(".env")
+//	app, err := orbel.New(cfg)
+func New(cfg Config) (*App, error) {
+	cfg = cfg.withDefaults()
 
-	if err != nil {
-		return nil, fmt.Errorf("orbel: cannot read .env: %w", err)
-	}
-
-	logger, logErr := newLogger(env.Get("LOG_LEVEL", "info"))
-	lifetime, lifetimeErr := env.Int("SESSION_LIFETIME", 7200)
-
-	if err := errors.Join(logErr, lifetimeErr); err != nil {
+	if err := cfg.check(); err != nil {
 		return nil, err
 	}
 
-	app := &App{
-		Name:    env.Get("APP_NAME", "Orbel API"),
-		Env:     env,
-		Debug:   env.Bool("APP_DEBUG") && env.Get("APP_ENV", "production") != "production",
-		Storage: data.NewStorage(env.Get("STORAGE_PATH", "storage/data")),
-		Cache:   cache.New(env.Get("CACHE_PATH", "storage/cache")),
-		Log:     logger,
-	}
-	app.Sessions = &Sessions{cache: app.Cache, lifetime: time.Duration(lifetime) * time.Second}
-	app.Sessions.cookies = env.Bool("SESSION_COOKIE")
-	app.chain = http.HandlerFunc(app.route)
-
+	app := assemble(cfg)
 	if err := app.useDatabase(); err != nil {
 		return nil, err
 	}
 
+	app.validator = validation.Validator{Unique: app.storage.Unique, Exists: app.storage.Exists}
+
 	return app, nil
 }
 
-// useDatabase opens DATABASE_URL, if set, and stores the tables in it with STORAGE_DRIVER=database.
-func (a *App) useDatabase() error {
-	if databaseURL := a.Env.Get("DATABASE_URL", ""); databaseURL != "" {
-		db, dialect, err := database.Open(databaseURL)
-
-		if err != nil {
-			return err
-		}
-
-		a.DB, a.Dialect = db, dialect
+// assemble is the API of a checked configuration, without its database.
+func assemble(cfg Config) *App {
+	app := &App{
+		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
+		throttles: map[string]*limiter{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
+		writes: cmp.Or[WriteLocker](cfg.WriteLocker, newWriteLocks()),
 	}
+	app.sessions = &Sessions{
+		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),
+		lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
+	}
+	app.routesHandler = sync.OnceValue(app.wrapRoutes)
+	app.entries = app.builtins()
+	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
 
-	if a.Env.Get("STORAGE_DRIVER", "json") != "database" {
+	return app
+}
+
+// useDatabase opens DatabaseURL, if set, and stores the tables in it with StoreInDatabase.
+func (a *App) useDatabase() error {
+	if a.config.DatabaseURL == "" {
 		return nil
 	}
 
-	if a.DB == nil {
-		return errors.New("orbel: STORAGE_DRIVER=database needs DATABASE_URL")
-	}
-
-	a.Storage = data.NewSQLStorage(a.DB, a.Dialect)
-
-	return nil
-}
-
-// Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
-func (a *App) Version(n int, routes func(r *Router, app *App)) {
-	routes(&Router{version: n, app: a}, a)
-}
-
-// Seeds adds the seeds that orbel db:seed runs: app.Seeds(users.Seed).
-func (a *App) Seeds(seeds ...func(ctx context.Context, seed *data.Seeder)) {
-	a.seeds = append(a.seeds, seeds...)
-}
-
-// Seed runs the seeds in the storage and returns the number of rows inserted in each table.
-func (a *App) Seed(ctx context.Context) (map[string]int, error) {
-	seeder := data.NewSeeder(a.Storage)
-
-	for _, seed := range a.seeds {
-		if seeder.Err() == nil {
-			seed(ctx, seeder)
-		}
-	}
-
-	return seeder.Counts(), seeder.Err()
-}
-
-// Routes lists the routes in the order they were declared.
-func (a *App) Routes() []*Route {
-	return a.routes
-}
-
-// Run serves the API on HOST and PORT, 127.0.0.1:8000 by default, until an interrupt or SIGTERM: then it lets the
-// requests in flight finish, for up to 10 seconds, and closes the database. Only this computer reaches the API
-// unless HOST says otherwise, such as HOST=0.0.0.0 in a container.
-func (a *App) Run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	address := net.JoinHostPort(a.Env.Get("HOST", "127.0.0.1"), a.Env.Get("PORT", "8000"))
-	server := &http.Server{
-		Addr: address, Handler: a, ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout: time.Minute, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
-	}
-	listener, err := net.Listen("tcp", address)
-
+	db, dialect, err := database.Open(context.Background(), a.config.DatabaseURL)
 	if err != nil {
 		return err
 	}
 
-	failed := make(chan error, 1)
+	a.db, a.dialect = db, dialect
+	a.storeInDatabase()
 
-	go func() { failed <- server.Serve(listener) }()
-
-	a.Log.Info("Serving " + a.Name + " on http://" + listener.Addr().String())
-
-	select {
-	case err := <-failed:
-		return err
-	case <-ctx.Done():
-	}
-
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	return errors.Join(server.Shutdown(shutdown), a.closeDB())
+	return nil
 }
 
-func (a *App) closeDB() error {
-	if a.DB == nil {
-		return nil
+// storeInDatabase keeps the tables of the stores in the database with StoreInDatabase.
+func (a *App) storeInDatabase() {
+	if a.config.StoreInDatabase {
+		a.storage = store.NewSQLStorage(a.db, a.dialect)
 	}
-
-	return a.DB.Close()
 }
 
-func newLogger(level string) (*slog.Logger, error) {
-	var lowest slog.Level
+// Config returns the configuration of the API, its defaults given.
+func (a *App) Config() Config {
+	cfg := a.config
+	cfg.TrustedProxies = slices.Clone(cfg.TrustedProxies)
+	cfg.Hosts = slices.Clone(cfg.Hosts)
 
-	if err := lowest.UnmarshalText([]byte(cmp.Or(strings.ToLower(level), "info"))); err != nil {
-		return nil, fmt.Errorf("orbel: unknown LOG_LEVEL %q: use debug, info, warn or error", level)
+	return cfg
+}
+
+// DB returns the database of DatabaseURL, or nil without one.
+func (a *App) DB() *sql.DB {
+	return a.db
+}
+
+// Dialect returns the SQL dialect of the database: database.SQLite, database.Postgres or database.MySQL, or nil
+// without one.
+func (a *App) Dialect() database.Dialect {
+	return a.dialect
+}
+
+// Storage returns where the stores keep their tables: store.NewTable[User](app.Storage()).
+func (a *App) Storage() *store.Storage {
+	return a.storage
+}
+
+// Cache returns the cache of the API.
+func (a *App) Cache() *cache.Cache {
+	return a.cache
+}
+
+// Sessions returns the sessions of the API.
+func (a *App) Sessions() *Sessions {
+	return a.sessions
+}
+
+// Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
+//
+// It panics on a version below 1 or declared twice.
+func (a *App) Version(n int, routes func(r *Router, app *App)) {
+	if n < 1 || a.versions[n] {
+		panic(fmt.Sprintf("orbel: version %d is below 1 or declared twice", n))
 	}
 
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), nil
+	a.mustDeclare("a version is declared")
+	a.versions[n] = true
+	routes(&Router{version: n, app: a}, a)
+}
+
+// AddSeeds adds the seeds that orbel db seed runs: app.AddSeeds(users.Seed).
+func (a *App) AddSeeds(seeds ...func(ctx context.Context, seed *store.Seeder) error) {
+	a.seeds = append(a.seeds, seeds...)
+}
+
+// Seed runs the seeds in the storage, until one fails, and returns the number of rows inserted in each table.
+func (a *App) Seed(ctx context.Context) (map[string]int, error) {
+	seeder := store.NewSeeder(a.storage)
+
+	var err error
+
+	for i := 0; i < len(a.seeds) && err == nil; i++ {
+		err = a.seeds[i](ctx, seeder)
+	}
+
+	return seeder.Counts(), err
+}
+
+// Routes gives the routes in the order they were declared.
+func (a *App) Routes() iter.Seq[*Route] {
+	return slices.Values(a.routes)
 }

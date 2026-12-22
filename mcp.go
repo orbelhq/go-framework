@@ -1,18 +1,17 @@
 package orbel
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"io"
+	"errors"
+	"fmt"
+	"mime"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/mcp"
+	"github.com/orbelhq/go-framework/internal/mcp"
 	"github.com/orbelhq/go-framework/problem"
 )
 
@@ -21,29 +20,39 @@ const mcpPath = "/mcp"
 
 var notWord = regexp.MustCompile(`[^a-z0-9]+`)
 
-// MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions and
-// handler as an HTTP request.
+// MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions,
+// route middlewares and handler as an HTTP request, with the credentials and headers of the /mcp request. An array
+// argument of a GET is one value of the query string per element, and so it holds no null nor empty text. Its name
+// is get_v1_users_id for GET /v1/users/{id}; it panics when another tool already has that name, such as
+// GET /v1/users/id, or when the route is already a tool.
 func (route *Route) MCP() *Route {
-	route.isTool = true
+	route.toolName = strings.ToLower(route.Method) + "_" + strings.Trim(notWord.ReplaceAllString(route.Path, "_"), "_")
+
+	if _, taken := route.app.toolsByName[route.toolName]; taken {
+		panic(fmt.Sprintf("orbel: the tool %s of %s %s is already a tool", route.toolName, route.Method, route.Path))
+	}
+
+	if route.app.toolsByName == nil {
+		route.app.toolsByName = map[string]*Route{}
+	}
+
+	route.app.toolsByName[route.toolName] = route
+	route.app.tools = append(route.app.tools, route)
 
 	return route
 }
 
-// toolName is get_v1_users_id for GET /v1/users/{id}.
-func (route *Route) toolName() string {
-	return strings.ToLower(route.Method) + "_" + strings.Trim(notWord.ReplaceAllString(route.Path, "_"), "_")
-}
-
 // serveMCP answers POST /mcp when a route is a tool; it tells whether it answered.
 func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
-	if r.URL.Path != mcpPath {
+	if !a.servesMCP(r.URL.Path) {
 		return false
 	}
 
-	tools := a.tools(r)
+	tools, err := a.toolsFor(r)
+	if err != nil {
+		a.writeError(w, r, err)
 
-	if len(tools.routes) == 0 {
-		return false
+		return true
 	}
 
 	a.answerMCP(w, r, tools)
@@ -51,155 +60,200 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// answerMCP answers a JSON-RPC message of POST /mcp; a notification gets 202 and no body.
+// servesMCP tells whether the path is /mcp and a route is a tool.
+func (a *App) servesMCP(path string) bool {
+	return path == mcpPath && len(a.tools) > 0
+}
+
+// answerMCP answers a JSON-RPC message of POST /mcp.
 func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		a.writeError(w, r, problem.New(http.StatusMethodNotAllowed, "Send MCP messages with POST."))
-
-		return
-	}
-
-	content, err := readBody(r)
-
+	content, err := a.readMessage(w, r)
 	if err != nil {
 		a.writeError(w, r, err)
 
 		return
 	}
 
-	response := mcp.Server{Version: Version, Tools: tools}.Respond(r.Context(), content)
+	a.writeAnswer(w, r, mcp.Server{Version: Version, Tools: tools}.Respond(r.Context(), content))
+}
 
+// writeAnswer writes the JSON-RPC answer; a notification gets 202 and no body.
+func (a *App) writeAnswer(w http.ResponseWriter, r *http.Request, response *mcp.Response) {
 	if response == nil {
 		w.WriteHeader(http.StatusAccepted)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, "application/json", response)
+	a.writeJSON(w, r, http.StatusOK, response)
 }
 
-func (a *App) tools(r *http.Request) routeTools {
-	tools := routeTools{app: a, request: r}
+// readMessage reads the JSON-RPC message of POST /mcp.
+func (a *App) readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
 
-	for _, route := range a.routes {
-		if route.isTool {
-			tools.routes = append(tools.routes, route)
-		}
+		return nil, problem.New(http.StatusMethodNotAllowed, "Send MCP messages with POST.")
 	}
 
-	return tools
+	if err := a.checkSender(r); err != nil {
+		return nil, err
+	}
+
+	return readBody(w, r, maxBody)
 }
 
-// routeTools are the routes marked with MCP(), called with the headers of the /mcp request.
+// checkSender refuses a message that is not sent as application/json, which a page of another site cannot send
+// without a CORS preflight, or that comes from another origin than the API itself: a browser tab of another site,
+// or of a DNS name rebound to a local API, never calls a tool.
+func (a *App) checkSender(r *http.Request) error {
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
+		return problem.New(http.StatusUnsupportedMediaType, "Send MCP messages as application/json.")
+	}
+
+	if a.isForeign(r) {
+		return problem.New(http.StatusForbidden, "MCP messages from another origin are refused.")
+	}
+
+	return nil
+}
+
+// isForeign tells whether the request names another origin than the host it was sent to, or a host that is not one of
+// the API: the DNS name of another site, rebound to the address of the API, is both the origin and the host.
+func (a *App) isForeign(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+
+	return origin != "" && (!sameOrigin(origin, r.Host) || !a.ownsHost(r.Host))
+}
+
+// sameOrigin tells whether the Origin header names the host the request was sent to.
+func sameOrigin(origin, host string) bool {
+	parsed, err := url.Parse(origin)
+
+	return err == nil && parsed.Host != "" && strings.EqualFold(parsed.Host, host)
+}
+
+// tools are the routes marked with MCP() that the request may call: a route that requires a session is only
+// listed for a request that has one. The session is read once; a cache that fails answers 500.
+func (a *App) toolsFor(r *http.Request) (routeTools, error) {
+	session, err := a.session(r)
+
+	if _, refused := errors.AsType[*problem.Error](err); err != nil && !refused {
+		return routeTools{}, err
+	}
+
+	return routeTools{app: a, signedIn: session != nil, request: r}, nil
+}
+
+// routeTools are the routes marked with MCP(), called with the headers of the /mcp request but those of its own
+// message: If-Match, If-None-Match, Range or Accept-Encoding of /mcp never condition a tool call.
 type routeTools struct {
-	app     *App
-	routes  []*Route
-	request *http.Request
+	app      *App
+	signedIn bool
+	request  *http.Request
 }
 
-func (t routeTools) List() []mcp.Tool {
-	tools := make([]mcp.Tool, len(t.routes))
+// allows tells whether the request may call the tool of the route.
+func (t routeTools) allows(route *Route) bool {
+	return t.signedIn || !route.requiresSession
+}
 
-	for i, route := range t.routes {
-		tools[i] = mcp.Tool{
-			Name: route.toolName(), Title: route.summary, Description: route.summary,
-			InputSchema: route.inputSchema(), Annotations: map[string]any{"readOnlyHint": route.Method == http.MethodGet},
-		}
+// List is the tools that the request may call: an empty list when it may call none.
+func (t routeTools) List() []mcp.Tool {
+	allowed := slices.DeleteFunc(slices.Clone(t.app.tools), func(route *Route) bool { return !t.allows(route) })
+	tools := make([]mcp.Tool, len(allowed))
+
+	for i, route := range allowed {
+		tools[i] = route.tool()
 	}
 
 	return tools
 }
 
-func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, bool) {
-	for _, route := range t.routes {
-		if route.toolName() == name {
-			recorder := httptest.NewRecorder()
-			t.app.route(recorder, t.toRequest(ctx, route, arguments))
-			result := mcp.Text(recorder.Body.String(), recorder.Code >= http.StatusBadRequest)
+// tool describes the tool of the route to the agent.
+func (route *Route) tool() mcp.Tool {
+	reads := route.Method == http.MethodGet
 
-			var data map[string]any
-
-			if json.Unmarshal(recorder.Body.Bytes(), &data) == nil {
-				result["structuredContent"] = data
-			}
-
-			return result, true
-		}
+	return mcp.Tool{
+		Name: route.toolName, Title: route.summary, Description: route.summary, InputSchema: route.inputSchema(),
+		Annotations: map[string]any{"readOnlyHint": reads, "destructiveHint": !reads},
 	}
-
-	return nil, false
 }
 
-// toRequest is the HTTP request of a tool call: the path parameters in the path, the other arguments in the query
-// string of a GET or in the JSON body.
-func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[string]any) *http.Request {
-	params, rest := map[string]string{}, map[string]any{}
-
-	for name, value := range arguments {
-		if route.hasParameter(name) {
-			params[name] = url.PathEscape(toText(value))
-		} else {
-			rest[name] = value
-		}
+// Call runs the tool as the HTTP request of its path, through the middlewares of app.Use again: one that guards a
+// path, such as /v1/admin, sees the path of the tool, not /mcp, so that a tool never bypasses it. A Throttle of
+// app.Use counted the /mcp request and does not count the tool call again; one on the route counts it. Path
+// arguments that are missing, empty or that lead to another route (an id that is not an integer, a value with a
+// slash) are invalid arguments: a tool only ever calls its own route.
+func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, error) {
+	route, ok := t.tool(name)
+	if !ok {
+		return mcp.Result{}, mcp.ErrUnknownTool
 	}
 
-	target := &url.URL{Path: route.path(params)}
-	body := []byte{}
-
-	if route.Method == http.MethodGet {
-		target.RawQuery = encodeQuery(rest)
-	} else if len(rest) > 0 {
-		body, _ = json.Marshal(rest)
+	request := t.toRequest(ctx, route, arguments)
+	if !t.app.reaches(request, route) {
+		return mcp.Result{}, mcp.ErrInvalidArguments
 	}
 
-	request := t.request.Clone(ctx)
-	request.Method, request.URL, request.RequestURI = route.Method, target, ""
-	request.Body, request.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-	request.Header.Set("Content-Type", "application/json")
-
-	return request
+	return t.app.callRoute(request), nil
 }
 
-func (route *Route) hasParameter(name string) bool {
-	return slices.Contains(route.segments, "{"+name+"}")
+// tool is the route of the tool, if the request may call it.
+func (t routeTools) tool(name string) (*Route, bool) {
+	route, ok := t.app.toolsByName[name]
+
+	return route, ok && t.allows(route)
 }
 
-// inputSchema is the JSON schema of the arguments: the path parameters and the fields of the rules.
+// reaches tells whether the request matches the route, and no other.
+func (a *App) reaches(request *http.Request, route *Route) bool {
+	matched, _, _ := a.match(route.Method, request.URL.Path)
+
+	return matched == route
+}
+
+// callRoute serves the request in memory, and gives its response as the result of the tool.
+func (a *App) callRoute(request *http.Request) mcp.Result {
+	response := newResponseBuffer()
+	a.routesHandler().ServeHTTP(response, request)
+
+	return response.result()
+}
+
+// inputSchema is the JSON schema of the arguments: the path parameters, required, and the fields of the rules.
 func (route *Route) inputSchema() map[string]any {
 	schema := bodySchema(route.rules)
 	properties, _ := schema["properties"].(JSON)
+	route.addPageArguments(properties)
 	required, _ := schema["required"].([]string)
 
-	for _, parameter := range route.pathParameters() {
-		name, _ := parameter["name"].(string)
-		properties[name] = parameter["schema"]
-		required = append([]string{name}, required...)
-	}
-
-	if len(required) > 0 {
+	if required = slices.Concat(route.addPathArguments(properties), required); len(required) > 0 {
 		schema["required"] = required
 	}
 
 	return schema
 }
 
-func encodeQuery(arguments map[string]any) string {
-	query := url.Values{}
-
-	for name, value := range arguments {
-		query.Set(name, toText(value))
+// addPageArguments adds ?page= and ?per_page= to the properties of a list.
+func (route *Route) addPageArguments(properties JSON) {
+	if !route.paginated {
+		return
 	}
 
-	return query.Encode()
+	for name, schema := range pageParameters() {
+		properties[name] = schema
+	}
 }
 
-func toText(value any) string {
-	if text, ok := value.(string); ok {
-		return text
+// addPathArguments adds the path parameters to the properties, and returns their names.
+func (route *Route) addPathArguments(properties JSON) []string {
+	names := make([]string, len(route.parameters))
+
+	for i, parameter := range route.parameters {
+		names[i] = parameter.name
+		properties[parameter.name] = JSON{"type": parameter.schemaType()}
 	}
 
-	encoded, _ := json.Marshal(value)
-
-	return string(encoded)
+	return names
 }

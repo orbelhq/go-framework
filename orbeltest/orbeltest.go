@@ -10,6 +10,7 @@ package orbeltest
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,28 +26,44 @@ import (
 
 // Client sends requests to the API of one test.
 type Client struct {
-	t   testing.TB
+	tb  testing.TB
 	app *orbel.App
 }
 
-// New builds the API for the test, with its storage, uploads and cache in temporary folders that are removed after
-// the test.
-func New(t testing.TB, build func() (*orbel.App, error)) *Client {
-	t.Helper()
-	t.Setenv("STORAGE_PATH", t.TempDir())
-	t.Setenv("UPLOAD_PATH", t.TempDir())
-	t.Setenv("CACHE_PATH", t.TempDir())
+// New builds the API for the test with the configuration of Config.
+func New(tb testing.TB, build func(orbel.Config) (*orbel.App, error)) *Client {
+	tb.Helper()
 
-	app, err := build()
-
+	app, err := build(Config(tb))
 	if err != nil {
-		t.Fatalf("cannot build the API: %v", err)
+		tb.Fatalf("cannot build the API: %v", err)
 	}
 
-	return &Client{t: t, app: app}
+	return &Client{tb: tb, app: app}
 }
 
-// Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
+// App is the API the client sends its requests to, to reach its storage, its cache or its sessions in a test.
+func (c *Client) App() *orbel.App {
+	return c.app
+}
+
+// Config is the configuration of .env and the environment, with the storage, the uploads and the cache in
+// temporary folders that are removed after the test.
+func Config(tb testing.TB) orbel.Config {
+	tb.Helper()
+
+	cfg, err := orbel.LoadConfig(".env")
+	if err != nil {
+		tb.Fatalf("cannot read the configuration: %v", err)
+	}
+
+	cfg.StoragePath, cfg.UploadPath, cfg.CachePath = tb.TempDir(), tb.TempDir(), tb.TempDir()
+
+	return cfg
+}
+
+// Get sends a GET request to localhost, or to the host of a Host header; headers come in pairs:
+// api.Get("/users", "Accept-Version", "1").
 func (c *Client) Get(path string, headers ...string) *Response {
 	return c.Request(http.MethodGet, path, nil, headers...)
 }
@@ -70,26 +87,28 @@ func (c *Client) Patch(path string, body any, headers ...string) *Response {
 //
 //	api.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File("ada.png", png)})
 func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
-	c.t.Helper()
+	c.tb.Helper()
 
+	body, contentType := formBody(form)
+	request := httptest.NewRequestWithContext(c.tb.Context(), http.MethodPost, path, body)
+	request.Header.Set("Content-Type", contentType)
+
+	return c.send(request, headers)
+}
+
+// formBody encodes the form as multipart/form-data and returns it with its content type.
+func formBody(form Form) (*bytes.Buffer, string) {
 	var body bytes.Buffer
 
 	writer := multipart.NewWriter(&body)
 
 	for _, field := range slices.Sorted(maps.Keys(form)) {
-		if err := writeField(writer, field, form[field]); err != nil {
-			c.t.Fatalf("cannot write the form: %v", err)
-		}
+		writeField(writer, field, form[field])
 	}
 
-	if err := writer.Close(); err != nil {
-		c.t.Fatalf("cannot write the form: %v", err)
-	}
+	_ = writer.Close()
 
-	request := httptest.NewRequestWithContext(c.t.Context(), http.MethodPost, path, &body)
-	request.Header.Set("Content-Type", writer.FormDataContentType())
-
-	return c.send(request, headers)
+	return &body, writer.FormDataContentType()
 }
 
 // Form is the body of PostForm: a string per text field, a File per file.
@@ -106,20 +125,19 @@ func File(name string, content []byte) FormFile {
 	return FormFile{Name: name, Content: content}
 }
 
-func writeField(writer *multipart.Writer, field string, value any) error {
+// writeField adds a text field or a file to the form. A multipart writer on a bytes.Buffer cannot fail: the buffer
+// grows as needed.
+func writeField(writer *multipart.Writer, field string, value any) {
 	file, ok := value.(FormFile)
 
 	if !ok {
-		return writer.WriteField(field, fmt.Sprint(value))
+		_ = writer.WriteField(field, fmt.Sprint(value))
+
+		return
 	}
 
-	part, err := writer.CreateFormFile(field, file.Name)
-
-	if err == nil {
-		_, err = part.Write(file.Content)
-	}
-
-	return err
+	part, _ := writer.CreateFormFile(field, file.Name)
+	_, _ = part.Write(file.Content)
 }
 
 // Delete sends a DELETE request.
@@ -129,21 +147,9 @@ func (c *Client) Delete(path string, headers ...string) *Response {
 
 // Request sends any request; a nil body sends none.
 func (c *Client) Request(method, path string, body any, headers ...string) *Response {
-	c.t.Helper()
+	c.tb.Helper()
 
-	var content io.Reader = http.NoBody
-
-	if body != nil {
-		encoded, err := json.Marshal(body)
-
-		if err != nil {
-			c.t.Fatalf("cannot encode the body: %v", err)
-		}
-
-		content = bytes.NewReader(encoded)
-	}
-
-	request := httptest.NewRequestWithContext(c.t.Context(), method, path, content)
+	request := httptest.NewRequestWithContext(c.tb.Context(), method, path, c.encode(body))
 
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
@@ -152,15 +158,49 @@ func (c *Client) Request(method, path string, body any, headers ...string) *Resp
 	return c.send(request, headers)
 }
 
-func (c *Client) send(request *http.Request, headers []string) *Response {
-	for i := 0; i+1 < len(headers); i += 2 {
-		request.Header.Set(headers[i], headers[i+1])
+// encode returns body as JSON, or no body when it is nil; a body that JSON cannot encode fails the test.
+func (c *Client) encode(body any) io.Reader {
+	c.tb.Helper()
+
+	if body == nil {
+		return http.NoBody
 	}
+
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		c.tb.Fatalf("cannot encode the body: %v", err)
+	}
+
+	return bytes.NewReader(encoded)
+}
+
+// send sends the request with the headers.
+func (c *Client) send(request *http.Request, headers []string) *Response {
+	c.tb.Helper()
+	c.setHeaders(request, headers)
 
 	recorder := httptest.NewRecorder()
 	c.app.ServeHTTP(recorder, request)
 
-	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), t: c.t}
+	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), tb: c.tb}
+}
+
+// setHeaders gives the request the headers, in pairs: an odd number fails the test. Its host is the one of a Host
+// header, localhost without one.
+func (c *Client) setHeaders(request *http.Request, headers []string) {
+	c.tb.Helper()
+
+	if len(headers)%2 != 0 {
+		c.tb.Fatalf("%s %s: the headers come in pairs, name then value: %q", request.Method, request.URL, headers)
+	}
+
+	for i := 0; i+1 < len(headers); i += 2 {
+		request.Header.Set(headers[i], headers[i+1])
+	}
+
+	// As net/http does, the host is a field of the request and not a header.
+	request.Host = cmp.Or(request.Header.Get("Host"), "localhost")
+	request.Header.Del("Host")
 }
 
 // Response is the answer of the API: compare its fields with what the test wants, and read its JSON with Decode.
@@ -168,17 +208,19 @@ type Response struct {
 	Status int
 	Header http.Header
 	Body   []byte
-	t      testing.TB
+	tb     testing.TB
 }
 
 // Decode reads the JSON body into v, as json.Unmarshal does, and fails the test when it cannot:
 //
-//	var created struct{ Data users.Response }
+//	var created struct {
+//		Body users.Response `json:"data"`
+//	}
 //	res.Decode(&created)
 func (r *Response) Decode(v any) {
-	r.t.Helper()
+	r.tb.Helper()
 
 	if err := json.Unmarshal(r.Body, v); err != nil {
-		r.t.Fatalf("cannot decode the body into %T: %v; body: %s", v, err, r.Body)
+		r.tb.Fatalf("cannot decode the body into %T: %v; body: %s", v, err, r.Body)
 	}
 }

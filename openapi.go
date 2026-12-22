@@ -4,243 +4,261 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-// schemaTypes gives the JSON schema type of a validation rule, in the order they are looked for.
-var schemaTypes = [][2]string{
-	{"string", "string"}, {"email", "string"}, {"url", "string"}, {"date", "string"}, {"uuid", "string"},
-	{"file", "string"}, {"image", "string"}, {"integer", "integer"}, {"numeric", "number"},
-	{"boolean", "boolean"}, {"array", "array"}, {"in", "string"},
+// problemResponse refers to the response of every error, in the components of the document.
+func problemResponse() JSON {
+	return JSON{"$ref": "#/components/responses/Problem"}
 }
 
-var formats = map[string]string{
-	"email": "email", "url": "uri", "date": "date", "uuid": "uuid", "file": "binary", "image": "binary",
+// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422. It is
+// a new value at each call: a document never shares it.
+func problemSchema() JSON {
+	return JSON{
+		"type":     "object",
+		"required": []string{"type", "title", "status"},
+		"properties": JSON{
+			"type":   JSON{"type": "string", "examples": []any{"about:blank"}},
+			"title":  JSON{"type": "string", "examples": []any{"Unprocessable Content"}},
+			"status": JSON{"type": "integer", "examples": []any{422}},
+			"detail": JSON{"type": "string", "examples": []any{"The request is invalid."}},
+			"errors": JSON{
+				"type":                 "object",
+				"additionalProperties": JSON{"type": "array", "items": JSON{"type": "string"}},
+				"examples":             []any{JSON{"email": []string{"The email field is required."}}},
+			},
+		},
+	}
 }
 
-var problemResponse = JSON{"$ref": "#/components/responses/Problem"}
+// successes are the status and the description of the success of a POST and a DELETE; any other method answers
+// 200.
+var successes = map[string][2]string{
+	http.MethodPost:   {"201", "Created"},
+	http.MethodDelete: {"204", "No content"},
+}
 
 // OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, errors. Its version
 // is APP_VERSION, 1.0.0 by default.
 func (a *App) OpenAPI() JSON {
-	paths := JSON{}
-
-	for _, route := range a.routes {
-		operations, _ := paths[route.Path].(JSON)
-
-		if operations == nil {
-			operations = JSON{}
-			paths[route.Path] = operations
-		}
-
-		operations[strings.ToLower(route.Method)] = route.operation()
-	}
-
 	return JSON{
-		"openapi": "3.1.0",
-		"info":    JSON{"title": a.Name, "version": a.Env.Get("APP_VERSION", "1.0.0")},
-		"paths":   paths,
-		"components": JSON{"responses": JSON{"Problem": JSON{
-			"description": "An error, as problem details (RFC 9457)",
-			"content":     JSON{"application/problem+json": JSON{"schema": JSON{"type": "object"}}},
-		}}},
+		"openapi":    "3.1.0",
+		"info":       JSON{"title": a.config.Name, "version": a.config.Version},
+		"paths":      a.paths(),
+		"components": components(),
 	}
 }
 
+// components are the problem schema and response that every operation refers to.
+func components() JSON {
+	return JSON{
+		"schemas": JSON{"Problem": problemSchema()},
+		"responses": JSON{"Problem": JSON{
+			"description": "An error, as problem details (RFC 9457)",
+			"content": JSON{"application/problem+json": JSON{
+				"schema": JSON{"$ref": "#/components/schemas/Problem"},
+			}},
+		}},
+	}
+}
+
+// paths are the operations of each path, by method.
+func (a *App) paths() JSON {
+	paths := JSON{}
+
+	for _, route := range a.routes {
+		operationsAt(paths, route.Path)[strings.ToLower(route.Method)] = route.operation()
+	}
+
+	return paths
+}
+
+// operationsAt is the operations of the path, added to the paths when it has none yet.
+func operationsAt(paths JSON, path string) JSON {
+	operations, found := paths[path].(JSON)
+	if !found {
+		operations = JSON{}
+		paths[path] = operations
+	}
+
+	return operations
+}
+
+// operation is the route as an OpenAPI operation: its summary, input and responses.
 func (route *Route) operation() JSON {
 	operation := JSON{"responses": route.responses()}
-	parameters := route.pathParameters()
-	writes := []string{http.MethodPost, http.MethodPut, http.MethodPatch}
-	hasBody := len(route.rules) > 0 && slices.Contains(writes, route.Method)
 
 	if route.summary != "" {
 		operation["summary"] = route.summary
 	}
 
-	if hasBody {
-		content := JSON{mediaType(route.rules): JSON{"schema": bodySchema(route.rules)}}
-		operation["requestBody"] = JSON{"required": true, "content": content}
-	} else {
-		for _, name := range slices.Sorted(maps.Keys(route.rules)) {
-			required, schema := fieldSchema(route.rules[name])
-			parameters = append(parameters, JSON{"name": name, "in": "query", "required": required, "schema": schema})
-		}
-	}
-
-	if len(parameters) > 0 {
-		operation["parameters"] = parameters
-	}
+	maps.Copy(operation, route.inputEntries())
 
 	return operation
+}
+
+// inputEntries are the request body of a write with rules and the path parameters, or the path and query
+// parameters.
+func (route *Route) inputEntries() JSON {
+	parameters := route.pathParameters()
+
+	if route.hasBody() {
+		return withParameters(JSON{"requestBody": route.requestBody()}, parameters)
+	}
+
+	return withParameters(JSON{}, slices.Concat(parameters, route.queryParameters()))
+}
+
+// withParameters adds the parameters to the entries, when there are some.
+func withParameters(entries JSON, parameters []JSON) JSON {
+	if len(parameters) > 0 {
+		entries["parameters"] = parameters
+	}
+
+	return entries
+}
+
+// hasBody tells whether the input of the route is its body: a POST, PUT or PATCH with rules.
+func (route *Route) hasBody() bool {
+	return len(route.rules) > 0 && takesBody(route.Method)
+}
+
+// requestBody is the body of the route, as JSON or as a multipart form.
+func (route *Route) requestBody() JSON {
+	content := JSON{mediaType(route.rules): JSON{"schema": bodySchema(route.rules)}}
+
+	return JSON{"required": true, "content": content}
+}
+
+// queryParameters are the fields of the rules, then ?page= and ?per_page= on a list.
+func (route *Route) queryParameters() []JSON {
+	parameters := make([]JSON, 0, len(route.rules))
+
+	for _, field := range route.rules {
+		parameters = append(parameters, JSON{
+			"name": field.Name, "in": "query", "required": field.Required, "schema": field.Schema(),
+		})
+	}
+
+	return slices.Concat(parameters, route.pageQuery())
+}
+
+// pageQuery are ?page= and ?per_page= on a list.
+func (route *Route) pageQuery() []JSON {
+	if !route.paginated {
+		return nil
+	}
+
+	pages := pageParameters()
+
+	return []JSON{
+		{"name": "page", "in": "query", "required": false, "schema": pages["page"]},
+		{"name": "per_page", "in": "query", "required": false, "schema": pages["per_page"]},
+	}
 }
 
 func (route *Route) pathParameters() []JSON {
 	var parameters []JSON
 
-	for _, segment := range route.segments {
-		name, isParam := parameter(segment)
-
-		if !isParam {
-			continue
-		}
-
-		schema := JSON{"type": "string"}
-
-		if isID(name) {
-			schema = JSON{"type": "integer"}
-		}
-
-		parameters = append(parameters, JSON{"name": name, "in": "path", "required": true, "schema": schema})
+	for _, parameter := range route.parameters {
+		schema := JSON{"type": parameter.schemaType()}
+		parameters = append(parameters, JSON{"name": parameter.name, "in": "path", "required": true, "schema": schema})
 	}
 
 	return parameters
 }
 
+// responses are the success of the route, with the schema of its data, and the errors it can answer.
 func (route *Route) responses() JSON {
-	responses := JSON{"default": problemResponse}
-
-	switch route.Method {
-	case http.MethodPost:
-		responses["201"] = JSON{"description": "Created"}
-	case http.MethodDelete:
-		responses["204"] = JSON{"description": "No content"}
-	default:
-		responses["200"] = JSON{"description": "Success, in the data envelope"}
-	}
-
-	if schema := route.responseSchema(); schema != nil {
-		for _, status := range []string{"200", "201"} {
-			if response, ok := responses[status].(JSON); ok {
-				response["content"] = JSON{"application/json": JSON{"schema": schema}}
-			}
-		}
-	}
-
-	if strings.Contains(route.Path, "{") {
-		responses["404"] = problemResponse
-	}
-
-	if len(route.rules) > 0 {
-		responses["422"] = problemResponse
-	}
+	responses := JSON{"default": problemResponse()}
+	status, description := successOf(route.Method)
+	responses[status] = route.success(status, description)
+	route.addProblems(responses)
 
 	return responses
 }
 
+// successOf is the status and the description of the success of the method.
+func successOf(method string) (string, string) {
+	success, ok := successes[method]
+	if !ok {
+		return "200", "Success, in the data envelope"
+	}
+
+	return success[0], success[1]
+}
+
+// success is the response of a success, with the schema of its data unless it is a 204.
+func (route *Route) success(status, description string) JSON {
+	response := JSON{"description": description}
+
+	if schema := route.responseSchema(); schema != nil && status != "204" {
+		response["content"] = JSON{"application/json": JSON{"schema": schema}}
+	}
+
+	return response
+}
+
+// addProblems adds the errors the route can answer: 404 on a path with a parameter, 422 with rules, 400 for a page
+// out of range.
+func (route *Route) addProblems(responses JSON) {
+	problems := map[string]bool{
+		"404": strings.Contains(route.Path, "{"), "422": len(route.rules) > 0, "400": route.paginated,
+	}
+	maps.DeleteFunc(problems, func(_ string, answered bool) bool { return !answered })
+
+	for status := range problems {
+		responses[status] = problemResponse()
+	}
+}
+
+// bodySchema is the object of the fields of the rules, with those that are required.
 func bodySchema(rules validation.Rules) JSON {
 	properties := JSON{}
-	required := []string{}
 
-	for _, name := range slices.Sorted(maps.Keys(rules)) {
-		isRequired, schema := fieldSchema(rules[name])
-		properties[name] = schema
-
-		if isRequired {
-			required = append(required, name)
-		}
+	for _, field := range rules {
+		properties[field.Name] = field.Schema()
 	}
 
 	schema := JSON{"type": "object", "properties": properties}
 
-	if len(required) > 0 {
+	if required := requiredNames(rules); len(required) > 0 {
 		schema["required"] = required
 	}
 
 	return schema
 }
 
-// fieldSchema turns "required|string|max:80" into a JSON schema, and tells whether the field is required.
-func fieldSchema(rule string) (bool, JSON) {
-	rules := map[string][]string{}
+// requiredNames are the names of the required fields, in the order of the rules.
+func requiredNames(rules validation.Rules) []string {
+	required := slices.DeleteFunc(slices.Clone(rules), func(field validation.Field) bool { return !field.Required })
+	names := make([]string, len(required))
 
-	for _, parsed := range validation.Parse(rule) {
-		rules[parsed.Name] = parsed.Arguments
+	for i, field := range required {
+		names[i] = field.Name
 	}
 
-	schema := JSON{}
-	kind := schemaType(rules)
-
-	if kind != "" {
-		schema["type"] = nullable(kind, rules)
-	}
-
-	for name, format := range formats {
-		if _, ok := rules[name]; ok {
-			schema["format"] = format
-		}
-	}
-
-	if values, ok := rules["in"]; ok {
-		schema["enum"] = values
-	}
-
-	maps.Copy(schema, bounds(kind, rules))
-	_, required := rules["required"]
-
-	return required, schema
-}
-
-func nullable(kind string, rules map[string][]string) any {
-	if _, ok := rules["nullable"]; ok {
-		return []string{kind, "null"}
-	}
-
-	return kind
-}
-
-func schemaType(rules map[string][]string) string {
-	for _, pair := range schemaTypes {
-		if _, ok := rules[pair[0]]; ok {
-			return pair[1]
-		}
-	}
-
-	return ""
+	return names
 }
 
 // mediaType is multipart/form-data when a field is a file, application/json otherwise.
 func mediaType(rules validation.Rules) string {
-	for _, rule := range rules {
-		for _, parsed := range validation.Parse(rule) {
-			if parsed.Name == "file" || parsed.Name == "image" {
-				return "multipart/form-data"
-			}
-		}
+	if rules.TakesFiles() {
+		return "multipart/form-data"
 	}
 
 	return "application/json"
 }
 
-// bounds turns min and max into minLength, minItems or minimum, depending on the type; the size of a file is told
-// in its description.
-func bounds(kind string, rules map[string][]string) JSON {
-	_, file := rules["file"]
-	_, image := rules["image"]
-
-	if file || image {
-		if limit := rules["max"]; len(limit) == 1 {
-			return JSON{"description": "At most " + limit[0] + " KB"}
-		}
-
-		return JSON{}
+// takesBody tells whether the input of a route of the method is its body: POST, PUT and PATCH.
+func takesBody(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		return true
 	}
 
-	keys := map[string][2]string{
-		"string": {"minLength", "maxLength"}, "array": {"minItems", "maxItems"},
-		"integer": {"minimum", "maximum"}, "number": {"minimum", "maximum"},
-	}[kind]
-	result := JSON{}
-
-	for i, name := range []string{"min", "max"} {
-		if arguments := rules[name]; keys[i] != "" && len(arguments) == 1 {
-			if number, err := strconv.ParseFloat(arguments[0], 64); err == nil {
-				result[keys[i]] = number
-			}
-		}
-	}
-
-	return result
+	return false
 }

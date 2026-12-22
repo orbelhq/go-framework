@@ -3,61 +3,77 @@ package console
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"io"
 	"slices"
 	"strings"
 
 	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/mcp"
+	"github.com/orbelhq/go-framework/internal/mcp"
 )
 
-// devTools are the commands that orbel mcp gives to the AI agents that write the project.
-var devTools = []string{"routes", "openapi", "check"}
-
-func runMCP(ctx context.Context, c *Console) int {
+// runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.
+func runMCP(ctx context.Context, c *cli) (result, error) {
 	server := mcp.Server{Version: orbel.Version, Tools: consoleTools{c}}
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(nil, 1<<20)
 
-	for scanner.Scan() {
-		if response := server.Respond(ctx, scanner.Bytes()); response != nil {
-			c.print(response)
-		}
+	var err error
+
+	for err == nil && scanner.Scan() {
+		err = c.answer(server.Respond(ctx, scanner.Bytes()))
 	}
 
-	return 0
+	return nil, cmp.Or(err, scanner.Err())
 }
 
-// consoleTools runs commands of the console as tools, with --json.
+// answer writes the response of a message; a notification has none.
+func (c *cli) answer(response *mcp.Response) error {
+	if response == nil {
+		return nil
+	}
+
+	return c.encode(response)
+}
+
+// consoleTools runs commands of the console as tools, with -json.
 type consoleTools struct {
-	console *Console
+	console *cli
 }
 
 func (t consoleTools) List() []mcp.Tool {
-	var tools []mcp.Tool
+	tools := []mcp.Tool{}
 
 	for _, command := range commands() {
-		if slices.Contains(devTools, command.name) {
-			tools = append(tools, mcp.Tool{
-				Name: command.name, Description: command.description,
-				InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			})
-		}
+		tools = append(tools, command.asTool()...)
 	}
 
 	return tools
 }
 
-func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, bool) {
-	for _, command := range commands() {
-		if command.name == name && slices.Contains(devTools, name) {
-			var out bytes.Buffer
-
-			code := command.run(ctx, New(t.console.app, []string{name, "--json"}, &out, t.console.runner))
-
-			return mcp.Text(strings.TrimSpace(out.String()), code != 0), true
-		}
+// asTool is the tool of a command that the agents may run, none for the others.
+func (c command) asTool() []mcp.Tool {
+	if !c.tool {
+		return nil
 	}
 
-	return nil, false
+	return []mcp.Tool{{
+		Name: c.name, Description: c.description,
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+	}}
+}
+
+func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (mcp.Result, error) {
+	if !slices.ContainsFunc(commands(), func(command command) bool { return command.tool && command.name == name }) {
+		return mcp.Result{}, mcp.ErrUnknownTool
+	}
+
+	var out bytes.Buffer
+
+	tool := newCLI(append(strings.Fields(name), "-json"), t.console.runner)
+	tool.app, tool.build, tool.out, tool.errs = t.console.app, t.console.build, &out, io.Discard
+	code := tool.run(ctx)
+
+	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil
 }

@@ -4,79 +4,138 @@
 package database
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
-// drivers gives the database/sql driver of each dialect, the scheme of DATABASE_URL.
-var drivers = map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": "mysql"}
+// schemes gives the dialect of each scheme of DATABASE_URL.
+var schemes = map[string]Dialect{"sqlite": SQLite, "postgres": Postgres, "postgresql": Postgres, "mysql": MySQL}
+
+// drivers gives the database/sql driver of each dialect.
+var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysql"}
 
 // Open connects to the database of a URL, as DATABASE_URL gives it, and returns it with its dialect:
 //
 //	sqlite:storage/database.sqlite
 //	postgres://user:password@localhost:5432/shop?sslmode=disable
 //	mysql://user:password@localhost:3306/shop
-func Open(databaseURL string) (*sql.DB, string, error) {
-	address, err := url.Parse(databaseURL)
+//
+// It checks that the database answers, so that a wrong URL or a database that is down stops the API when it starts.
+// On MySQL a query runs one statement: a query built from user input by mistake can never stack a second one.
+func Open(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+	return open(ctx, databaseURL, false)
+}
 
+// OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
+// does. Close it once the migrations are applied.
+func OpenForMigrations(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+	return open(ctx, databaseURL, true)
+}
+
+func open(ctx context.Context, databaseURL string, statements bool) (*sql.DB, Dialect, error) {
+	address, dialect, err := parseURL(databaseURL)
 	if err != nil {
-		return nil, "", fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
+		return nil, nil, err
 	}
 
-	dialect := address.Scheme
-
-	if dialect == "postgresql" {
-		dialect = "postgres"
-	}
-
-	driver, ok := drivers[dialect]
-
-	if !ok {
-		const known = "sqlite:, postgres:// or mysql://"
-
-		return nil, "", fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
-	}
-
-	db, err := sql.Open(driver, source(address, dialect))
-
+	db, err := connect(ctx, drivers[dialect], source(address, dialect, statements))
 	if err != nil {
-		return nil, "", fmt.Errorf("orbel: %w: import the %s driver in routes/api.go", err, driver)
+		return nil, nil, err
 	}
 
 	return db, dialect, nil
 }
 
-// source is the data source name that the driver of the dialect reads.
-func source(address *url.URL, dialect string) string {
-	switch dialect {
-	case "postgres":
-		return address.String()
-	case "mysql":
-		return mysqlSource(address)
+// errNotURL leaves out the error of net/url, which quotes the URL and its password.
+var errNotURL = errors.New("orbel: DATABASE_URL is not a URL: check its port, " +
+	"and percent-encode the special characters of its password, such as %25 for %")
+
+// parseURL reads DATABASE_URL and the dialect of its scheme.
+func parseURL(databaseURL string) (*url.URL, Dialect, error) {
+	address, err := url.Parse(databaseURL)
+	if err != nil {
+		return nil, nil, errNotURL
 	}
 
-	return strings.TrimPrefix(address.Opaque+address.Path, "//")
+	dialect, ok := schemes[address.Scheme]
+	if !ok {
+		const known = "sqlite:, postgres:// or mysql://"
+
+		return nil, nil, fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
+	}
+
+	return address, dialect, nil
 }
 
-// mysqlSource is user:password@tcp(host:3306)/name?parseTime=true&multiStatements=true, with the query of the URL.
-func mysqlSource(address *url.URL) string {
-	host := address.Host
-
-	if address.Port() == "" {
-		host = net.JoinHostPort(address.Hostname(), "3306")
+// connect opens the data source with the driver, and checks that the database answers.
+func connect(ctx context.Context, driver, source string) (*sql.DB, error) {
+	db, err := sql.Open(driver, source)
+	if err != nil {
+		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}
 
+	if err := db.PingContext(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("orbel: the database of DATABASE_URL does not answer: %w", err), db.Close())
+	}
+
+	return db, nil
+}
+
+// source is the data source name that the driver of the dialect reads; statements allows several statements in a
+// query on MySQL.
+func source(address *url.URL, dialect Dialect, statements bool) string {
+	switch dialect {
+	case Postgres:
+		return address.String()
+	case MySQL:
+		return mysqlSource(address, statements)
+	}
+
+	return sqliteSource(address)
+}
+
+// sqliteSource is the file of the database, waiting up to 5 seconds for the lock of another writer rather than
+// failing at once with SQLITE_BUSY: concurrent requests write one after the other.
+func sqliteSource(address *url.URL) string {
+	query := address.RawQuery
+
+	if !address.Query().Has("_pragma") {
+		query = strings.TrimPrefix(query+"&_pragma=busy_timeout(5000)", "&")
+	}
+
+	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + query
+}
+
+// mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.
+func mysqlSource(address *url.URL, statements bool) string {
 	query := address.Query()
 	query.Set("parseTime", "true")
-	query.Set("multiStatements", "true")
-	user := address.User.Username()
+	query.Set("multiStatements", strconv.FormatBool(statements))
 
-	if password, ok := address.User.Password(); ok {
-		user += ":" + password
+	return fmt.Sprintf("%s@tcp(%s)%s?%s", credentials(address.User), mysqlHost(address), address.Path, query.Encode())
+}
+
+// mysqlHost is the host and port of the URL, on port 3306 when it has none.
+func mysqlHost(address *url.URL) string {
+	if address.Port() == "" {
+		return net.JoinHostPort(address.Hostname(), "3306")
 	}
 
-	return fmt.Sprintf("%s@tcp(%s)%s?%s", user, host, address.Path, query.Encode())
+	return address.Host
+}
+
+// credentials is user, or user:password, of the URL.
+func credentials(user *url.Userinfo) string {
+	password, ok := user.Password()
+	if !ok {
+		return user.Username()
+	}
+
+	return user.Username() + ":" + password
 }

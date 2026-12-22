@@ -1,6 +1,6 @@
 module github.com/orbelhq/go-framework
 
-go 1.26.0
+go 1.26.12
 
 require modernc.org/sqlite v1.64.0
 

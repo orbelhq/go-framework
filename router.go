@@ -4,23 +4,23 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 
-	"github.com/orbelhq/go-framework/validation"
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-var integerSegment = regexp.MustCompile(`^[0-9]+$`)
-
-// Handler answers a route: it returns what goes in {"data": ...}, or an error.
-type Handler func(r *Request) (any, error)
+// handler answers a route: the typed handler wrapped by declare, which returns what goes in {"data": ...}.
+type handler func(r *Request) (any, error)
 
 // Router declares the routes of one version of the API, served under /v{n}.
 type Router struct {
-	version int
-	app     *App
+	version     int
+	app         *App
+	prefix      string
+	middlewares []Middleware
 }
 
 // Route is one method and path of the API, with its handler, summary and input.
@@ -28,46 +28,63 @@ type Route struct {
 	Method          string
 	Path            string
 	Version         int
-	handler         Handler
+	handler         handler
+	function        any
+	output          reflect.Type
 	summary         string
 	rules           validation.Rules
-	input           reflect.Type
+	maxBody         int64
+	input           *binder
 	requiresSession bool
-	isTool          bool
+	toolName        string
+	app             *App
+	paginated       bool
 	example         any
-	segments        []string
+	segments        []segment
+	parameters      []parameter
+	middlewares     []Middleware
+	chain           func() http.Handler
 }
 
-// Get declares a GET route: r.Get("/users/{id}", user.Show). {id} and {..._id} only match integers.
-func (r *Router) Get(path string, handler Handler) *Route {
-	return r.add(http.MethodGet, path, handler)
+// Group declares routes under a prefix, with the middlewares of the router and those the group adds with Use:
+//
+//	r.Group("/admin", func(admin *orbel.Router) {
+//		admin.Use(adminOnly)
+//		orbel.Get(admin, "/stats", stats.Show) // GET /v1/admin/stats
+//	})
+func (r *Router) Group(prefix string, routes func(group *Router)) {
+	routes(&Router{
+		version: r.version, app: r.app, prefix: r.prefix + "/" + strings.Trim(prefix, "/"),
+		middlewares: slices.Clone(r.middlewares),
+	})
 }
 
-// Post declares a POST route; what it returns answers 201 with a Location header.
-func (r *Router) Post(path string, handler Handler) *Route {
-	return r.add(http.MethodPost, path, handler)
+// Use adds middlewares around the routes the router declares after it, inside those of app.Use, the first one
+// outermost. A group starts with the middlewares of its router.
+func (r *Router) Use(middlewares ...Middleware) {
+	r.middlewares = append(r.middlewares, middlewares...)
 }
 
-// Put declares a PUT route.
-func (r *Router) Put(path string, handler Handler) *Route {
-	return r.add(http.MethodPut, path, handler)
+func (r *Router) add(method, path string, serve handler) *Route {
+	full := fmt.Sprintf("/v%d%s/%s", r.version, r.prefix, strings.Trim(path, "/"))
+	route := &Route{
+		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: serve, app: r.app,
+		middlewares: slices.Clone(r.middlewares), maxBody: maxBody,
+	}
+	route.segments = compilePath(route.Path)
+	route.parameters = parametersOf(route.segments)
+	route.chain = sync.OnceValue(route.wrap)
+	r.app.addRoute(route)
+
+	return route
 }
 
-// Patch declares a PATCH route.
-func (r *Router) Patch(path string, handler Handler) *Route {
-	return r.add(http.MethodPatch, path, handler)
-}
-
-// Delete declares a DELETE route; a handler that returns nil answers 204.
-func (r *Router) Delete(path string, handler Handler) *Route {
-	return r.add(http.MethodDelete, path, handler)
-}
-
-func (r *Router) add(method, path string, handler Handler) *Route {
-	full := fmt.Sprintf("/v%d/%s", r.version, strings.Trim(path, "/"))
-	route := &Route{Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: handler}
-	route.segments = strings.Split(route.Path, "/")
-	r.app.routes = append(r.app.routes, route)
+// Use adds middlewares around this route only, inside those of app.Use and of its router, the first one
+// outermost: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)). It panics once the API
+// served its first request, as app.Use does.
+func (route *Route) Use(middlewares ...Middleware) *Route {
+	route.app.mustDeclare("Route.Use is called")
+	route.middlewares = append(route.middlewares, middlewares...)
 
 	return route
 }
@@ -79,90 +96,42 @@ func (route *Route) Summary(summary string) *Route {
 	return route
 }
 
-// Input declares the input of the route, a struct with validate tags: the JSON body, or the query string of a
-// GET. Its fields are validated, an invalid input answers 422, and the handler reads it with orbel.Input:
-//
-//	r.Post("/users", user.Create).Input(users.CreateParams{})
-func (route *Route) Input(input any) *Route {
-	route.rules = validation.RulesOf(input)
-	route.input = reflect.TypeOf(input)
+// MaxBody takes a JSON body of up to this number of bytes, 128 KiB by default: MaxBody(1 << 20) for 1 MiB. A form with
+// files keeps its own limit of 10 MB.
+func (route *Route) MaxBody(bytes int64) *Route {
+	route.maxBody = bytes
 
 	return route
 }
 
-// Describe returns the summary, the rules of the input and the name of the handler, for orbel routes.
-func (route *Route) Describe() (summary string, rules map[string]string, handler string) {
-	name := runtime.FuncForPC(reflect.ValueOf(route.handler).Pointer()).Name()
+// setInput reads the rules and the binding plan of the input struct of a typed handler.
+func (route *Route) setInput(input reflect.Type) {
+	route.rules = validation.RulesOf(reflect.Zero(input).Interface())
+	route.input = newBinder(input)
+}
+
+// Description tells what a route does, for orbel routes.
+type Description struct {
+	// Summary is the line given to Route.Summary.
+	Summary string
+	// Handler is the name of the function that answers, such as users.Handler.Get.
+	Handler string
+	// Rules are the rules of each field of the input, as a validate tag writes them, after the rule of the type of
+	// the field: "string,required,max=80".
+	Rules map[string]string
+}
+
+// Describe tells what the route does, for orbel routes.
+func (route *Route) Describe() Description {
+	name := runtime.FuncForPC(reflect.ValueOf(route.function).Pointer()).Name()
 	name = strings.TrimSuffix(name[strings.LastIndex(name, "/")+1:], "-fm")
 	name = strings.NewReplacer("(*", "", ")", "").Replace(name)
 
-	return route.summary, route.rules, name
-}
+	rules := map[string]string{}
 
-// match returns the parameters of the path, or false when the path is not this route.
-func (route *Route) match(segments []string) (map[string]string, bool) {
-	if len(segments) != len(route.segments) {
-		return nil, false
+	for _, field := range route.rules {
+		rules[field.Name] = field.Tag()
 	}
 
-	params := map[string]string{}
-
-	for i, segment := range route.segments {
-		name, isParam := parameter(segment)
-
-		switch {
-		case !isParam && segment != segments[i]:
-			return nil, false
-		case isParam && isID(name) && !integerSegment.MatchString(segments[i]):
-			return nil, false
-		case isParam:
-			params[name] = segments[i]
-		}
-	}
-
-	return params, true
-}
-
-// parameter is the name of a path parameter, "id" for the segment {id}; false for a fixed segment.
-func parameter(segment string) (string, bool) {
-	name, isParam := strings.CutPrefix(segment, "{")
-
-	return strings.TrimSuffix(name, "}"), isParam
-}
-
-// isID is true for the parameters that hold an id, which only match integers: {id} and {user_id}.
-func isID(name string) bool {
-	return name == "id" || strings.HasSuffix(name, "_id")
-}
-
-// allowedMethods lists the methods of the routes, with HEAD next to GET and OPTIONS last.
-func allowedMethods(routes []*Route) []string {
-	var methods []string
-
-	for _, route := range routes {
-		if !slices.Contains(methods, route.Method) {
-			methods = append(methods, route.Method)
-		}
-
-		if route.Method == http.MethodGet && !slices.Contains(methods, http.MethodHead) {
-			methods = append(methods, http.MethodHead)
-		}
-	}
-
-	return append(methods, http.MethodOptions)
-}
-
-// path is the path of the route with its parameters filled in.
-func (route *Route) path(params map[string]string) string {
-	segments := make([]string, len(route.segments))
-
-	for i, segment := range route.segments {
-		if name, isParam := parameter(segment); isParam {
-			segment = params[name]
-		}
-
-		segments[i] = segment
-	}
-
-	return strings.Join(segments, "/")
+	return Description{Summary: route.summary, Handler: name, Rules: rules}
 }

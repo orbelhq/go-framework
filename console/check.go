@@ -3,96 +3,171 @@ package console
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
 )
 
-// Runner runs a process and returns its combined output and exit code. A canceled context stops the process.
-type Runner func(ctx context.Context, name string, args ...string) (output string, code int)
+// processRunner runs a process and returns its combined output and exit code. The context of the command stops it.
+type processRunner func(process *exec.Cmd) (output string, code int)
 
-func execRunner(ctx context.Context, name string, args ...string) (string, int) {
+func execRunner(process *exec.Cmd) (string, int) {
 	var output bytes.Buffer
 
-	process := exec.CommandContext(ctx, name, args...)
 	process.Stdout = &output
 	process.Stderr = &output
-	err := process.Run()
 
-	var exit *exec.ExitError
+	return exitOf(process.Run(), output.String())
+}
 
-	switch {
-	case errors.As(err, &exit):
-		return output.String(), exit.ExitCode()
-	case err != nil:
+// exitOf is the output and the exit code of a process that ended with err; a process that could not start answers
+// why, with 1.
+func exitOf(err error, output string) (string, int) {
+	if exit, failed := errors.AsType[*exec.ExitError](err); failed {
+		return output, exit.ExitCode()
+	}
+
+	if err != nil {
 		return err.Error(), 1
 	}
 
-	return output.String(), 0
+	return output, 0
 }
 
 // streamRunner runs a process with the input and output of the terminal.
-func streamRunner(ctx context.Context, name string, args ...string) (string, int) {
-	process := exec.CommandContext(ctx, name, args...)
+func streamRunner(process *exec.Cmd) (string, int) {
 	process.Stdin, process.Stdout, process.Stderr = os.Stdin, os.Stdout, os.Stderr
 
-	if err := process.Run(); err != nil {
-		if process.ProcessState != nil {
-			return "", process.ProcessState.ExitCode()
-		}
-
+	if err := process.Run(); err != nil && process.ProcessState == nil {
 		return err.Error(), 1
 	}
 
-	return "", 0
+	return "", process.ProcessState.ExitCode()
 }
 
-var steps = []struct {
-	name    string
-	command []string
-}{
-	{"style", []string{"gofmt", "-l", "."}},
-	{"vet", []string{"go", "vet", "./..."}},
-	{"lint", []string{"golangci-lint", "run"}},
-	{"tests", []string{"go", "test", "./..."}},
+// A step of orbel check: a process, or a check run in this process. gofmt -l lists the files to format and still
+// exits with 0: its output fails it.
+type step struct {
+	name         string
+	process      *exec.Cmd
+	inProcess    func() (output string, code int)
+	failOnOutput bool
 }
 
-func runCheck(ctx context.Context, c *Console) int {
-	var results []map[string]any
+// lintRules are the rules of golangci-lint that orbel check runs. The framework holds them, so that a project cannot
+// loosen them: the .golangci.yml of a project serves its editor only.
+//
+//go:embed golangci.yml
+var lintRules string
 
-	passed := true
+// checkSteps are the steps of orbel check, stopped with the context.
+func checkSteps(ctx context.Context) []step {
+	return []step{
+		{name: "style", process: exec.CommandContext(ctx, "gofmt", "-l", "."), failOnOutput: true},
+		{name: "vet", process: exec.CommandContext(ctx, "go", "vet", "./...")},
+		{name: "lint", process: lintProcess(ctx)},
+		{name: "strict", inProcess: func() (string, int) { return strictFindings(ctx) }},
+		{name: "tests", process: exec.CommandContext(ctx, "go", "test", "-race", "./...")},
+	}
+}
 
-	for _, step := range steps {
-		output, code := c.runner(ctx, step.command[0], step.command[1:]...)
-		// gofmt -l lists the files to format and still exits with 0.
-		ok := code == 0 && (step.name != "style" || strings.TrimSpace(output) == "")
-		passed = passed && ok
-		results = append(results, map[string]any{"name": step.name, "passed": ok, "exit_code": code, "output": output})
+// lintProcess runs golangci-lint with the rules of the framework, read from its standard input.
+func lintProcess(ctx context.Context) *exec.Cmd {
+	process := exec.CommandContext(ctx, "golangci-lint", "run", "--config=/dev/stdin")
+	process.Stdin = strings.NewReader(lintRules)
 
-		if !c.json {
-			c.report(step.name, ok, output)
-		}
+	return process
+}
+
+// checked is the result of a step, as orbel check -json prints it.
+type checked struct {
+	Name     string `json:"name"`
+	Passed   bool   `json:"passed"`
+	ExitCode int    `json:"exit_code"`
+	Output   string `json:"output"`
+}
+
+// checkedAll is the result of orbel check. Without -json, each step is shown as it ends.
+type checkedAll struct {
+	Passed bool      `json:"passed"`
+	Steps  []checked `json:"steps"`
+}
+
+func (checkedAll) text() string {
+	return ""
+}
+
+func runCheck(ctx context.Context, c *cli) (result, error) {
+	all := checkedAll{Passed: true}
+	steps := checkSteps(ctx)
+
+	var err error
+
+	for i := 0; i < len(steps) && err == nil; i++ {
+		err = c.runStep(&all, steps[i])
 	}
 
+	return all.outcome(err)
+}
+
+// runStep runs the step, adds it to all and shows it.
+func (c *cli) runStep(all *checkedAll, step step) error {
+	done := c.check(step)
+	all.Passed = all.Passed && done.Passed
+	all.Steps = append(all.Steps, done)
+
+	return c.show(done)
+}
+
+// show writes the line of a step as it ends; with -json, the steps come in the result only.
+func (c *cli) show(done checked) error {
 	if c.json {
-		c.print(map[string]any{"passed": passed, "steps": results})
+		return nil
 	}
 
-	if passed {
-		return 0
-	}
+	_, err := io.WriteString(c.out, done.text())
 
-	return 1
+	return err
 }
 
-func (c *Console) report(name string, ok bool, output string) {
-	if ok {
-		c.line("✓ %s", name)
-
-		return
+// outcome is the result of orbel check: err when a line could not be written, exit code 1 when a step failed.
+func (all checkedAll) outcome(err error) (result, error) {
+	if err != nil {
+		return nil, err
 	}
 
-	c.line("✗ %s", name)
-	c.line("%s", output)
+	if !all.Passed {
+		return all, exitCode(1)
+	}
+
+	return all, nil
+}
+
+// check runs the step.
+func (c *cli) check(step step) checked {
+	output, code := c.outcomeOf(step)
+	passed := code == 0 && (!step.failOnOutput || strings.TrimSpace(output) == "")
+
+	return checked{Name: step.name, Passed: passed, ExitCode: code, Output: output}
+}
+
+// outcomeOf runs the step: its process with the runner of the command, or its check in this process.
+func (c *cli) outcomeOf(step step) (string, int) {
+	if step.inProcess != nil {
+		return step.inProcess()
+	}
+
+	return c.runner(step.process)
+}
+
+// text is the line of a step, and its output when it failed.
+func (c checked) text() string {
+	if c.Passed {
+		return lines("✓ " + c.Name)
+	}
+
+	return lines("✗ "+c.Name, strings.TrimRight(c.Output, "\n"))
 }

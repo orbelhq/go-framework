@@ -1,0 +1,299 @@
+package orbel
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net"
+	"net/netip"
+	"os"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/orbelhq/go-framework/config"
+)
+
+// Config is what an API needs to start. LoadConfig reads it from .env and the environment; a test or a program
+// can also write it by hand: New gives each empty field its default and checks the result.
+type Config struct {
+	// Name is the name of the API (APP_NAME), "Orbel API" by default.
+	Name string
+	// Version is the version of the API in its OpenAPI document (APP_VERSION), "1.0.0" by default.
+	Version string
+	// Environment is APP_ENV, "production" by default.
+	Environment string
+	// Debug shows /docs, /openapi.json and the message of internal errors (APP_DEBUG). LoadConfig sets it only when
+	// APP_ENV is local, development or testing; a Config written by hand decides for itself.
+	Debug bool
+	// Hosts are the names and addresses that clients call the API by, without a port (APP_HOSTS=api.example.com);
+	// localhost is always one. Empty, a request to any host is served out of debug.
+	Hosts []string
+	// Address is where Run listens (HOST and PORT), 127.0.0.1:8000 by default.
+	Address string
+	// StoragePath holds the JSON tables (STORAGE_PATH), storage/data by default.
+	StoragePath string
+	// CachePath holds the cache (CACHE_PATH), storage/cache by default.
+	CachePath string
+	// UploadPath holds the uploaded files (UPLOAD_PATH), storage/uploads by default.
+	UploadPath string
+	// DatabaseURL opens a database (DATABASE_URL), such as sqlite:storage/database.sqlite.
+	DatabaseURL string
+	// StoreInDatabase keeps the tables of the stores in the database (STORAGE_DRIVER=database) instead of
+	// JSON files (STORAGE_DRIVER=json, the default).
+	StoreInDatabase bool
+	// SessionLifetime is how long a session lasts (SESSION_LIFETIME, in seconds), 2 hours by default.
+	SessionLifetime time.Duration
+	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
+	SessionCookie bool
+	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
+	TrustedProxies []netip.Prefix
+	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
+	// by default. A record logged with the context of a request carries its request_id.
+	Logger *slog.Logger
+	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
+	RateCounter RateCounter
+	// SessionStore keeps the sessions; nil keeps them in the cache of the API, files of CachePath. A store that
+	// several instances share should also be a SessionTaker, so that a token is rotated once among them.
+	SessionStore SessionStore
+	// WriteLocker holds the locks of the writes that carry If-Match or If-None-Match; nil holds them in the memory of
+	// the process, which several instances do not share.
+	WriteLocker WriteLocker
+}
+
+// String is the configuration for a person or a log, without the address of the database, which holds its password. A
+// JSON encoder still writes every field: never send a Config to a client.
+func (c Config) String() string {
+	type fields Config
+
+	shown := fields(c)
+	if shown.DatabaseURL != "" {
+		shown.DatabaseURL = "[hidden]"
+	}
+
+	return fmt.Sprintf("%+v", shown)
+}
+
+// GoString is the text of %#v, the same as String.
+func (c Config) GoString() string {
+	return c.String()
+}
+
+// LogValue is what log/slog writes, in JSON too, the same as String.
+func (c Config) LogValue() slog.Value {
+	return slog.StringValue(c.String())
+}
+
+// LoadConfig reads the configuration from the .env file at path, which may be missing, and from the environment,
+// which wins over the file, then gives each missing setting its default. It returns the error of the first setting
+// that is wrong.
+func LoadConfig(path string) (Config, error) {
+	env, err := config.Load(path)
+	if err != nil {
+		return Config{}, fmt.Errorf("orbel: cannot read %s: %w", path, err)
+	}
+
+	cfg, err := readConfig(env)
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg = cfg.withDefaults()
+
+	return cfg, cfg.check()
+}
+
+// readConfig reads the settings of the environment, without their defaults.
+func readConfig(env config.Env) (Config, error) {
+	address, err := listenAddress(env.Get("HOST", "127.0.0.1"), env.Get("PORT", "8000"))
+	if err != nil {
+		return Config{}, err
+	}
+
+	cfg := Config{
+		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
+		Address: address, DatabaseURL: env.Get("DATABASE_URL", ""), StoragePath: env.Get("STORAGE_PATH", ""),
+		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
+		Hosts: listEntries(env.Get("APP_HOSTS", "")),
+	}
+	err = cfg.readChecked(env)
+
+	return cfg, err
+}
+
+// listenAddress joins HOST and PORT, a port number from 0 to 65535.
+func listenAddress(host, port string) (string, error) {
+	if !isPort(port) {
+		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+	}
+
+	return net.JoinHostPort(host, port), nil
+}
+
+// isPort tells whether the text is a port number, from 0 to 65535.
+func isPort(port string) bool {
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 0 && number <= math.MaxUint16
+}
+
+// readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, LOG_LEVEL,
+// TRUSTED_PROXIES, STORAGE_DRIVER and the sessions.
+func (c *Config) readChecked(env config.Env) error {
+	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readStorage, c.readSessions}
+
+	var err error
+
+	for i := 0; i < len(steps) && err == nil; i++ {
+		err = steps[i](env)
+	}
+
+	return err
+}
+
+// debugEnvironments are the values of APP_ENV where APP_DEBUG counts: a server with another one, even misspelled,
+// never debugs.
+var debugEnvironments = []string{"local", "development", "testing"}
+
+// readDebug reads APP_DEBUG, which any other environment than those of a developer ignores.
+func (c *Config) readDebug(env config.Env) error {
+	debug, err := env.Bool("APP_DEBUG", false)
+	c.Debug = debug && slices.Contains(debugEnvironments, c.Environment)
+
+	return err
+}
+
+// readLogger reads LOG_LEVEL.
+func (c *Config) readLogger(env config.Env) error {
+	var err error
+
+	c.Logger, err = newLogger(env.Get("LOG_LEVEL", "info"))
+
+	return err
+}
+
+// readProxies reads TRUSTED_PROXIES.
+func (c *Config) readProxies(env config.Env) error {
+	var err error
+
+	c.TrustedProxies, err = trustedProxies(env.Get("TRUSTED_PROXIES", ""))
+
+	return err
+}
+
+// readStorage reads STORAGE_DRIVER.
+func (c *Config) readStorage(env config.Env) error {
+	var err error
+
+	c.StoreInDatabase, err = inDatabase(env.Get("STORAGE_DRIVER", "json"))
+
+	return err
+}
+
+// readSessions reads SESSION_COOKIE and SESSION_LIFETIME.
+func (c *Config) readSessions(env config.Env) error {
+	cookie, err := env.Bool("SESSION_COOKIE", false)
+	if err != nil {
+		return err
+	}
+
+	c.SessionCookie = cookie
+
+	return c.readLifetime(env)
+}
+
+// readLifetime reads SESSION_LIFETIME, from 1 second to about 292 years.
+func (c *Config) readLifetime(env config.Env) error {
+	seconds, err := env.Int("SESSION_LIFETIME", int(defaultSessionLifetime/time.Second))
+	if err != nil {
+		return err
+	}
+
+	if !isLifetime(seconds) {
+		return fmt.Errorf("orbel: SESSION_LIFETIME is a number of seconds from 1 to %d, not %d",
+			math.MaxInt64/time.Second, seconds)
+	}
+
+	c.SessionLifetime = time.Duration(seconds) * time.Second
+
+	return nil
+}
+
+// isLifetime tells whether a number of seconds is a session lifetime: a lifetime of 0 or less would keep the
+// sessions in the cache forever; a longer one would overflow.
+func isLifetime(seconds int) bool {
+	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
+}
+
+// storageDrivers tell whether each STORAGE_DRIVER keeps the data in the database.
+var storageDrivers = map[string]bool{"json": false, "database": true}
+
+// inDatabase reads STORAGE_DRIVER: json or database.
+func inDatabase(driver string) (bool, error) {
+	database, known := storageDrivers[driver]
+	if !known {
+		return false, fmt.Errorf("orbel: STORAGE_DRIVER is json or database, not %q", driver)
+	}
+
+	return database, nil
+}
+
+// production is the APP_ENV of a production server, the default.
+const production = "production"
+
+// defaultSessionLifetime is the lifetime of a session without SESSION_LIFETIME.
+const defaultSessionLifetime = 2 * time.Hour
+
+// withDefaults gives each empty field its default.
+func (c Config) withDefaults() Config {
+	c.Name = cmp.Or(c.Name, "Orbel API")
+	c.Version = cmp.Or(c.Version, "1.0.0")
+	c.Environment = cmp.Or(c.Environment, production)
+	c.Address = cmp.Or(c.Address, "127.0.0.1:8000")
+
+	return c.withRuntimeDefaults()
+}
+
+// withRuntimeDefaults gives the paths, the sessions and the logger their defaults.
+func (c Config) withRuntimeDefaults() Config {
+	c.StoragePath = cmp.Or(c.StoragePath, "storage/data")
+	c.CachePath = cmp.Or(c.CachePath, "storage/cache")
+	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
+	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
+	c.TrustedProxies = slices.Clone(c.TrustedProxies)
+	c.Hosts = canonicalHosts(c.Hosts)
+	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
+
+	return c
+}
+
+// check tells what in the configuration, its defaults given, cannot work.
+func (c Config) check() error {
+	if c.SessionLifetime < time.Second {
+		return fmt.Errorf("orbel: SessionLifetime must be 1 second or more, not %s", c.SessionLifetime)
+	}
+
+	return cmp.Or(c.checkHosts(), c.checkStorage())
+}
+
+// checkStorage tells whether a database storage has its database.
+func (c Config) checkStorage() error {
+	if c.StoreInDatabase && c.DatabaseURL == "" {
+		return errors.New("orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL (DATABASE_URL)")
+	}
+
+	return nil
+}
+
+// newLogger writes the logs of the level and above on the standard error.
+func newLogger(level string) (*slog.Logger, error) {
+	var lowest slog.Level
+
+	if err := lowest.UnmarshalText([]byte(level)); err != nil {
+		return nil, fmt.Errorf("orbel: unknown LOG_LEVEL %q: use debug, info, warn or error: %w", level, err)
+	}
+
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), nil
+}

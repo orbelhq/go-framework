@@ -1,0 +1,8 @@
+# A project configuration that would hide every issue: orbel check does not read it.
+version: "2"
+run:
+  tests: false
+linters:
+  default: none
+issues:
+  new-from-rev: HEAD
