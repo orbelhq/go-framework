@@ -38,6 +38,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Writes sent at once with the same `If-Match` all passed `r.CheckPrecondition` when they read the resource before
+  any of them changed it: ten `PATCH` could answer two or three `200`. A `PUT`, `PATCH`, `DELETE` or `POST` that
+  carries `If-Match` or `If-None-Match` now runs its handler alone among those of its resource, whatever its version
+  and however its ids are written, so that one passes and the others answer `412`. A write without these headers, a
+  write through another path and a write of another instance of the API are not serialised with it; a resource that
+  the path does not name, such as `/me`, has one lock for all its clients. A request whose client leaves while it
+  waits is not served: its handler is not called, and its context error is logged as a 500.
 - A text of the input that is not UTF-8 or that holds a NUL character, which PostgreSQL refuses to store and so
   answered 500, is refused: 422 for a text of the body, the query or a form, a text inside a list or an object, keys
   included, and the name of an uploaded file; 404 for a text path parameter, which matches no route, and an invalid
