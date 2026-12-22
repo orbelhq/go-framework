@@ -33,6 +33,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		},
 		"internal/orderitems/orderitems.go": {
 			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
+			"\tCreateParams = application.CreateParams\n", "UpdateParams = application.UpdateParams\n",
 		},
 		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
 		"routes/orderitems.go": {

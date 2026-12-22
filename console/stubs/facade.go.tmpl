@@ -16,6 +16,10 @@ type (
 	{{.Name}} = domain.{{.Name}}
 	// Service reads and changes the {{.Plural}}.
 	Service = application.Service
+	// CreateParams are the fields of {{.A}} to create.
+	CreateParams = application.CreateParams
+	// UpdateParams are the fields of {{.A}} to change: only those set change.
+	UpdateParams = application.UpdateParams
 	// Handler answers the routes of the {{.Plural}}.
 	Handler = interfaces.Handler
 	// Response is the JSON of {{.A}}.
