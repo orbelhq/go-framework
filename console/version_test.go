@@ -35,6 +35,21 @@ func TestVersionNewCopiesTheLastVersion(t *testing.T) {
 		`"next":"Change in routes/v3.go only what breaks clients; v2 keeps working."}`+"\n")
 }
 
+func TestANewVersionCallsTheRoutesOfTheLastOne(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+	file(t, "routes/v1.go", "package routes\n\nimport (\n\t\"time\"\n\n\torbel \"github.com/orbelhq/go-framework\"\n"+
+		"\t_ \"modernc.org/sqlite\"\n\n\t\"app/internal/users\"\n)\n\nimport \"example.com/clock/v2\"\n\n"+
+		"// V1 is version 1.\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tuserRoutes(r.Public().Router, app)\n}\n\n"+
+		"// userRoutes declares the routes of the users.\nfunc userRoutes(r *orbel.Router, app *orbel.App) {\n"+
+		"\tusers.NewHandler(app.Storage()).At(time.Now(), clock.Now())\n}\n")
+	expect(t, []string{"version", "new"}, nil, 0)
+	hasText(t, map[string][]string{"routes/v2.go": {
+		"^package routes\n\nimport (\n\torbel \"github.com/orbelhq/go-framework\"\n\t_ \"modernc.org/sqlite\"\n)\n\n" +
+			"// V2 is version 2.\nfunc V2(r *orbel.Router, app *orbel.App) {\n\tuserRoutes(r.Public().Router, app)\n}\n$",
+	}})
+}
+
 func TestVersionNewNeedsAVersionToCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
 	expect(t, []string{"version", "new"}, nil, 1, "^no routes/v1.go")

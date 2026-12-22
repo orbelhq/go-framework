@@ -1,6 +1,7 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -183,21 +184,30 @@ func listOr(names []string, empty string) string {
 	return strings.Join(names, ", ")
 }
 
-// addRoutes adds the call at the end of the function of the version in routes/v<N>.go, which it creates, with its
-// line in routes/api.go, for a new version.
-func (p project) addRoutes(version int, call string) error {
-	file := fmt.Sprintf("routes/v%d.go", version)
+// addRoutes adds the function of the routes of the domain to routes/v<N>.go, and its call at the end of the function
+// of the version. A new version is created, with its line in routes/api.go.
+func (p project) addRoutes(d domain) error {
+	file := fmt.Sprintf("routes/v%d.go", d.Version)
 
-	source, err := p.versionSource(file, version)
+	source, err := p.versionSource(file, d.Version)
 	if err != nil {
 		return err
 	}
 
-	if err := source.appendToFunction(fmt.Sprintf("V%d", version), call); err != nil {
+	if err := source.addDomain(d); err != nil {
 		return err
 	}
 
 	return p.writeSource(file, source)
+}
+
+// addDomain adds the import of the domain, the function of its routes and its call to the routes of a version.
+func (s *goSource) addDomain(d domain) error {
+	routes, err := fill(d, "routes")
+	s.addImport(d.Module + "/internal/" + d.Package)
+	s.insert(s.file.FileEnd, "\n"+string(routes))
+
+	return cmp.Or(err, s.appendToFunction(fmt.Sprintf("V%d", d.Version), d.Routes+"(r, app)"))
 }
 
 // versionSource is the parsed code of the routes of the version.
@@ -227,7 +237,7 @@ func (p project) newVersion(version int) ([]byte, error) {
 	}
 
 	return fmt.Appendf(nil, "package routes\n\nimport orbel \"github.com/orbelhq/go-framework\"\n\n"+
-		"// V%[1]d is version %[1]d of the API: every route is served under /v%[1]d. One line per domain.\n"+
+		"// V%[1]d is version %[1]d of the API: every route is served under /v%[1]d. One function per\n// domain.\n"+
 		"func V%[1]d(r *orbel.Router, app *orbel.App) {\n}\n", version), nil
 }
 

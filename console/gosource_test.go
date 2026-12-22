@@ -14,7 +14,7 @@ func TestMakeResourceAddsItsRoutesToTheFunctionWhateverItsLayout(t *testing.T) {
 		"func helper() {\n}\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
 	hasText(t, map[string][]string{"routes/v1.go": {
-		"\t})\n\ttagRoutes(r, app)\n} // end of V1\n", "func helper() {\n}\n$",
+		"\t})\n\ttagRoutes(r, app)\n} // end of V1\n", "func helper() {\n}\n\n// tagRoutes declares",
 	}})
 }
 
@@ -55,10 +55,21 @@ func TestVersionDeprecateLeavesACommentedCallAlone(t *testing.T) {
 	}
 }
 
+func TestMakeResourceImportsTheDomainNextToThoseOfTheProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+	file(t, "routes/v1.go", "package routes\n\nimport (\n\torbel \"github.com/orbelhq/go-framework\"\n\n"+
+		"\t\"app/internal/users\"\n)\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n}\n")
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
+	hasText(t, map[string][]string{"routes/v1.go": {
+		"\torbel \"github.com/orbelhq/go-framework\"\n\n\t\"app/internal/tags\"\n\t\"app/internal/users\"\n)\n",
+	}})
+}
+
 func TestMakeResourceFillsAnEmptyFunction(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {}\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"routes/v1.go": {"app *orbel.App) {\n\ttagRoutes(r, app)\n}\n$"}})
+	hasText(t, map[string][]string{"routes/v1.go": {"app *orbel.App) {\n\ttagRoutes(r, app)\n}\n\n// tagRoutes declares"}})
 }

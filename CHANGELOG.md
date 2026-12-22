@@ -13,6 +13,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A record that your code logs with the context of the request, `logger.InfoContext(r.Context(), ...)`, carries its
   `request_id`, as those of Orbel do: the `X-Request-Id` of a response finds all its lines. A `Config.Logger` of your
   own gets it too.
+- `orbel check` checks the layers of the domains (`internal/strictlint`, rule `layers`). In `internal/<domain>/`,
+  `interfaces` never imports `infrastructure`, `application` never imports `interfaces`, `infrastructure` imports
+  neither of them and `domain` no other layer; any other package imports the façade `internal/<domain>` only. A
+  project whose folders do not have these names sees no change.
+
+### Changed
+
+- `orbel make resource` and `orbel make api` write a domain with its façade `internal/products/products.go` and four
+  layers: `interfaces` (handlers, response, HTTP tests), `application` (service, params), `domain` (model) and
+  `infrastructure` (table). The existing domains of a project keep working as they are.
+- They write the function of the routes, `productRoutes`, in `routes/v<N>.go` instead of a file of its own.
+- `orbel version new` writes the function of the new version alone: it calls the functions of the domains, which stay
+  in the file of the last version, until it breaks one.
 
 ### Changed
 

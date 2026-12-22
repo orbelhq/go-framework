@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"go/ast"
 	"io/fs"
 	"path/filepath"
 	"regexp"
@@ -94,8 +93,8 @@ func (p project) isRegular(file string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// copyVersion writes routes/vN+1.go from routes/vN.go, with its function VN renamed VN+1 and its documentation
-// following, and registers it in routes/api.go.
+// copyVersion writes routes/vN+1.go with the function VN of routes/vN.go, renamed VN+1, and registers it in
+// routes/api.go.
 func (p project) copyVersion(last int) (string, error) {
 	source, err := p.nextVersionSource(last)
 	if err != nil {
@@ -109,57 +108,6 @@ func (p project) copyVersion(last int) (string, error) {
 	}
 
 	return file, p.registerVersion(last + 1)
-}
-
-// nextVersionSource is the code of routes/vN.go renamed for version N+1.
-func (p project) nextVersionSource(last int) (*goSource, error) {
-	source, err := p.readSource(fmt.Sprintf("routes/v%d.go", last))
-	if err != nil {
-		return nil, err
-	}
-
-	return source, source.renameVersion(last)
-}
-
-// renameVersion renames the function VN and every use of it VN+1, and in its documentation the words VN,
-// version N and /vN.
-func (s *goSource) renameVersion(last int) error {
-	function := s.function(fmt.Sprintf("V%d", last))
-	if function == nil {
-		return fmt.Errorf("%s has no func V%d", s.name, last)
-	}
-
-	s.renameAll(function.Name.Name, fmt.Sprintf("V%d", last+1))
-	s.renameDoc(function.Doc, last)
-
-	return nil
-}
-
-// renameAll renames every identifier name of the file.
-func (s *goSource) renameAll(name, next string) {
-	ast.Inspect(s.file, func(node ast.Node) bool { return s.rename(node, name, next) })
-}
-
-// rename renames the node when it is the identifier name; ast.Inspect goes on in every case.
-func (s *goSource) rename(node ast.Node, name, next string) bool {
-	if identifier, ok := node.(*ast.Ident); ok && identifier.Name == name {
-		s.replace(identifier, next)
-	}
-
-	return true
-}
-
-// renameDoc moves the version of the documentation from last to the next.
-func (s *goSource) renameDoc(doc *ast.CommentGroup, last int) {
-	if doc == nil {
-		return
-	}
-
-	words := regexp.MustCompile(fmt.Sprintf(`(\bV|\bversion |/v)%d\b`, last))
-
-	for _, comment := range doc.List {
-		s.replace(comment, words.ReplaceAllString(comment.Text, fmt.Sprintf("${1}%d", last+1)))
-	}
 }
 
 // registerVersion adds app.Version(n, Vn) to routes/api.go, after the last version.

@@ -1,6 +1,6 @@
 // Package strictlint checks the rules of AGENTS.md that golangci-lint does not: blocks nested at most one deep,
 // range loops and function literals included; constructors with at most two parameters; no vague name; no comment
-// that silences a linter.
+// that silences a linter; no import against the layers of a domain.
 package strictlint
 
 import (
@@ -33,6 +33,7 @@ func CheckFile(files *token.FileSet, file *ast.File) []Finding {
 	walk.checkName(file.Name)
 	ast.Inspect(file, walk.visit)
 	walk.checkDirectives(file)
+	walk.checkLayers(file)
 	slices.SortStableFunc(walk.findings, byPosition)
 
 	return walk.findings
