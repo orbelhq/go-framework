@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The files that the commands write in the project (`make api`, `make resource`, `make migration`, `version new`,
+  `ai install`, `openapi -output`) are created with the modes 0666 and 0777 less the umask, as an editor creates them, instead of
+  0600 and 0750 that hid them from the other users of the machine and from a container that runs as another user.
+  `database.NewMigration` creates its file and folders the same way.
 - A `Throttle` of `app.Use` counts a tool call of `POST /mcp` once: the call runs through the middlewares of
   `app.Use` again, in the context of the `/mcp` request that the Throttle already counted. A Throttle on the route
   of the tool still counts each call.

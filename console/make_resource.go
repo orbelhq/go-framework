@@ -163,7 +163,7 @@ func (p project) writeDomain(d domain) ([]string, error) {
 		return nil, fmt.Errorf("%s already exists", dir)
 	}
 
-	if err := p.root.MkdirAll(filepath.Join(dir, d.API()), 0o750); err != nil {
+	if err := p.root.MkdirAll(filepath.Join(dir, d.API()), sourceFolder); err != nil {
 		return nil, err
 	}
 

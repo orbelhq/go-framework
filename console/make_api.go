@@ -238,7 +238,7 @@ func (p project) writeSource(file string, source *goSource) error {
 		return err
 	}
 
-	return p.root.WriteFile(file, code, 0o600)
+	return p.root.WriteFile(file, code, sourceFile)
 }
 
 // writeGo writes the code, formatted, at the path of the project.
@@ -248,5 +248,5 @@ func (p project) writeGo(file string, code []byte) error {
 		return fmt.Errorf("%s: %w", file, err)
 	}
 
-	return p.root.WriteFile(file, formatted, 0o600)
+	return p.root.WriteFile(file, formatted, sourceFile)
 }

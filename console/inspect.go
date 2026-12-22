@@ -108,7 +108,7 @@ func (w written) text() string {
 }
 
 func (c *cli) writeOutput(file string, content []byte) (result, error) {
-	if err := c.project.root.WriteFile(file, content, 0o600); err != nil {
+	if err := c.project.root.WriteFile(file, content, sourceFile); err != nil {
 		return nil, fmt.Errorf("cannot write %q: %w", file, err)
 	}
 

@@ -8,13 +8,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
-
-	"github.com/orbelhq/go-framework/internal/noun"
 )
 
 const createMigrations = "CREATE TABLE IF NOT EXISTS migrations " +
@@ -128,9 +123,15 @@ func migrationFiles(dir string) ([]string, error) {
 		return nil, ignoreMissing(err)
 	}
 
-	names, err := fs.Glob(root.FS(), "*.sql")
+	return sqlFiles(root), root.Close()
+}
 
-	return names, errors.Join(err, root.Close())
+// sqlFiles are the names of the .sql files of the folder, in name order. fs.Glob fails only on a malformed
+// pattern, and this one is a constant.
+func sqlFiles(folder *os.Root) []string {
+	names, _ := fs.Glob(folder.FS(), "*.sql")
+
+	return names
 }
 
 // ignoreMissing is the error, nil for a folder that does not exist.
@@ -140,48 +141,6 @@ func ignoreMissing(err error) error {
 	}
 
 	return err
-}
-
-// NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path.
-func NewMigration(dir, name string) (string, error) {
-	if !noun.IsSnake(name) {
-		return "", fmt.Errorf("orbel: name the migration in snake_case, such as create_posts, not %q", name)
-	}
-
-	next, err := nextNumber(dir)
-	if err != nil {
-		return "", err
-	}
-
-	file := filepath.Join(dir, fmt.Sprintf("%04d_%s.sql", next, name))
-	content := "-- " + name + ": applied once by orbel migrate, in a transaction.\n" +
-		"-- On MySQL, each CREATE, ALTER or DROP commits at once: keep one of them per file.\n"
-
-	return file, os.WriteFile(file, []byte(content), 0o600)
-}
-
-// nextNumber is the number of the next migration of dir, which it creates if needed.
-func nextNumber(dir string) (int, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return 0, err
-	}
-
-	names, err := migrationFiles(dir)
-
-	return nextAfter(names), err
-}
-
-// nextAfter is the number after the largest prefix of the names, 1 for none.
-func nextAfter(names []string) int {
-	next := 1
-
-	for _, existing := range names {
-		prefix, _, _ := strings.Cut(existing, "_")
-		number, _ := strconv.Atoi(prefix)
-		next = max(next, number+1)
-	}
-
-	return next
 }
 
 // apply runs a migration file and records it, in one transaction.

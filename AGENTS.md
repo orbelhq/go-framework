@@ -16,7 +16,8 @@ Application code never lives here: it lives in a project started from the skelet
 
 `make check` runs `style vet guard lint modern vuln test platform cover`; CI runs the same targets. golangci-lint
 v2.16 must be installed. A task is finished only when `make check` passes; a step you could not run is reported
-as not run, with its cause, never as passed.
+as not run, with its cause, never as passed. The tests need a umask that leaves a bit to the group or the others,
+such as 022: they compare the modes of the generated sources with those of an editor.
 
 ## Limits (blocking)
 
