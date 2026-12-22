@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `Throttle` declared again with the same name and limits, as in the routes of a domain that two versions share
+  after `orbel version new`, is the same Throttle, with one count per client, instead of a panic at start. A name
+  declared again with other limits still panics. A request that runs more than once through the same Throttle, on
+  its route and on its version or group, is counted once.
 - A table reads the text of a number into a number field: a DECIMAL or NUMERIC column, which the drivers of
   PostgreSQL and MySQL give as text, a SQLite TEXT, or a string of a JSON table. It answered 500 "a row does not
   fit", after the row was written. A number field tagged `,string`, or whose type has its own `UnmarshalJSON` or

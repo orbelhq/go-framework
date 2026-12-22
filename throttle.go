@@ -31,18 +31,32 @@ type RateCounter interface {
 // address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit, the API answers 429
 // with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The
 // requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request answers
-// 500 and the error is logged. A tool call of POST /mcp is counted once, with its /mcp request. Throttle panics on a
-// name that is not snake_case or already taken, on fewer than one request and on a window that is not a whole number of
-// seconds.
+// 500 and the error is logged. A request is counted once by a Throttle, also when it runs through it twice: a tool call
+// of POST /mcp, with its /mcp request, or a route under a version or a group of the same Throttle. Declared again
+// with the same limits, a name is the same Throttle: the routes of a domain that two versions share count one total
+// per client; give each version its own name for counts apart. Throttle panics on a name that is not snake_case, on
+// fewer than one request, on a window that is not a whole number of seconds and on a name declared again with other
+// limits.
 func (a *App) Throttle(name string, requests int, window time.Duration) Middleware {
-	checkThrottle(a.throttles[name], name, requests, window)
-	a.throttles[name] = true
-	l := &limiter{
+	checkThrottle(name, requests, window)
+
+	return a.limiterOf(name, requests, window).middleware
+}
+
+// limiterOf is the limiter of the name, created at its first declaration.
+func (a *App) limiterOf(name string, requests int, window time.Duration) *limiter {
+	if declared, ok := a.throttles[name]; ok {
+		declared.requireLimits(name, requests, window)
+
+		return declared
+	}
+
+	a.throttles[name] = &limiter{
 		app: a, requests: requests, window: window, prefix: "throttle." + name + ".",
 		counter: counterOr(a.config.RateCounter),
 	}
 
-	return l.middleware
+	return a.throttles[name]
 }
 
 // throttleCheck is a check of the arguments of Throttle and the message of its failure.
@@ -52,10 +66,9 @@ type throttleCheck struct {
 }
 
 // checkThrottle panics on the first wrong argument of Throttle.
-func checkThrottle(taken bool, name string, requests int, window time.Duration) {
+func checkThrottle(name string, requests int, window time.Duration) {
 	checks := []throttleCheck{
 		{!noun.IsSnake(name), fmt.Sprintf("the throttle name %q is not snake_case", name)},
-		{taken, fmt.Sprintf("the throttle %q is declared twice", name)},
 		{requests < 1, fmt.Sprintf("the throttle %q allows %d requests, fewer than one", name, requests)},
 		{!wholeSeconds(window), fmt.Sprintf("the window of the throttle %q, %v, is not a whole number of seconds",
 			name, window)},
@@ -90,8 +103,16 @@ type limiter struct {
 	counter  RateCounter
 }
 
-// middleware counts each client request once: a tool call of POST /mcp runs in the context of the /mcp request,
-// which this Throttle counted and marked, so the call goes through without being counted again.
+// requireLimits panics when the limits differ from those the throttle was declared with.
+func (l *limiter) requireLimits(name string, requests int, window time.Duration) {
+	if l.requests != requests || l.window != window {
+		panic(fmt.Sprintf("orbel: the throttle %q is declared twice with other limits: %d per %v, then %d per %v",
+			name, l.requests, l.window, requests, window))
+	}
+}
+
+// middleware counts each client request once: it marks the request it counted, so that the request goes through
+// without being counted again when it comes back, such as a tool call in the context of its /mcp request.
 func (l *limiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if l.counted(r) || l.admit(w, r) {
@@ -100,18 +121,13 @@ func (l *limiter) middleware(next http.Handler) http.Handler {
 	})
 }
 
-// counted tells whether this limiter already counted the request, in the context of its /mcp request.
+// counted tells whether this limiter already counted the request.
 func (l *limiter) counted(r *http.Request) bool {
 	return r.Context().Value(l) != nil
 }
 
-// marked is the request; a /mcp request carries the mark of this limiter, so that its tool call, which runs through
-// the middlewares again, is not counted twice.
+// marked is the request with the mark of this limiter.
 func (l *limiter) marked(r *http.Request) *http.Request {
-	if !l.app.servesMCP(r) {
-		return r
-	}
-
 	return r.WithContext(context.WithValue(r.Context(), l, true))
 }
 
