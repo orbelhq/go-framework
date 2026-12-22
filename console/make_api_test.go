@@ -94,22 +94,15 @@ func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
 		},
 		"internal/products/domain/product.go":    {"Tags   []string `json:\"tags\"`", "Price  float64"},
 		"internal/orders/interfaces/response.go": {`Email: "ada@example.com",`},
-		"tests/feature/orders_test.go":           {`api.Post("/v2/orders"`},
-	})
-}
-
-func TestMakeAPIWritesTheRoutesInTheVersionsOfTheDocument(t *testing.T) {
-	apiProject(t)
-	hasText(t, map[string][]string{
-		"routes/v1.go": {
-			"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}", `"app/internal/products"`,
-			`orbel.Patch(r, "/products/{id}", product.Update)`,
+		"internal/orders/orders_test.go":         {`api.Post("/v2/orders"`},
+		"routes/v1.go":                           {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
+		"routes/products.go": {
+			`"app/internal/products"`, `orbel.Patch(r, "/products/{id}", product.Update)`,
 		},
 		"routes/v2.go": {
-			"^package routes\n\nimport (\n\t\"app/internal/orders\"\n\torbel \"github.com/orbelhq/go-framework\"\n)\n",
 			"func V2(r *orbel.Router, app *orbel.App) {\n\tfor _, domainRoutes := range v2Routes {\n",
-			"// v2Routes are the routes of each domain of version 2, one line per domain. The function of\n// each is below.\n",
-			"var v2Routes = []func(r *orbel.Router, app *orbel.App){\n\torderRoutes,\n}\n\n// orderRoutes declares",
+			"// v2Routes are the routes of each domain of version 2, one line per domain; the routes of a domain are",
+			"var v2Routes = []func(r *orbel.Router, app *orbel.App){\n\torderRoutes,\n}\n$",
 		},
 		"routes/api.go": {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"},
 	})
@@ -177,7 +170,7 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	expect(t, []string{"make", "api"}, nil, 0)
 
 	files := []string{"internal/widgets/application/params.go", "internal/widgets/interfaces/response.go",
-		"tests/feature/widgets_test.go"}
+		"internal/widgets/widgets_test.go"}
 	unsafe := slices.DeleteFunc(files, func(name string) bool { return isSafe(read(t, name)) })
 
 	if len(unsafe) > 0 {
@@ -214,7 +207,7 @@ func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
 	file(t, "openapi.json", `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {
 		"schema": {"properties": {"qty": {"type": "integer"}}}}}}}}}}`)
 	expect(t, []string{"make", "api"}, nil, 0)
-	hasText(t, map[string][]string{"routes/v1.go": {
+	hasText(t, map[string][]string{"routes/orderitems.go": {
 		`orbel.Get(r, "/order_items/{id}", orderItem.Get).`, "Show an order item",
 	}})
 }

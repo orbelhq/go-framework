@@ -1,34 +1,40 @@
 package console
 
 import (
-	"cmp"
 	"fmt"
 	"path/filepath"
-	"slices"
 )
 
-// writeAll writes the domain, then the version with its routes, once every change is known to be possible.
+// writeAll writes the domain, its routes and its version, once every change is known to be possible.
 func (p project) writeAll(d domain) ([]string, error) {
 	changes, err := p.versionWithDomain(d)
 	if err != nil {
 		return nil, err
 	}
 
+	return p.writeFiles(d, changes)
+}
+
+// writeFiles writes the domain, then its routes and the changes of its version, and tells the files it created.
+func (p project) writeFiles(d domain, changes []change) ([]string, error) {
 	files, err := p.writeDomain(d)
 	if err != nil {
-		return nil, err
+		return files, err
 	}
 
-	return files, p.writeChanges(changes)
+	return append(files, d.routesFile()), p.writeRoutes(d, changes)
+}
+
+// routesFile is the file of the routes of the domain, named after its package: routes/orderitems.go.
+func (d domain) routesFile() string {
+	return filepath.Join("routes", d.Package+".go")
 }
 
 // versionWithDomain is the code of routes/api.go when the version is new, and of the version of the domain with the
 // routes of the domain, made before any file is written: the domain must be new, and the version must take it.
 func (p project) versionWithDomain(d domain) ([]change, error) {
-	paths := []string{filepath.Join("internal", d.Package), testFile(d)}
-
-	if i := slices.IndexFunc(paths, p.exists); i >= 0 {
-		return nil, fmt.Errorf("%s already exists", paths[i])
+	if taken := p.taken(filepath.Join("internal", d.Package), d.routesFile()); taken != "" {
+		return nil, fmt.Errorf("%s already exists", taken)
 	}
 
 	return p.versionChanges(d)
@@ -54,25 +60,22 @@ func (p project) versionChanges(d domain) ([]change, error) {
 
 // registeredCode is the code of the version with the routes of the domain added.
 func registeredCode(source *goSource, d domain) ([]byte, error) {
-	if err := source.addRoutes(d); err != nil {
+	if err := source.register(d); err != nil {
 		return nil, err
 	}
 
 	return source.source()
 }
 
-// addRoutes adds the function of the routes of the domain at the end of the file, with the import of the domain, and
-// registers it in the version.
-func (s *goSource) addRoutes(d domain) error {
-	if s.function(d.Routes) != nil {
-		return fmt.Errorf("%s has func %s already", s.name, d.Routes)
+// writeRoutes writes routes/api.go, the version that lists the routes of the domain, then their file: a failure
+// between two leaves a project that does not build, with the missing function named by the compiler, rather than a
+// version or routes that nothing serves.
+func (p project) writeRoutes(d domain, changes []change) error {
+	if err := p.writeChanges(changes); err != nil {
+		return err
 	}
 
-	routes, err := fill(d, "routes")
-	s.addImport(d.Module + "/internal/" + d.Package)
-	s.insert(s.file.FileEnd, "\n"+string(routes))
-
-	return cmp.Or(err, s.register(d))
+	return p.render(d, "routes", d.routesFile())
 }
 
 // writeChanges writes each file with its code, in order, up to the first that fails.

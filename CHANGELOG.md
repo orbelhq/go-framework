@@ -7,11 +7,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `orbel make resource` and `orbel make api` write the routes of a domain in the file of its version, `routes/v1.go`:
-  one function per domain, `productRoutes`, listed in `v1Routes`. The files `routes/<package>.go` of a project keep
-  working as they are.
-- They write the test of a domain in `tests/feature/`, `tests/feature/products_test.go`, where it calls the API
-  through the façade of the domain. They refuse a domain whose test exists before they write anything.
+- `orbel make resource` and `orbel make api` write the test of a domain beside its façade,
+  `internal/products/products_test.go` in the package `products_test`, where it calls the API through the façade:
+  `products.CreateParams` and `products.Response` in place of the names of the layers.
 
 ## [1.1.0] - 2026-12-22
 
