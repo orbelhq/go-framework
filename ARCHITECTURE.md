@@ -26,6 +26,7 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
   7. read the input                 → query string (GET, HEAD) or JSON body (400, 413, 415; a cut body is
                                        400); multipart/form-data only on a route that takes a file (input.go);
+                                       an array of a query or a form takes its repeated key;
                                        ?page= and ?per_page= only on a route whose handler answers a store.Page
                                        (400 out of range)
   8. validate it with route rules   → 422 with every failing field

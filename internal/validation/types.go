@@ -70,8 +70,22 @@ func compile(input reflect.Type, field reflect.StructField, name string) Field {
 	_, isNullable := NullableOf(field.Type)
 	compiled.Nullable = compiled.Nullable || isNullable
 	compiled.Kind = kindFor(input, field, compiled.Kind)
+	compiled.Elements = elementsOf(valueTypeOf(field.Type))
 
 	return compiled
+}
+
+// elementsOf is the kind of the elements of a slice, through a pointer; Any for another type.
+func elementsOf(t reflect.Type) Kind {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	if t.Kind() != reflect.Slice {
+		return Any
+	}
+
+	return kindOf(t.Elem())
 }
 
 // kindFor is the kind of the field: that of its Go type, or image for a file with the rule image. It panics on a

@@ -21,8 +21,10 @@ const mcpPath = "/mcp"
 var notWord = regexp.MustCompile(`[^a-z0-9]+`)
 
 // MCP exposes the route as a tool of POST /mcp, for AI agents: it runs through the same validation, sessions,
-// route middlewares and handler as an HTTP request. Its name is get_v1_users_id for GET /v1/users/{id}; it panics
-// when another tool already has that name, such as GET /v1/users/id, or when the route is already a tool.
+// route middlewares and handler as an HTTP request, with the credentials and headers of the /mcp request. An array
+// argument of a GET is one value of the query string per element, and so it holds no null nor empty text. Its name
+// is get_v1_users_id for GET /v1/users/{id}; it panics when another tool already has that name, such as
+// GET /v1/users/id, or when the route is already a tool.
 func (route *Route) MCP() *Route {
 	route.toolName = strings.ToLower(route.Method) + "_" + strings.Trim(notWord.ReplaceAllString(route.Path, "_"), "_")
 
@@ -143,7 +145,8 @@ func (a *App) toolsFor(r *http.Request) (routeTools, error) {
 	return routeTools{app: a, signedIn: session != nil, request: r}, nil
 }
 
-// routeTools are the routes marked with MCP(), called with the headers of the /mcp request.
+// routeTools are the routes marked with MCP(), called with the headers of the /mcp request but those of its own
+// message: If-Match, If-None-Match, Range or Accept-Encoding of /mcp never condition a tool call.
 type routeTools struct {
 	app      *App
 	signedIn bool

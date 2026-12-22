@@ -56,6 +56,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An array field of an input read from the query string or a multipart form takes each value of its repeated key,
+  cast to the type of its elements, text, a signed integer, a float or a boolean: `?tags=a&tags=b` gives
+  `["a", "b"]`, `?ids=1&ids=2` gives `[1, 2]` to an `[]int`, `?tags=` the empty array. It answered `422` whatever
+  was sent. An element of the wrong type answers `422`; a number that is not finite, such as `NaN`, is not a number.
+  The JSON Schema of an array, in the OpenAPI document and the MCP tools, gives the type of its elements in `items`.
+- An array argument of a GET tool is one value of the query string per element, without its `null` or empty
+  elements, and a `null` argument is left out: it was sent as JSON text, which the route refused. A tool call no
+  longer takes the `If-Match`, `If-None-Match`, `If-Modified-Since`, `If-Unmodified-Since`, `If-Range`, `Range`,
+  `Accept`, `Content-Encoding` and `Content-Length` of the `/mcp` request: a GET tool answered an empty `304`, a
+  write that checks its precondition `412`.
 - `Run` cancels the requests that are left when they outlast the 10 seconds of a shutdown, or when the server fails,
   closes their connections and waits until their handlers return before it closes the database: the handlers went on
   while the database was closed under them.

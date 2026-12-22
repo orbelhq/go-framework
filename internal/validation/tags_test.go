@@ -32,6 +32,7 @@ func TestRulesOfReadsTheTypesAndTheTags(t *testing.T) {
 		"price": "numeric,min=0.5", "active": "boolean", "tags": "array", "status": "string,oneof=draft live",
 		"avatar": "image", "file": "file", "Note": "string",
 	})
+	want[len(want)-1].Elements = validation.String
 
 	if got := validation.RulesOf(taggedParams{hidden: ""}); !reflect.DeepEqual(got, want) {
 		t.Errorf("RulesOf = %v, want %v", got, want)
@@ -97,7 +98,7 @@ func TestTheSchemaOfAFieldFollowsItsRules(t *testing.T) {
 	want := map[string]map[string]any{
 		"string,email,max=80":    {"type": "string", "format": "email", "maxLength": 80.0},
 		"integer,nullable,min=1": {"type": []string{"integer", "null"}, "minimum": 1.0},
-		"array,min=1,max=3":      {"type": "array", "minItems": 1.0, "maxItems": 3.0},
+		"array,min=1,max=3":      {"type": "array", "minItems": 1.0, "maxItems": 3.0, "items": map[string]any{}},
 		"string,oneof=a b":       {"type": "string", "enum": []string{"a", "b"}},
 		"image,max=512":          {"type": "string", "format": "binary", "description": "At most 512 KB"},
 		"file":                   {"type": "string", "format": "binary"},
