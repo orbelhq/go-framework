@@ -52,8 +52,8 @@ type operation struct {
 }
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
-// internal/products and its routes in routes/products.go, listed by V1, with the rules of the body. An existing domain
-// is left as it is; nothing is written when a new domain cannot be.
+// internal/products and a function of routes in routes/v1.go, which V1 runs, with the rules of the body. An existing
+// domain is left as it is; nothing is written when a new domain cannot be.
 func runMakeAPI(_ context.Context, c *cli) (result, error) {
 	file := c.argument(0, "openapi.json")
 	domains, err := c.project.readDomains(file)

@@ -1,4 +1,4 @@
-package interfaces_test
+package feature_test
 
 import (
 	"net/http"
@@ -7,8 +7,7 @@ import (
 	"github.com/orbelhq/go-framework/orbeltest"
 	"github.com/orbelhq/go-framework/store"
 
-	"{{.Module}}/internal/{{.Package}}/application"
-	"{{.Module}}/internal/{{.Package}}/interfaces"
+	"{{.Module}}/internal/{{.Package}}"
 	"{{.Module}}/routes"
 )
 
@@ -26,7 +25,7 @@ func Test{{.Name}}IsShownAndListed(t *testing.T) {
 
 	var (
 		shown struct {
-			Body interfaces.Response `json:"data"`
+			Body {{.Package}}.Response `json:"data"`
 		}
 		list struct{ Meta store.Meta }
 	)
@@ -55,7 +54,7 @@ func withOne{{.Name}}(t *testing.T) (*orbeltest.Client, *orbeltest.Response) {
 
 	api := orbeltest.New(t, routes.API)
 
-	return api, api.Post("/v{{.Version}}/{{.Path}}", application.CreateParams{
+	return api, api.Post("/v{{.Version}}/{{.Path}}", {{.Package}}.CreateParams{
 {{- range .Fields}}{{if not .Nullable}}
 		{{.Go}}: {{.Example}},
 {{- end}}{{end}}

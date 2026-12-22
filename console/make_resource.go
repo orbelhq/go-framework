@@ -161,11 +161,12 @@ func (p project) create(d domain) ([]string, error) {
 // layers are the folders of a domain, always present: internal/products/interfaces...
 var layers = []string{"interfaces", "application", "domain", "infrastructure"}
 
-// writeDomain writes the façade of the domain in its folder of internal/, and its four layers in their folders.
+// writeDomain writes the façade of the domain in its folder of internal/, its four layers in their folders, and its
+// test in tests/feature.
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
-	if err := p.makeLayers(dir); err != nil {
+	if err := p.makeFolders(dir); err != nil {
 		return nil, err
 	}
 
@@ -174,12 +175,12 @@ func (p project) writeDomain(d domain) ([]string, error) {
 	return targetFiles(targets), p.renderAll(d, targets)
 }
 
-// makeLayers makes the folder of each layer in dir.
-func (p project) makeLayers(dir string) error {
-	errs := make([]error, len(layers))
+// makeFolders makes the folder of each layer in dir, and the folder of the tests.
+func (p project) makeFolders(dir string) error {
+	errs := []error{p.root.MkdirAll(filepath.Join("tests", "feature"), sourceFolder)}
 
-	for i, layer := range layers {
-		errs[i] = p.root.MkdirAll(filepath.Join(dir, layer), sourceFolder)
+	for _, layer := range layers {
+		errs = append(errs, p.root.MkdirAll(filepath.Join(dir, layer), sourceFolder))
 	}
 
 	return cmp.Or(errs...)
@@ -191,18 +192,23 @@ type stubTarget struct {
 	file string
 }
 
-// domainTargets are the files of the domain in dir: its façade, then its layers.
+// domainTargets are the files of the domain: its façade and its layers in dir, then its test.
 func domainTargets(d domain, dir string) []stubTarget {
 	return []stubTarget{
 		{"facade", filepath.Join(dir, d.Package+".go")},
 		{"handler", filepath.Join(dir, "interfaces", "handler.go")},
 		{"response", filepath.Join(dir, "interfaces", "response.go")},
-		{"test", filepath.Join(dir, "interfaces", d.Package+"_test.go")},
 		{"service", filepath.Join(dir, "application", "service.go")},
 		{"params", filepath.Join(dir, "application", "params.go")},
 		{"model", filepath.Join(dir, "domain", d.File+".go")},
 		{"table", filepath.Join(dir, "infrastructure", "table.go")},
+		{"test", testFile(d)},
 	}
+}
+
+// testFile is the test of the routes of the domain: tests/feature/products_test.go.
+func testFile(d domain) string {
+	return filepath.Join("tests", "feature", d.Package+"_test.go")
 }
 
 // targetFiles are the files of the targets.

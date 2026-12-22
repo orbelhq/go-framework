@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // goSource is a Go file of the project, parsed so that each change lands at a node of its syntax tree, such as the
@@ -222,8 +223,8 @@ func isInteger(expression ast.Expr, n int) bool {
 	return ok && literal.Kind == token.INT && literal.Value == strconv.Itoa(n)
 }
 
-// addImport imports the package when the file does not: in the first import ( ... ), or in an import of its own after
-// the package clause.
+// addImport imports the package when the file does not: in the first import ( ... ), after an import of the
+// same module if any, or in an import of its own after the package clause.
 func (s *goSource) addImport(path string) {
 	quoted := strconv.Quote(path)
 
@@ -231,18 +232,29 @@ func (s *goSource) addImport(path string) {
 		return
 	}
 
-	at, before := s.importPlace()
+	at, before := s.importPlace(quoted)
 	s.insert(at, before+quoted)
 }
 
-// importPlace is where an import goes, and what comes before it.
-func (s *goSource) importPlace() (token.Pos, string) {
+// importPlace is where the import of the quoted path goes, and what comes before it.
+func (s *goSource) importPlace(quoted string) (token.Pos, string) {
 	block := s.importBlock()
 	if block == nil {
 		return s.file.Name.End(), "\n\nimport "
 	}
 
+	if index := slices.IndexFunc(s.file.Imports, sameModule(quoted)); index >= 0 {
+		return s.file.Imports[index].End(), "\n\t"
+	}
+
 	return block.Lparen + 1, "\n\t"
+}
+
+// sameModule tells whether an import starts with the first element of the quoted path: "app/ for "app/routes".
+func sameModule(quoted string) func(spec *ast.ImportSpec) bool {
+	module, _, _ := strings.Cut(quoted, "/")
+
+	return func(spec *ast.ImportSpec) bool { return strings.HasPrefix(spec.Path.Value, module+"/") }
 }
 
 // importBlock is the first import ( ... ) of the file, or nil.

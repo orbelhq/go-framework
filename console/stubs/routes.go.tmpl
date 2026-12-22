@@ -1,11 +1,3 @@
-package routes
-
-import (
-	orbel "github.com/orbelhq/go-framework"
-
-	"{{.Module}}/internal/{{.Package}}"
-)
-
 // {{.Routes}} declares the routes of the {{.Plural}}.
 func {{.Routes}}(r *orbel.Router, app *orbel.App) {
 	{{.Variable}} := {{.Package}}.NewHandler(app.Storage())

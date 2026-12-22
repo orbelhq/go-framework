@@ -16,8 +16,8 @@ import (
 var majorVersion = regexp.MustCompile(`/v\d+$`)
 
 // nextVersionCode is the code of version N+1: the function VN of routes/vN.go and its list of domains, renamed. The
-// functions of the domains stay in their files, where the new version calls them until it breaks one: a package
-// declares a function once.
+// functions of the domains stay in the file of the last version, where the new version calls them until it breaks one:
+// a package declares a function once.
 func (p project) nextVersionCode(last int) ([]byte, error) {
 	source, err := p.readSource(versionRoutesFile(last))
 	if err != nil {
