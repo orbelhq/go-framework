@@ -94,7 +94,7 @@ func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
 		},
 		"internal/products/domain/product.go":    {"Tags   []string `json:\"tags\"`", "Price  float64"},
 		"internal/orders/interfaces/response.go": {`Email: "ada@example.com",`},
-		"internal/orders/orders_test.go":         {`api.Post("/v2/orders"`},
+		"tests/feature/orders/orders_test.go":    {`api.Post("/v2/orders"`},
 		"routes/v1.go":                           {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
 		"routes/products.go": {
 			`"app/internal/products"`, `orbel.Patch(r, "/products/{id}", product.Update)`,
@@ -170,7 +170,7 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	expect(t, []string{"make", "api"}, nil, 0)
 
 	files := []string{"internal/widgets/application/params.go", "internal/widgets/interfaces/response.go",
-		"internal/widgets/widgets_test.go"}
+		"tests/feature/widgets/widgets_test.go"}
 	unsafe := slices.DeleteFunc(files, func(name string) bool { return isSafe(read(t, name)) })
 
 	if len(unsafe) > 0 {

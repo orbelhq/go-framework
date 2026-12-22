@@ -7,9 +7,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `orbel make resource` and `orbel make api` write the test of a domain beside its façade,
-  `internal/products/products_test.go` in the package `products_test`, where it calls the API through the façade:
-  `products.CreateParams` and `products.Response` in place of the names of the layers.
+- `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
+  its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
+  `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.
 
 ## [1.1.0] - 2026-12-22
 
