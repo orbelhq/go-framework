@@ -192,3 +192,15 @@ func writeOnlyDir(t *testing.T) string {
 
 	return dir
 }
+
+func TestNewMigrationReportsAParentItCannotMake(t *testing.T) {
+	dangling := filepath.Join(t.TempDir(), "database")
+
+	if err := os.Symlink("missing", dangling); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := database.NewMigration(filepath.Join(dangling, "migrations"), "create_users"); err == nil {
+		t.Error("NewMigration made a folder over a link to nothing")
+	}
+}

@@ -120,9 +120,9 @@ func (p project) copySkill(skills fs.FS, name, file string) error {
 		return err
 	}
 
-	if err := p.root.MkdirAll(path.Dir(file), 0o750); err != nil {
+	if err := p.root.MkdirAll(path.Dir(file), sourceFolder); err != nil {
 		return err
 	}
 
-	return p.root.WriteFile(file, content, 0o600)
+	return p.root.WriteFile(file, content, sourceFile)
 }

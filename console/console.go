@@ -11,6 +11,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -32,6 +33,13 @@ type command struct {
 	needsApp    bool
 	tool        bool
 }
+
+// The modes of the files and folders that the commands write in the project, its sources: the umask of the
+// developer decides, as for a file of an editor. A new migration has the same (database/new_migration.go).
+const (
+	sourceFile   fs.FileMode = 0o666
+	sourceFolder fs.FileMode = 0o777
+)
 
 // project is the folder of the project, where the commands read and write its files: no path leaves it.
 type project struct {
