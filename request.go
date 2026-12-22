@@ -25,7 +25,7 @@ type Request struct {
 // Location is the URL of a resource under the path of the request, with its id: r.Location(user.ID) is
 // /v1/users/3 on POST /v1/users, the version included when the request chose it with Accept-Version.
 func (r *Request) Location(id any) string {
-	return resolveVersion(r.Request) + "/" + url.PathEscape(fmt.Sprint(id))
+	return r.URL.Path + "/" + url.PathEscape(fmt.Sprint(id))
 }
 
 // ID is the {id} of the path. It panics on a route without {id}, where it could only give 0: read another

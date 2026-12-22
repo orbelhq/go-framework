@@ -42,7 +42,7 @@ func (route *Route) MCP() *Route {
 
 // serveMCP answers POST /mcp when a route is a tool; it tells whether it answered.
 func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
-	if !a.servesMCP(r) {
+	if !a.servesMCP(r.URL.Path) {
 		return false
 	}
 
@@ -58,9 +58,9 @@ func (a *App) serveMCP(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// servesMCP tells whether the request is for /mcp and a route is a tool.
-func (a *App) servesMCP(r *http.Request) bool {
-	return r.URL.Path == mcpPath && len(a.tools) > 0
+// servesMCP tells whether the path is /mcp and a route is a tool.
+func (a *App) servesMCP(path string) bool {
+	return path == mcpPath && len(a.tools) > 0
 }
 
 // answerMCP answers a JSON-RPC message of POST /mcp.
@@ -202,7 +202,7 @@ func (t routeTools) tool(name string) (*Route, bool) {
 
 // reaches tells whether the request matches the route, and no other.
 func (a *App) reaches(request *http.Request, route *Route) bool {
-	matched, _, _ := a.match(route.Method, resolveVersion(request))
+	matched, _, _ := a.match(route.Method, request.URL.Path)
 
 	return matched == route
 }

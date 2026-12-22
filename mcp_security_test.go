@@ -100,3 +100,11 @@ func TestTheToolsOfACacheThatFailsAnswer500(t *testing.T) {
 	want(t, client.Post("/mcp", list, "Authorization", "Bearer token"), http.StatusInternalServerError)
 	want(t, client.Post("/mcp", list), http.StatusOK, body("result.tools.1.name", "get_v1_report"))
 }
+
+func TestMCPHasNoVersionAndTakesASlashAtTheEnd(t *testing.T) {
+	client := orbeltest.New(t, tags)
+
+	want(t, client.Post("/mcp", ping, "Accept-Version", "1"), http.StatusOK, body("result", orbel.JSON{}))
+	want(t, client.Post("/mcp/", ping), http.StatusOK, body("result", orbel.JSON{}))
+	want(t, client.Post("/mcp/", ping, "Accept-Version", "1"), http.StatusOK, body("result", orbel.JSON{}))
+}

@@ -11,6 +11,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `request_id`, as those of Orbel do: the `X-Request-Id` of a response finds all its lines. A `Config.Logger` of your
   own gets it too.
 
+### Security
+
+- The middlewares of `app.Use` read the path that the router matches: `/v1/users` for `/users` with
+  `Accept-Version: 1`, and for `/v1/users/`. Before, they read the path as sent, so one that guards a path let these
+  requests through. A handler and the log of an error read that path too; the line of a request in the log keeps the
+  path as sent. A guard on a route or on a group was not affected.
+- `/mcp/` answers as `/mcp`, with or without `Accept-Version`.
+
 ### Fixed
 
 - A table keeps a whole number that an int cannot hold, such as a `uint64` beyond the largest int or a `*big.Int`,
