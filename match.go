@@ -130,16 +130,39 @@ func (a *App) addRoute(route *Route) {
 	a.tree.insert(route)
 }
 
-// resolveVersion adds the /v{n} prefix of the Accept-Version header to a path that has none.
-func resolveVersion(r *http.Request) string {
+// canonical is the request on the path that the router matches: with the version of Accept-Version in front and
+// without a slash at the end. The middlewares of app.Use, the handler and the log of its errors read that path, so
+// that one that guards /v1/admin guards every way to ask for it.
+func (a *App) canonical(r *http.Request) *http.Request {
+	path := a.resolvePath(r)
+	if path == r.URL.Path {
+		return r
+	}
+
+	// A shallow copy, as http.StripPrefix makes: Clone would copy the headers too.
+	resolved, target := *r, *r.URL
+	target.Path, target.RawPath = path, ""
+	resolved.URL = &target
+
+	return &resolved
+}
+
+// resolvePath is the path of the request without a slash at the end, with the /v{n} prefix of the Accept-Version
+// header when it has none.
+func (a *App) resolvePath(r *http.Request) string {
 	path := cmp.Or(strings.TrimSuffix(r.URL.Path, "/"), "/")
 	version := strings.TrimPrefix(r.Header.Get("Accept-Version"), "v")
 
-	if hasVersionPrefix(path) || !isDigits(version) {
+	if a.ignoresVersion(path) || !isDigits(version) {
 		return path
 	}
 
 	return strings.TrimSuffix("/v"+version+path, "/")
+}
+
+// ignoresVersion tells whether Accept-Version leaves the path as it is: it has a version already, or it is /mcp.
+func (a *App) ignoresVersion(path string) bool {
+	return hasVersionPrefix(path) || a.servesMCP(path)
 }
 
 // hasVersionPrefix tells whether the path starts with /v and digits: /v1 or /v2/users.

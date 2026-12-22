@@ -85,7 +85,7 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.routesHandler().ServeHTTP(w, r)
+	a.routesHandler().ServeHTTP(w, a.canonical(r))
 }
 
 // serveHealth answers GET /health, for a load balancer or an orchestrator.
@@ -104,11 +104,9 @@ func (a *App) serveRoute(w http.ResponseWriter, r *http.Request) {
 
 // serveMatched serves the route that matches the path and the method of the request.
 func (a *App) serveMatched(w http.ResponseWriter, r *http.Request) {
-	path := resolveVersion(r)
-
-	route, parts, allow := a.match(r.Method, path)
+	route, parts, allow := a.match(r.Method, r.URL.Path)
 	if route == nil {
-		a.answerUnmatched(w, r, path, allow)
+		a.answerUnmatched(w, r, allow)
 
 		return
 	}
@@ -119,9 +117,9 @@ func (a *App) serveMatched(w http.ResponseWriter, r *http.Request) {
 
 // answerUnmatched answers a request that no route matches: 404 on an unknown path, 204 with Allow to OPTIONS on a
 // known one, 405 with Allow to another method.
-func (a *App) answerUnmatched(w http.ResponseWriter, r *http.Request, path string, allow []string) {
+func (a *App) answerUnmatched(w http.ResponseWriter, r *http.Request, allow []string) {
 	if len(allow) == 0 {
-		a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", path)))
+		a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
 
 		return
 	}
@@ -133,7 +131,7 @@ func (a *App) answerUnmatched(w http.ResponseWriter, r *http.Request, path strin
 		return
 	}
 
-	a.writeError(w, r, methodNotAllowed(r.Method, path, allow))
+	a.writeError(w, r, methodNotAllowed(r.Method, r.URL.Path, allow))
 }
 
 // methodNotAllowed is the 405 of a method that no route of the path takes, with the methods it takes in Allow.

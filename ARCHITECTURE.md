@@ -8,12 +8,13 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
                                        (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}; the entry points are one table by path
   2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
-  3. middlewares of app.Use         → CORS (cors.go), Throttle (throttle.go), first one outermost
+  3. Accept-Version: 1              → /users becomes /v1/users, and /v1/users/ is /v1/users (match.go): the
+                                       middlewares read the path that the router matches
+  4. middlewares of app.Use         → CORS (cors.go), Throttle (throttle.go), first one outermost
      POST /mcp                      → the routes marked MCP() as tools (mcp.go): application/json only (415), no
                                        foreign Origin (403); a tool call goes through the middlewares again, in
                                        the context of the /mcp request (a Throttle counts it once), and a tool
                                        that requires a session is only listed to a request that has one
-  4. Accept-Version: 1              → /users becomes /v1/users
   5. match the route (match.go,     → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; paths are
      tree.go)                          split once when declared into a tree of segments walked in O(segments):
                                        fixed segment, then integer, then non-empty text; an {id} too large for an
@@ -68,7 +69,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.
   It runs again for each tool call of `POST /mcp`, in the context of the `/mcp` request: one that must act once
-  per client request marks that context, as `Throttle` does.
+  per client request marks that context, as `Throttle` does. One that guards a path compares `r.URL.Path`, the path
+  that the router matches: `r.RequestURI` and `r.URL.EscapedPath()` can still be the path as sent.
 - **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with
   `needsApp` when it reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags
   besides `-json`, and a test in `console/console_test.go`. Flags come before the arguments, as the `flag`

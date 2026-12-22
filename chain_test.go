@@ -104,3 +104,40 @@ func TestUseAfterAChainThatFailedToBeBuiltPanics(t *testing.T) {
 
 	panics(t, func() { client.App().Use(counted(new(int))) })
 }
+
+// guards is a middleware that refuses the path, as one that protects an area of the API does.
+func guards(path string) orbel.Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == path {
+				w.WriteHeader(http.StatusForbidden)
+
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func TestAMiddlewareOfTheAppReadsThePathOfTheRoute(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(guards("/v1/users")))
+
+	want(t, client.Get("/v1/users"), http.StatusForbidden)
+	want(t, client.Get("/v1/users/"), http.StatusForbidden)
+	want(t, client.Get("/users", "Accept-Version", "1"), http.StatusForbidden)
+	want(t, client.Get("/users/", "Accept-Version", "v1"), http.StatusForbidden)
+	want(t, client.Request(http.MethodHead, "/users", nil, "Accept-Version", "1"), http.StatusForbidden)
+}
+
+func TestTheResolvedPathLeavesNoEscapedPathBehind(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Path", r.URL.EscapedPath())
+			w.Header().Set("X-Raw-Path", r.URL.RawPath)
+		})
+	}))
+
+	want(t, client.Get("/users%2F3/", "Accept-Version", "1"), http.StatusOK, header("X-Path", "/v1/users/3"),
+		header("X-Raw-Path", ""))
+}

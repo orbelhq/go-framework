@@ -55,6 +55,11 @@ func TestAnEmptySegmentMatchesNoParameter(t *testing.T) {
 	want(t, orbeltest.New(t, tags).Get("/v1/tags//posts"), http.StatusNotFound)
 }
 
+func TestAPathWhereNoRouteEndsAnswers404(t *testing.T) {
+	want(t, orbeltest.New(t, tags).Get("/v1/tags/"), http.StatusNotFound)
+	want(t, orbeltest.New(t, tags).Get("/v1"), http.StatusNotFound, body("detail", `No route matches "/v1".`))
+}
+
 func TestAnUnversionedPathTakesTheVersionOfAcceptVersionOnlyWhenItIsANumber(t *testing.T) {
 	api := orbeltest.New(t, tags)
 
