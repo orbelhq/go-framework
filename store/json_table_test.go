@@ -57,7 +57,9 @@ func TestAJSONTableReportsAFolderThatIsAFile(t *testing.T) {
 }
 
 func TestAJSONTableReportsAFileThatIsNotATable(t *testing.T) {
-	contents := map[string]string{"not JSON": "nope", "a key that is not an id": `{"note": null}`}
+	contents := map[string]string{
+		"not JSON": "nope", "a key that is not an id": `{"note": null}`, "text after the table": `{} {}`,
+	}
 
 	read := slices.DeleteFunc(slices.Sorted(maps.Keys(contents)), func(name string) bool {
 		return strings.Contains(findError(t, contents[name]), "is not a JSON table")

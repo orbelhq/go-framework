@@ -3,7 +3,9 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
 
@@ -11,7 +13,8 @@ import (
 )
 
 // hydrate fills the model from a row through its json tags. A SQL column holds a boolean as 0 or 1 on SQLite and
-// MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back.
+// MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back, for a row of
+// a JSON table too.
 func (s *Table[T]) hydrate(row record) (T, error) {
 	var model T
 
@@ -81,11 +84,31 @@ func decodeRow(values any) (record, error) {
 		return nil, err
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.UseNumber()
 	row := record{}
 
-	return row, decoder.Decode(&row)
+	return row, decodeNumbers(content, &row)
+}
+
+// decodeNumbers decodes one JSON value into the target, its numbers as json.Number so that an integer beyond 2^53
+// stays exact. Text after the value is an error, as for json.Unmarshal.
+func decodeNumbers(content []byte, target any) error {
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+
+	return requireEnd(decoder)
+}
+
+// requireEnd fails unless the decoder read all its input.
+func requireEnd(decoder *json.Decoder) error {
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("invalid character after the JSON value")
+	}
+
+	return nil
 }
 
 // numbers turns the JSON numbers of the row into the numbers that the tables store.

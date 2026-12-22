@@ -11,9 +11,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   answers 500: the requests after the first one no longer skip the middlewares outside it, such as a guard of
   `app.Use` or of `Route.Use`. After such a failure, `app.Use`, `Route.Use` and the declaration of a route or a
   version panic, as they do after the first request.
+- A JSON table keeps an integer beyond 2^53 exactly, up to the largest int, and finds and sorts it exactly: it read
+  every number as a float64, so 2^53 + 1 came back as 2^53 and the largest int could not be read. The `unique`
+  rule compares it exactly too. A boolean field reads 1 and 0 of a JSON table as true and false, as of a SQL one.
 - The files that the commands write in the project (`make api`, `make resource`, `make migration`, `version new`,
-  `ai install`, `openapi -output`) are created with the modes 0666 and 0777 less the umask, as an editor creates them, instead of
-  0600 and 0750 that hid them from the other users of the machine and from a container that runs as another user.
+  `ai install`, `openapi -output`) are created with the modes 0666 and 0777 less the umask, as an editor creates
+  them, instead of 0600 and 0750 that hid them from the other users of the machine and from a container that runs
+  as another user.
   `database.NewMigration` creates its file and folders the same way.
 - A `Throttle` of `app.Use` counts a tool call of `POST /mcp` once: the call runs through the middlewares of
   `app.Use` again, in the context of the `/mcp` request that the Throttle already counted. A Throttle on the route
