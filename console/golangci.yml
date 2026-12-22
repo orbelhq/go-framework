@@ -33,15 +33,19 @@ linters:
       max-complexity: 3
     depguard:
       rules:
-        # The application layer of a domain, internal/<domain>, knows nothing of HTTP: the interface layer,
-        # internal/<domain>/<domain>api, answers the requests and calls its Service.
-        application:
-          files: ["**/internal/*/*.go", "!$test"]
+        # The application, domain and infrastructure layers of a domain know nothing of HTTP: the interface layer,
+        # internal/<domain>/interfaces, answers the requests and calls the application layer.
+        layers:
+          files:
+            - "**/internal/*/application/*.go"
+            - "**/internal/*/domain/*.go"
+            - "**/internal/*/infrastructure/*.go"
+            - "!$test"
           deny:
             - pkg: net/http
-              desc: HTTP belongs to the interface layer, internal/<domain>/<domain>api
+              desc: HTTP belongs to the interface layer, internal/<domain>/interfaces
             - pkg: github.com/orbelhq/go-framework$
-              desc: requests and responses belong to the interface layer, internal/<domain>/<domain>api
+              desc: requests and responses belong to the interface layer, internal/<domain>/interfaces
     dupl:
       threshold: 150
     # A test calls none of the skips of testing: a skipped test hides a failure.
