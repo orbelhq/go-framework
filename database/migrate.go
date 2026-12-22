@@ -162,7 +162,8 @@ func ignoreMissing(err error) error {
 
 // apply runs a migration file and records it, in one transaction. The rows without their parent row are counted
 // before it begins, afresh for each file, since another connection may change them between two files: a transaction
-// that starts with a read fails at once on the lock of another writer, its busy timeout aside.
+// that starts with a read fails at once on the lock of another writer, its busy timeout aside, unless it begins with
+// the write lock (_txlock=immediate, the default of Open).
 func (m migrator) apply(ctx context.Context, name string) error {
 	before, err := m.keys.count(ctx, m.conn)
 	if err != nil {

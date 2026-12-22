@@ -110,13 +110,23 @@ var sqliteDefaults = []string{"busy_timeout(5000)", "foreign_keys(1)"}
 
 // sqliteSource is the file of the database, with the pragmas of DATABASE_URL and the defaults it does not set.
 func sqliteSource(address *url.URL) string {
-	query, set := address.RawQuery, address.Query()["_pragma"]
+	query, values := address.RawQuery, address.Query()
 
 	for _, pragma := range sqliteDefaults {
-		query = withPragma(query, set, pragma)
+		query = withPragma(query, values["_pragma"], pragma)
 	}
 
-	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + query
+	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + withTxLock(query, values)
+}
+
+// withTxLock begins each transaction with the write lock, _txlock=immediate, unless DATABASE_URL sets _txlock: a
+// transaction that reads, then writes, would fail at once on the lock of another writer, its busy timeout aside.
+func withTxLock(query string, values url.Values) string {
+	if values.Has("_txlock") {
+		return query
+	}
+
+	return query + "&_txlock=immediate"
 }
 
 // withPragma adds the pragma to the query, unless the pragmas of the URL already set it.

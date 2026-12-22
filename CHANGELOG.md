@@ -14,6 +14,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   client leaves; the number times the processes must stay under the `max_connections` of the server. Each connection
   is renewed after 30 minutes, or after 5 minutes unused.
 
+- `Storage.Transaction(ctx, work)` runs `work` in one transaction: every call of a table, of `Exists` and of `Unique`
+  made with the `ctx` it receives is part of it, which commits when `work` returns nil and rolls back on an error or a
+  panic. `Table.Lock(ctx, id)` reads a model and keeps it until the transaction ends, so that a rule such as "the
+  stock never goes below zero" holds under concurrent requests: `SELECT ... FOR UPDATE` on PostgreSQL and MySQL; on
+  SQLite and on JSON tables, the transaction holds the database or the storage from its start. `Storage.SQLTx(ctx)`
+  gives the `*sql.Tx` for raw SQL in the same transaction. A JSON transaction writes each changed file at its commit,
+  all of them or none when one would pass 8 MiB. Inside `work`, use its `ctx` only: a call with another one waits for
+  the end of the transaction, and never returns on JSON storage. After a call that failed, `work` returns its error:
+  PostgreSQL refuses the rest of the transaction.
+
 ### Changed
 
 - `routes/api.go` is the only file of routes of a new project: a list for each version, `v1`, with a line per domain,
@@ -41,6 +51,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `orbel make migration` writes in the new file how each database writes the `id` column of a table, and that MySQL
   ignores a `REFERENCES` written on a column.
+
+- A SQLite transaction takes the write lock as it begins (`_txlock=immediate`, unless `DATABASE_URL` sets
+  `_txlock`): one that read, then wrote, failed at once on the lock of another writer.
+- `Seeder.Table` inserts its rows in one transaction: all of them, or none when one fails, and a JSON table is written
+  once, where 1.1 wrote its file for each row and kept the rows before the one that failed.
 
 ### Fixed
 

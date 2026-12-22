@@ -45,6 +45,8 @@ type rowTable interface {
 	Delete(ctx context.Context, id int) (bool, error)
 	// Unique tells whether no other row than id holds the value in the column: the unique rule.
 	Unique(ctx context.Context, column string, value any, id int) (bool, error)
+	// Lock reads the row for the transaction of ctx, which keeps it until it ends, or nil when it does not exist.
+	Lock(ctx context.Context, id int) (record, error)
 }
 
 // window is the part of the matching rows that Select returns: at most limit rows, after offset ones.
@@ -67,14 +69,18 @@ type jsonTable struct {
 
 // Find returns the row, or nil when it does not exist.
 func (t jsonTable) Find(ctx context.Context, id int) (record, error) {
-	rows, err := t.locked(ctx)
+	defer t.hold(ctx)()
+
+	rows, err := t.read(ctx)
 
 	return withID(id, rows[id]), err
 }
 
 // FindMany returns the rows of the ids that exist.
 func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
-	rows, err := t.locked(ctx)
+	defer t.hold(ctx)()
+
+	rows, err := t.read(ctx)
 	found := make([]record, 0, len(ids))
 
 	for _, id := range ids {
@@ -107,7 +113,9 @@ func (t jsonTable) Select(ctx context.Context, q query, part window) ([]record, 
 
 // matching returns the rows equal to every field of where, in no particular order.
 func (t jsonTable) matching(ctx context.Context, where record) ([]record, error) {
-	rows, err := t.locked(ctx)
+	defer t.hold(ctx)()
+
+	rows, err := t.read(ctx)
 	found := make([]record, 0, len(rows))
 
 	for id, row := range rows {
@@ -117,30 +125,29 @@ func (t jsonTable) matching(ctx context.Context, where record) ([]record, error)
 	return slices.DeleteFunc(found, func(row record) bool { return isDeleted(row) || !matches(row, where) }), err
 }
 
-// locked reads the rows under the lock of the storage.
-func (t jsonTable) locked(ctx context.Context) (map[int]record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	return t.read(ctx)
-}
-
 // Insert stores a new row and returns it with its id, or ErrConflict when another row holds one of its values that the
 // unique rule checks, or ErrFull past maxFileBytes.
 func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
+	defer t.hold(ctx)()
 
 	rows, err := t.read(ctx)
+	if err != nil {
+		return nil, err
+	}
 
-	if err := cmp.Or(err, t.conflictOf(rows, values, 0)); err != nil {
+	return t.insert(ctx, rows, values)
+}
+
+// insert writes the values to a new row, unless another row holds one of them that the unique rule checks.
+func (t jsonTable) insert(ctx context.Context, rows map[int]record, values record) (record, error) {
+	if err := t.conflictOf(rows, values, 0); err != nil {
 		return nil, err
 	}
 
 	id := nextID(rows)
 	rows[id] = withoutID(values)
 
-	return withID(id, rows[id]), t.write(rows, maxFileBytes)
+	return withID(id, rows[id]), t.write(ctx, rows, maxFileBytes)
 }
 
 // nextID is the id after the largest one, deleted rows included.
@@ -151,8 +158,7 @@ func nextID(rows map[int]record) int {
 // Update changes the given fields of a row and returns the row, or nil when it does not exist, or ErrConflict when
 // another row holds one of its values that the unique rule checks, or ErrFull past maxFileBytes.
 func (t jsonTable) Update(ctx context.Context, id int, values record) (record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
+	defer t.hold(ctx)()
 
 	rows, err := t.read(ctx)
 
@@ -160,25 +166,24 @@ func (t jsonTable) Update(ctx context.Context, id int, values record) (record, e
 		return nil, err
 	}
 
-	return t.change(rows, id, values)
+	return t.change(ctx, rows, id, values)
 }
 
 // change writes the values to the row of id, unless another row holds one of them that the unique rule checks.
-func (t jsonTable) change(rows map[int]record, id int, values record) (record, error) {
+func (t jsonTable) change(ctx context.Context, rows map[int]record, id int, values record) (record, error) {
 	if err := t.conflictOf(rows, values, id); err != nil {
 		return nil, err
 	}
 
 	maps.Copy(rows[id], withoutID(values))
 
-	return withID(id, rows[id]), t.write(rows, maxFileBytes)
+	return withID(id, rows[id]), t.write(ctx, rows, maxFileBytes)
 }
 
 // Delete removes a row and tells whether it existed. Its id stays in the file as null, so that no new row takes it,
 // as with an auto-increment key in SQL. It takes a file of any size, to make room in a full one.
 func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
+	defer t.hold(ctx)()
 
 	rows, err := t.read(ctx)
 
@@ -188,12 +193,12 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 
 	rows[id] = nil
 
-	return true, t.write(rows, math.MaxInt)
+	return true, t.write(ctx, rows, math.MaxInt)
 }
 
-// read reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted row
-// is nil.
-func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
+// readFile reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted
+// row is nil.
+func (t jsonTable) readFile(ctx context.Context) (map[int]record, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -238,18 +243,28 @@ func (t jsonTable) decode(content []byte) (map[int]record, error) {
 	return rows, nil
 }
 
-// write replaces the file so that a reader never sees half of it, even after a crash. More bytes than the
+// writeFile replaces the file so that a reader never sees half of it, even after a crash. More bytes than the
 // maximum are ErrFull, and the file stays as it was.
-func (t jsonTable) write(rows map[int]record, maxBytes int) error {
-	content, err := json.MarshalIndent(rows, "", "    ")
-
+func (t jsonTable) writeFile(rows map[int]record, maxBytes int) error {
+	content, err := t.encode(rows, maxBytes)
 	if err != nil {
 		return err
 	}
 
-	if len(content) > maxBytes {
-		return full(t.name)
+	return atomicfile.Write(t.dir, t.name, content)
+}
+
+// encode is the text of the file of the rows, or ErrFull past the maximum of bytes.
+func (t jsonTable) encode(rows map[int]record, maxBytes int) ([]byte, error) {
+	content, err := json.MarshalIndent(rows, "", "    ")
+
+	if err != nil {
+		return nil, err
 	}
 
-	return atomicfile.Write(t.dir, t.name, content)
+	if len(content) > maxBytes {
+		return nil, full(t.name)
+	}
+
+	return content, nil
 }

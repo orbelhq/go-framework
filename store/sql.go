@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -21,7 +20,12 @@ type sqlTable struct {
 }
 
 func (t sqlTable) Find(ctx context.Context, id int) (record, error) {
-	rows, err := t.query(ctx, "SELECT * FROM "+t.table()+" WHERE "+t.idIs(), id)
+	return t.first(ctx, "SELECT * FROM "+t.table()+" WHERE "+t.idIs(), id)
+}
+
+// first is the first row of the query, or nil when it has none.
+func (t sqlTable) first(ctx context.Context, statement string, args ...any) (record, error) {
+	rows, err := t.query(ctx, statement, args...)
 
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -56,7 +60,10 @@ func (t sqlTable) Count(ctx context.Context, where record) (int, error) {
 
 	var total int
 
-	return total, t.db.QueryRowContext(ctx, t.placeholders("SELECT COUNT(*) FROM "+t.table()+condition), args...).
+	run, release := t.on(ctx)
+	defer release()
+
+	return total, run.QueryRowContext(ctx, t.placeholders("SELECT COUNT(*) FROM "+t.table()+condition), args...).
 		Scan(&total)
 }
 
@@ -129,13 +136,19 @@ func (t sqlTable) set(ctx context.Context, id int, columns []string, args []any)
 	}
 
 	statement := "UPDATE " + t.table() + " SET " + strings.Join(columns, " = ?, ") + " = ? WHERE " + t.idIs()
-	_, err := t.db.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
+	run, release := t.on(ctx)
+	defer release()
+
+	_, err := run.ExecContext(ctx, t.placeholders(statement), append(args, id)...)
 
 	return err
 }
 
 func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
-	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.table()+" WHERE "+t.idIs()), id)
+	run, release := t.on(ctx)
+	defer release()
+
+	result, err := run.ExecContext(ctx, t.placeholders("DELETE FROM "+t.table()+" WHERE "+t.idIs()), id)
 
 	if err != nil {
 		return false, t.writeError(err)
@@ -154,11 +167,17 @@ func (t sqlTable) insert(ctx context.Context, statement string, args []any) (int
 
 	var id int
 
-	return id, t.db.QueryRowContext(ctx, t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
+	run, release := t.on(ctx)
+	defer release()
+
+	return id, run.QueryRowContext(ctx, t.placeholders(statement+" RETURNING id"), args...).Scan(&id)
 }
 
 func (t sqlTable) insertLastID(ctx context.Context, statement string, args []any) (int, error) {
-	result, err := t.db.ExecContext(ctx, t.placeholders(statement), args...)
+	run, release := t.on(ctx)
+	defer release()
+
+	result, err := run.ExecContext(ctx, t.placeholders(statement), args...)
 
 	if err != nil {
 		return 0, err
@@ -170,7 +189,10 @@ func (t sqlTable) insertLastID(ctx context.Context, statement string, args []any
 }
 
 func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]record, error) {
-	rows, err := t.db.QueryContext(ctx, t.placeholders(statement), args...)
+	run, release := t.on(ctx)
+	defer release()
+
+	rows, err := run.QueryContext(ctx, t.placeholders(statement), args...)
 
 	if err != nil {
 		return nil, err
@@ -214,35 +236,6 @@ func comparison(value any) string {
 
 func isNil(value any) bool {
 	return value == nil
-}
-
-func (t sqlTable) orderBy(sort string) (string, error) {
-	column, descending := strings.CutPrefix(sort, "-")
-	column = cmp.Or(column, "id")
-
-	if !noun.IsSnake(column) {
-		return "", fmt.Errorf("orbel: %q is not a valid column to sort by", column)
-	}
-
-	return " ORDER BY " + t.quote(column) + order(descending) + tieBreak(column), nil
-}
-
-// order is the SQL of the direction of a sort.
-func order(descending bool) string {
-	if descending {
-		return " DESC"
-	}
-
-	return ""
-}
-
-// tieBreak orders by id after the column, so that the pages of a sorted list never repeat nor skip a row.
-func tieBreak(column string) string {
-	if column == "id" {
-		return ""
-	}
-
-	return ", id"
 }
 
 // columnsOf returns the quoted columns in name order with their values; a column name must be snake_case.

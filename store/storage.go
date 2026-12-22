@@ -20,6 +20,10 @@ type Storage struct {
 // tables opens the tables of a storage.
 type tables interface {
 	table(name string) rowTable
+	// transaction runs work in one transaction, or in the transaction of ctx when it is one of the storage.
+	transaction(ctx context.Context, work func(ctx context.Context) error) error
+	// sqlTx is the SQL transaction of ctx, of the storage.
+	sqlTx(ctx context.Context) (*sql.Tx, bool)
 }
 
 // jsonStorage holds a JSON file per table under one folder.
