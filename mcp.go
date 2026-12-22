@@ -169,9 +169,11 @@ func (t routeTools) List() []mcp.Tool {
 
 // tool describes the tool of the route to the agent.
 func (route *Route) tool() mcp.Tool {
+	reads := route.Method == http.MethodGet
+
 	return mcp.Tool{
 		Name: route.toolName, Title: route.summary, Description: route.summary, InputSchema: route.inputSchema(),
-		Annotations: map[string]any{"readOnlyHint": route.Method == http.MethodGet},
+		Annotations: map[string]any{"readOnlyHint": reads, "destructiveHint": !reads},
 	}
 }
 

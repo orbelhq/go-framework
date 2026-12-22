@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,8 +17,10 @@ import (
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the
 // memory of the process, which is exact for one instance of the API; for several instances behind a load balancer,
-// set Config.RateCounter to a counter on a store they share, such as Redis. A key holds the IP address of a client,
-// or its /64 network, in clear: keep that store as private as the logs of the API.
+// set Config.RateCounter to a counter on a store they share, such as Redis. In memory, beyond 100,000 clients in a
+// window, the new ones are counted by network, /16 in IPv4 and /48 in IPv6: that bounds the memory. Stopping a flood
+// is the work of what stands in front of the API. A key holds the IP address of a client, or its /64 network, in clear:
+// keep that store as private as the logs of the API.
 type RateCounter interface {
 	// Hit adds a request of key to the current window of that length, counted from the Unix epoch, and returns
 	// the requests of key in that window.
@@ -51,9 +54,9 @@ func (a *App) limiterOf(name string, requests int, window time.Duration) *limite
 		return declared
 	}
 
+	prefix := "throttle." + name + "."
 	a.throttles[name] = &limiter{
-		app: a, requests: requests, window: window, prefix: "throttle." + name + ".",
-		counter: counterOr(a.config.RateCounter),
+		app: a, requests: requests, window: window, prefix: prefix, counter: counterOr(a.config.RateCounter, prefix),
 	}
 
 	return a.throttles[name]
@@ -84,10 +87,10 @@ func wholeSeconds(window time.Duration) bool {
 	return window >= time.Second && window%time.Second == 0
 }
 
-// counterOr is the counter, or one in memory when it is nil.
-func counterOr(counter RateCounter) RateCounter {
+// counterOr is the counter, or one in memory for the keys of this prefix when it is nil.
+func counterOr(counter RateCounter, prefix string) RateCounter {
 	if counter == nil {
-		return &memoryCounter{}
+		return &memoryCounter{prefix: prefix}
 	}
 
 	return counter
@@ -164,19 +167,23 @@ func (l *limiter) refuse(w http.ResponseWriter, r *http.Request, err error) bool
 	return false
 }
 
-// maxClients is the most clients that a memory counter keeps apart in a window. Beyond it, the new clients of the
-// window share one count, so that a flood of addresses cannot grow the memory of the process without end.
+// maxClients is the most clients that a memory counter keeps apart in a window, then the most networks: a flood of
+// addresses cannot grow the memory of the process without end.
 const maxClients = 100_000
 
-// overflowKey is the key of the clients beyond maxClients.
+// overflowKey is the key of the clients beyond maxClients and as many networks.
 const overflowKey = "overflow"
 
 // memoryCounter counts the requests of one Throttle in the memory of the process. It keeps the counts of the
-// current window only: a new window starts them again and frees the old ones.
+// current window only: a new window starts them again and frees the old ones. Once a window counts maxClients, a new
+// client is counted with those of its network, which the flood of another network does not touch.
 type memoryCounter struct {
-	mu      sync.Mutex
-	current int64
-	counts  map[string]int
+	// prefix starts each key, before the address of the client.
+	prefix   string
+	mu       sync.Mutex
+	current  int64
+	clients  map[string]int
+	networks map[string]int
 }
 
 func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration) (int, error) {
@@ -184,28 +191,55 @@ func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration)
 	defer c.mu.Unlock()
 
 	c.startWindow(time.Now().UnixNano() / int64(window))
-	key = c.bounded(key)
-	c.counts[key]++
+	counts, key := c.place(key)
+	counts[key]++
 
-	return c.counts[key], nil
+	return counts[key], nil
+}
+
+// place is where the client of the key is counted: apart, or with its network once the window counts maxClients.
+func (c *memoryCounter) place(key string) (counts map[string]int, name string) {
+	if hasRoom(c.clients, key) {
+		return c.clients, key
+	}
+
+	return c.networks, c.networkKey(key)
 }
 
 // startWindow forgets the counts of a window that ended.
 func (c *memoryCounter) startWindow(current int64) {
-	if c.counts != nil && current == c.current {
+	if c.clients != nil && current == c.current {
 		return
 	}
 
-	c.current, c.counts = current, map[string]int{}
+	c.current, c.clients, c.networks = current, map[string]int{}, map[string]int{}
 }
 
-// bounded is the key, or overflowKey for a new client once the window counts maxClients.
-func (c *memoryCounter) bounded(key string) string {
-	if _, known := c.counts[key]; known || len(c.counts) < maxClients {
-		return key
+// networkKey is the network of the client of the key, or overflowKey once the window counts too many networks.
+func (c *memoryCounter) networkKey(key string) string {
+	if network := networkOf(strings.TrimPrefix(key, c.prefix)); hasRoom(c.networks, network) {
+		return network
 	}
 
 	return overflowKey
+}
+
+// hasRoom tells whether the counts hold the key, or can take a new one.
+func hasRoom(counts map[string]int, key string) bool {
+	_, known := counts[key]
+
+	return known || len(counts) < maxClients
+}
+
+// networkOf is the network of a client as clientKey writes it: the /16 of an IPv4 address, the /48 of an IPv6 one.
+func networkOf(client string) string {
+	if site, err := netip.ParsePrefix(client); err == nil {
+		return netip.PrefixFrom(site.Addr(), 48).Masked().String()
+	}
+
+	address, _ := netip.ParseAddr(client)
+
+	return netip.PrefixFrom(address, 16).Masked().String()
 }
 
 func setRateLimit(header http.Header, requests, count int, reset string) {

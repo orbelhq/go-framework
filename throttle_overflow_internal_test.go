@@ -1,33 +1,64 @@
 package orbel
 
 import (
-	"strconv"
+	"fmt"
+	"net/netip"
+	"slices"
 	"testing"
 	"time"
 )
 
-// fullCounter is a memory counter that already counts maxClients clients in its window, named 0, 1, 2...
-func fullCounter(t *testing.T) *memoryCounter {
+// flooded is a memory counter that already counts maxClients clients of 10.0.0.0/8 in its window, from 10.0.0.0.
+func flooded(t *testing.T) *memoryCounter {
 	t.Helper()
 
-	counter := &memoryCounter{}
+	counter := &memoryCounter{prefix: "throttle.api."}
 
-	for i := range maxClients {
-		_, _ = counter.Hit(t.Context(), strconv.Itoa(i), time.Hour)
+	for address, i := netip.MustParseAddr("10.0.0.0"), 0; i < maxClients; address, i = address.Next(), i+1 {
+		_, _ = counter.Hit(t.Context(), "throttle.api."+address.String(), time.Hour)
 	}
 
 	return counter
 }
 
-func TestTheNewClientsBeyondTheLimitOfAMemoryCounterShareOneCount(t *testing.T) {
-	counter := fullCounter(t)
-	first, _ := counter.Hit(t.Context(), "ada", time.Hour)
-	second, _ := counter.Hit(t.Context(), "grace", time.Hour)
-	known, _ := counter.Hit(t.Context(), "0", time.Hour)
+// hitsOf are the counts of the clients, one hit after another.
+func hitsOf(t *testing.T, counter *memoryCounter, clients ...string) []int {
+	t.Helper()
 
-	got := [4]int{first, second, known, len(counter.counts)}
+	counts := make([]int, len(clients))
 
-	if want := [4]int{1, 2, 2, maxClients + 1}; got != want {
-		t.Errorf("new, next new, known client and keys = %v, want %v", got, want)
+	for i, client := range clients {
+		counts[i] = hits(t, counter, "throttle.api."+client)
+	}
+
+	return counts
+}
+
+func TestTheNewClientsBeyondTheLimitOfAMemoryCounterShareTheCountOfTheirNetwork(t *testing.T) {
+	counter := flooded(t)
+	version4 := hitsOf(t, counter, "10.0.0.0", "203.0.113.7", "203.0.200.1", "203.1.0.1")
+	version6 := hitsOf(t, counter, "2001:db8:1:1::/64", "2001:db8:1:2::/64", "2001:db8:2:1::/64")
+
+	if !slices.Equal(version4, []int{2, 1, 2, 1}) {
+		t.Errorf("counts of a known client, then of two in a /16 and one in another = %v, want 2, 1, 2, 1", version4)
+	}
+
+	if !slices.Equal(version6, []int{1, 2, 1}) {
+		t.Errorf("counts of two clients in a /48 and one in another = %v, want 1, 2, 1", version6)
+	}
+}
+
+func TestTheNewNetworksBeyondTheLimitOfAMemoryCounterShareOneCount(t *testing.T) {
+	counter := flooded(t)
+
+	for i := range maxClients {
+		_ = hits(t, counter, fmt.Sprintf("throttle.api.2001:%x:%x::/64", i>>16, i&0xffff))
+	}
+
+	got := hitsOf(t, counter, "203.0.113.7", "198.51.100.1")
+	got = append(got, len(counter.clients), len(counter.networks))
+
+	if want := []int{1, 2, maxClients, maxClients + 1}; !slices.Equal(got, want) {
+		t.Errorf("counts of two clients, clients and networks = %v, want %v", got, want)
 	}
 }
