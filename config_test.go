@@ -24,9 +24,9 @@ func TestLoadConfig(t *testing.T) {
 	cfg := loaded(t)
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.StoragePath, cfg.CachePath,
 		cfg.UploadPath, cfg.DatabaseURL, cfg.StoreInDatabase, cfg.SessionLifetime, cfg.SessionCookie,
-		cfg.Logger != nil, cfg.TrustedProxies}
+		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections}
 	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", "", false, 2 * time.Hour, false, true, []netip.Prefix(nil)}
+		"storage/uploads", "", false, 2 * time.Hour, false, true, []netip.Prefix(nil), 25}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
@@ -113,6 +113,8 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 			"orbel: SessionLifetime must be 1 second or more, not -1m0s"},
 		{"a database storage without a database", func(cfg *orbel.Config) { cfg.StoreInDatabase = true },
 			"orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL (DATABASE_URL)"},
+		{"a negative pool", func(cfg *orbel.Config) { cfg.DatabaseMaxConnections = -1 },
+			"orbel: DatabaseMaxConnections must be 1 or more, not -1"},
 		{"an unknown database", func(cfg *orbel.Config) { cfg.DatabaseURL = "oracle://localhost/shop" },
 			`orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`},
 	} {
@@ -125,9 +127,9 @@ func TestNewGivesEachEmptyFieldItsDefault(t *testing.T) {
 
 	cfg := built(t, configured(orbel.New, func(cfg *orbel.Config) { *cfg = orbel.Config{} })).Config()
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Address, cfg.StoragePath, cfg.CachePath, cfg.UploadPath,
-		cfg.SessionLifetime, cfg.Logger != nil}
+		cfg.SessionLifetime, cfg.Logger != nil, cfg.DatabaseMaxConnections}
 	want := []any{"Orbel API", "1.0.0", "production", "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", 2 * time.Hour, true}
+		"storage/uploads", 2 * time.Hour, true, 25}
 
 	if !slices.Equal(got, want) {
 		t.Errorf("Config() = %v, want %v", got, want)

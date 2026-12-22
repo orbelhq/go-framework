@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/orbelhq/go-framework/cache"
 	"github.com/orbelhq/go-framework/database"
@@ -96,7 +97,7 @@ func (a *App) useDatabase() error {
 		return nil
 	}
 
-	db, dialect, err := database.Open(context.Background(), a.config.DatabaseURL)
+	db, dialect, err := openDatabase(a.config.DatabaseURL, a.config.DatabaseMaxConnections)
 	if err != nil {
 		return err
 	}
@@ -105,6 +106,42 @@ func (a *App) useDatabase() error {
 	a.storeInDatabase()
 
 	return nil
+}
+
+// openDatabase opens the database of the URL with a pool of at most n connections, and stops when it does not answer
+// within connectTimeout.
+func openDatabase(databaseURL string, n int) (*sql.DB, database.Dialect, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+
+	db, dialect, err := database.Open(ctx, databaseURL)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	limitPool(db, n)
+
+	return db, dialect, nil
+}
+
+// connectTimeout is how long New waits for the database to answer: a server that is down stops the start, it does
+// not hang it.
+const connectTimeout = 10 * time.Second
+
+// The lifetimes of a connection of the pool: a database or a proxy that closes the connections it finds old or idle
+// would otherwise hand a dead one to a request.
+const (
+	connectionLifetime = 30 * time.Minute
+	connectionIdleTime = 5 * time.Minute
+)
+
+// limitPool keeps at most n connections open, all of them ready for the next request, and renews each one before a
+// database or a proxy drops it.
+func limitPool(db *sql.DB, n int) {
+	db.SetMaxOpenConns(n)
+	db.SetMaxIdleConns(n)
+	db.SetConnMaxLifetime(connectionLifetime)
+	db.SetConnMaxIdleTime(connectionIdleTime)
 }
 
 // storeInDatabase keeps the tables of the stores in the database with StoreInDatabase.
