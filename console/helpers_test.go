@@ -160,12 +160,3 @@ func folder(t *testing.T, name string, mode os.FileMode) {
 		t.Fatal(err)
 	}
 }
-
-// link makes a symbolic link of the project to the target, which need not exist.
-func link(t *testing.T, target, name string) {
-	t.Helper()
-
-	if err := os.Symlink(target, name); err != nil {
-		t.Fatal(err)
-	}
-}

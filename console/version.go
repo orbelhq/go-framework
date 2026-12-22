@@ -1,22 +1,16 @@
 package console
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"path/filepath"
-	"regexp"
+	"go/ast"
 	"strconv"
 	"time"
 )
 
 // apiFile is the file of the project that registers each version of the routes.
 const apiFile = "routes/api.go"
-
-var (
-	versionFile = regexp.MustCompile(`^v([0-9]+)\.go$`)
-)
 
 // changed is the result of a command that changes the code of the project: the files it wrote, the first created
 // ones then the updated ones, and what to do next.
@@ -46,88 +40,99 @@ func (c changed) verb(i int) string {
 }
 
 func runVersionNew(_ context.Context, c *cli) (result, error) {
-	last := c.project.lastVersion()
-
-	if last == 0 {
-		return nil, errors.New("no routes/v1.go: there is no version to start from")
-	}
-
-	file, err := c.project.copyVersion(last)
+	api, err := c.project.readSource(apiFile)
 	if err != nil {
 		return nil, err
 	}
 
-	next := fmt.Sprintf("Change in %s only what breaks clients; v%d keeps working.", file, last)
+	if last := api.lastVersion(); c.project.exists(versionRoutesFile(last)) {
+		return c.project.copyVersion(api, last)
+	}
 
-	return changed{Files: []string{file, apiFile}, Next: next, created: 1}, nil
+	return c.project.copyList(api)
 }
 
-// lastVersion is the highest N of the files routes/vN.go, or 0 when there is none.
-func (p project) lastVersion() int {
-	files, _ := fs.Glob(p.root.FS(), "routes/v*.go")
+// lastVersion is the highest n of the app.Version(n, ...) of routes/api.go, or 0 when there is none.
+func (s *goSource) lastVersion() int {
 	last := 0
 
-	for _, file := range files {
-		last = max(last, p.versionOf(file))
+	for _, version := range s.appCalls("Version", 0) {
+		last = max(last, versionOf(version))
 	}
 
 	return last
 }
 
-// versionOf is the N of a regular file routes/vN.go, 0 for another file.
-func (p project) versionOf(file string) int {
-	match := versionFile.FindStringSubmatch(filepath.Base(file))
-	if match == nil || !p.isRegular(file) {
+// versionOf is the n of the statement app.Version(n, ...), 0 when it is no literal.
+func versionOf(statement *ast.ExprStmt) int {
+	call, _ := statement.X.(*ast.CallExpr)
+
+	literal, ok := call.Args[0].(*ast.BasicLit)
+	if !ok {
 		return 0
 	}
 
-	n, _ := strconv.Atoi(match[1])
+	n, _ := strconv.Atoi(literal.Value)
 
 	return n
 }
 
-// isRegular tells whether the file of the project is a regular file.
-func (p project) isRegular(file string) bool {
-	info, err := fs.Stat(p.root.FS(), file)
+// copyList adds version N+1 to routes/api.go with a copy of the list of the domains of version N.
+func (p project) copyList(api *goSource) (result, error) {
+	last := api.lastVersion()
 
-	return err == nil && info.Mode().IsRegular()
+	if err := api.copyListOf(last); err != nil {
+		return nil, err
+	}
+
+	next := fmt.Sprintf("In the list v%d, replace only the routes of the domains that break clients; v%d keeps working.",
+		last+1, last)
+
+	return changed{Files: []string{apiFile}, Next: next}, p.writeSource(apiFile, api)
+}
+
+// copyListOf adds the version after this one, the last, with a copy of its list.
+func (s *goSource) copyListOf(last int) error {
+	list := s.list(versionList(last))
+	if list == nil {
+		return fmt.Errorf("routes/api.go has no list v%d: there is no version to start from", max(last, 1))
+	}
+
+	return s.addVersion(last+1, string(s.code[s.offset(list.Lbrace)+1:s.offset(list.Rbrace)]))
 }
 
 // copyVersion registers version N+1 in routes/api.go, then writes routes/vN+1.go with the function VN of routes/vN.go
 // and its list vNRoutes, renamed VN+1 and vN+1Routes; both are made before either is written.
-func (p project) copyVersion(last int) (string, error) {
-	code, err := p.nextVersionCode(last)
-	if err != nil {
-		return "", err
-	}
-
-	api, err := p.registeredVersion(last + 1)
-	if err != nil {
-		return "", err
-	}
-
-	file := versionRoutesFile(last + 1)
-
-	return file, p.writeChanges([]change{{apiFile, api}, {file, code}})
-}
-
-// registeredVersion is the code of routes/api.go with app.Version(n, Vn) added after the last version.
-func (p project) registeredVersion(version int) ([]byte, error) {
-	source, err := p.readSource(apiFile)
+func (p project) copyVersion(api *goSource, last int) (result, error) {
+	changes, err := p.nextVersionChanges(api, last)
 	if err != nil {
 		return nil, err
 	}
 
-	versions := source.appCalls("Version", 0)
+	file := versionRoutesFile(last + 1)
+	next := fmt.Sprintf("Change in %s only what breaks clients; v%d keeps working.", file, last)
 
-	if len(versions) == 0 {
-		return nil, errors.New("routes/api.go has no app.Version(...) line")
+	return changed{Files: []string{file, apiFile}, Next: next, created: 1}, p.writeChanges(changes)
+}
+
+// nextVersionChanges are the code of routes/api.go with version N+1, then the code of its file.
+func (p project) nextVersionChanges(api *goSource, last int) ([]change, error) {
+	code, err := p.nextVersionCode(last)
+	if err != nil {
+		return nil, err
 	}
 
-	source.insert(versions[len(versions)-1].End(),
-		fmt.Sprintf("\n\tapp.Version(%d, %s)", version, versionFunction(version)))
+	registered, err := api.withVersion(last + 1)
 
-	return source.source()
+	return []change{{apiFile, registered}, {versionRoutesFile(last + 1), code}}, err
+}
+
+// withVersion is the code of routes/api.go with app.Version(n, Vn) added after the last version.
+func (s *goSource) withVersion(version int) ([]byte, error) {
+	err := s.declareVersion(version, versionFunction(version))
+	code, formatErr := s.source()
+
+	return code, cmp.Or(err, formatErr)
 }
 
 // readSource reads and parses a Go file of the project.

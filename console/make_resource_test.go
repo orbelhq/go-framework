@@ -14,7 +14,7 @@ func resourceProject(t *testing.T) {
 	file(t, "go.mod", "module shop\n\ngo 1.26.0\n")
 
 	out, code := run(t, []string{"make", "resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
-	if code != 0 || !strings.Contains(out, "Added orderItemRoutes to version 1 in routes/v1.go") {
+	if code != 0 || !strings.Contains(out, "Added orderitems.Routes to version 1 in routes/v1.go") {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 }
@@ -26,7 +26,6 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		"internal/orderitems/application/params.go":   {"Price  float64 `json:\"price\" validate:\"required\"`"},
 		"internal/orderitems/application/service.go":  {"table *store.Table[domain.OrderItem]"},
 		"internal/orderitems/infrastructure/table.go": {"store.NewTable[domain.OrderItem](storage)"},
-		"internal/orderitems/interfaces/handler.go":   {"service *application.Service"},
 		"tests/feature/orderitems/orderitems_test.go": {`"shop/routes"`},
 		"internal/orderitems/interfaces/response.go": {
 			"func NewResponse(orderItem domain.OrderItem) Response {\n\treturn Response(orderItem)",
@@ -34,10 +33,11 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		"internal/orderitems/orderitems.go": {
 			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
 			"\tCreateParams = application.CreateParams\n", "UpdateParams = application.UpdateParams\n",
+			"func Routes(r *orbel.Router, app *orbel.App) {\n",
 		},
-		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
-		"routes/orderitems.go": {
-			`"shop/internal/orderitems"`, "orderitems.NewHandler(app.Storage())", `Summary("Show an order item")`,
+		"routes/v1.go": {`import "shop/internal/orderitems"`, "\tuserRoutes(r, app)\n\torderitems.Routes(r, app)\n}"},
+		"internal/orderitems/interfaces/routes.go": {
+			"func (h *Handler) Routes(r *orbel.Router) {\n", `Summary("Show an order item")`,
 		},
 	})
 }
@@ -46,7 +46,7 @@ func TestMakeResourceAnswersInJSON(t *testing.T) {
 	resourceProject(t)
 
 	out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil)
-	if !strings.Contains(out, `"tests/feature/tags/tags_test.go","routes/tags.go"],"routes":"tagRoutes"`) {
+	if !strings.Contains(out, `"tests/feature/tags/tags_test.go"],"routes":"tags.Routes"`) {
 		t.Errorf("make resource -json = %s", out)
 	}
 }
@@ -95,10 +95,10 @@ func TestAModelStartingWithUTakesA(t *testing.T) {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 
-	routes := read(t, "routes/users.go")
+	routes := read(t, "internal/users/interfaces/routes.go")
 
 	if !strings.Contains(routes, `Summary("Show a user")`) {
-		t.Errorf("routes/users.go:\n%s", routes)
+		t.Errorf("internal/users/interfaces/routes.go:\n%s", routes)
 	}
 }
 

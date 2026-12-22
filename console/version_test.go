@@ -52,7 +52,7 @@ func TestANewVersionCallsTheRoutesOfTheLastOne(t *testing.T) {
 
 func TestVersionNewNeedsAVersionToCopy(t *testing.T) {
 	t.Chdir(t.TempDir())
-	expect(t, []string{"version", "new"}, nil, 1, "^no routes/v1.go")
+	expect(t, []string{"version", "new"}, nil, 1, "routes/api.go: no such file")
 	project(t)
 	file(t, "routes/notes.go", "package routes\n")
 	folder(t, "routes/v2.go", 0o750)

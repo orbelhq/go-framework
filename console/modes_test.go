@@ -19,7 +19,7 @@ func TestTheCommandsCreateSourcesWithTheModesOfAnEditor(t *testing.T) {
 		{name: "make migration", run: makeMigration, folders: []string{"database/migrations"},
 			files: []string{"database/migrations/0001_create_posts.sql"}},
 		{name: "make api", run: apiProject, folders: []string{"internal/products/interfaces"},
-			files: []string{"internal/products/application/params.go", "routes/v2.go"}},
+			files: []string{"internal/products/application/params.go", "internal/products/interfaces/routes.go"}},
 		{name: "make resource", run: makeResource, folders: []string{"internal/tags/interfaces"},
 			files: []string{"internal/tags/domain/tag.go"}},
 		{name: "version new", run: newVersion, files: []string{"routes/v2.go"}},

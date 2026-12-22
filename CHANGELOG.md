@@ -5,8 +5,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `App.Version` takes the routes of several domains: `app.Version(1, users.Routes, products.Routes)`. Each function has
+  a router of its own, whose `Use` holds for its routes only. `app.Version(1, routes.V1)` works as before.
+
 ### Changed
 
+- `routes/api.go` is the only file of routes of a new project: a list for each version, `v1`, with a line per domain,
+  `users.Routes`. `orbel make resource` and `orbel make api` write the endpoints of a domain in its interface layer,
+  `internal/products/interfaces/routes.go`, and add `products.Routes` to the list; `orbel version new` copies the list
+  of the last version. A project with `routes/v1.go` keeps it: they add `products.Routes` there.
+- The `routes` field of `orbel make resource -json` is `products.Routes`, where 1.1 wrote `productRoutes`.
+- `orbel check` lets the façade of a domain, `internal/products/products.go`, import `orbel`, which its `Routes`
+  function needs. `net/http` stays refused there.
 - `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
   its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
   `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.

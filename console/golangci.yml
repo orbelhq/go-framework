@@ -35,10 +35,8 @@ linters:
       rules:
         # The application, domain and infrastructure layers of a domain, and their subfolders, know nothing of HTTP:
         # the interface layer, internal/<domain>/interfaces, answers the requests and calls the application layer.
-        # internal/<domain>/*.go is the façade, or the application layer of a domain written by 1.0.
         layers:
           files:
-            - "**/internal/*/*.go"
             - "**/internal/*/application/**.go"
             - "**/internal/*/domain/**.go"
             - "**/internal/*/infrastructure/**.go"
@@ -48,6 +46,15 @@ linters:
               desc: HTTP belongs to the interface layer of the domain
             - pkg: github.com/orbelhq/go-framework$
               desc: requests and responses belong to the interface layer of the domain
+        # The façade of a domain, internal/<domain>/*.go, gives its routes to routes/api.go: it takes the router and the
+        # application of orbel, never net/http. It is also the application layer of a domain written by 1.0.
+        facade:
+          files:
+            - "**/internal/*/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http
+              desc: HTTP belongs to the interface layer of the domain
     dupl:
       threshold: 150
     # A test calls none of the skips of testing: a skipped test hides a failure.

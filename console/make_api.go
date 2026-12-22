@@ -3,10 +3,8 @@ package console
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"go/format"
-	"io/fs"
 	"maps"
 	"path/filepath"
 	"regexp"
@@ -52,8 +50,8 @@ type operation struct {
 }
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
-// internal/products and its routes in routes/products.go, listed by V1, with the rules of the body. An existing domain
-// is left as it is; nothing is written when a new domain cannot be.
+// internal/products, whose routes routes/api.go lists in version 1, with the rules of the body. An existing domain is
+// left as it is; nothing is written when a new domain cannot be.
 func runMakeAPI(_ context.Context, c *cli) (result, error) {
 	file := c.argument(0, "openapi.json")
 	domains, err := c.project.readDomains(file)
@@ -204,42 +202,6 @@ func listOr(names []string, empty string) string {
 	}
 
 	return strings.Join(names, ", ")
-}
-
-// versionSource is the parsed code of the routes of the version, new when the file does not exist yet, and the
-// change to routes/api.go that registers a new version.
-func (p project) versionSource(file string, version int) (*goSource, []change, error) {
-	code, registered, err := p.versionCode(file, version)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	source, err := parseGo(file, code)
-
-	return source, registered, err
-}
-
-// versionCode is the code of the routes of the version, new when the file does not exist yet, and the change to
-// routes/api.go that registers a new version.
-func (p project) versionCode(file string, version int) ([]byte, []change, error) {
-	code, err := p.root.ReadFile(file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return p.newVersion(version)
-	}
-
-	return code, nil, err
-}
-
-// newVersion is the code of a new version, and the change to routes/api.go that registers it after the last version.
-func (p project) newVersion(version int) ([]byte, []change, error) {
-	api, err := p.registeredVersion(version)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	code, err := fill(domain{Version: version}, "version")
-
-	return code, []change{{apiFile, api}}, err
 }
 
 // writeSource writes the code of the source, changed and formatted, at the path of the project.
