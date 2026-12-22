@@ -9,7 +9,9 @@ found=$(golangci-lint run --config=/dev/stdin < ../../golangci.yml 2>&1)
 status=0
 
 for issue in 'over.go:7:1: .*\(cyclop\)' 'over.go:13:2: use of `t.Skip` forbidden.*\(forbidigo\)' \
-	'over_test.go:5:1: .*\(cyclop\)' 'internal/shop/application/shop.go:4:8: .*\(depguard\)' 'read.go:7:9: G304: .*\(gosec\)'; do
+	'over_test.go:5:1: .*\(cyclop\)' 'internal/shop/shop.go:4:8: .*\(depguard\)' \
+	'internal/shop/application/shop.go:4:8: .*\(depguard\)' \
+	'internal/shop/domain/events/events.go:4:8: .*\(depguard\)' 'read.go:7:9: G304: .*\(gosec\)'; do
 	printf '%s\n' "$found" | grep -qE "^$issue$" || { echo "The rules of orbel check miss $issue"; status=1; }
 done
 
