@@ -233,14 +233,17 @@ func isNotSnake(name string) bool {
 	return !noun.IsSnake(name)
 }
 
-// sqlValue is the value a SQL column holds: a list or an object becomes its JSON text, the rest stays as it is.
+// sqlValue is the value a SQL column holds: a list or an object becomes its JSON text, a whole number beyond an int
+// its exact digits, the rest stays as it is.
 // The values come from JSON, so they always encode.
 func sqlValue(value any) any {
-	switch value.(type) {
+	switch value := value.(type) {
 	case []any, map[string]any:
 		content, _ := json.Marshal(value)
 
 		return string(content)
+	case json.Number:
+		return value.String()
 	}
 
 	return value

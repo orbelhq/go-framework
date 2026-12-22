@@ -2,8 +2,10 @@ package store
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"maps"
+	"math/big"
 	"reflect"
 	"slices"
 	"strings"
@@ -84,18 +86,58 @@ func compareValues(a, b any) int {
 	return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b))
 }
 
-// compareNumbers orders two integers exactly and two other numbers as float64; false when one is not a number.
+// compareNumbers orders two whole numbers exactly and two other numbers as float64; false when one is not a number.
 func compareNumbers(a, b any) (int, bool) {
-	x, xWhole := a.(int)
-	y, yWhole := b.(int)
-
-	if xWhole && yWhole {
+	if x, y, ok := bothInt(a, b); ok {
 		return cmp.Compare(x, y), true
+	}
+
+	if x, y, ok := bothWhole(a, b); ok {
+		return x.Cmp(y), true
 	}
 
 	p, q, ok := bothDecimal(a, b)
 
 	return cmp.Compare(p, q), ok
+}
+
+// bothInt is the two values, when both are ints.
+func bothInt(a, b any) (int, int, bool) {
+	x, xOK := a.(int)
+	y, yOK := b.(int)
+
+	return x, y, xOK && yOK
+}
+
+// bothWhole is the two values as big.Int, when both are whole numbers; it reads them only then.
+func bothWhole(a, b any) (*big.Int, *big.Int, bool) {
+	if !isWhole(a) || !isWhole(b) {
+		return nil, nil, false
+	}
+
+	return wholeOf(a), wholeOf(b), true
+}
+
+// isWhole tells whether the value is an int or the digits of a JSON number, the whole numbers of a row.
+func isWhole(value any) bool {
+	switch value.(type) {
+	case int, json.Number:
+		return true
+	}
+
+	return false
+}
+
+// wholeOf is the whole number of an int or of the digits of a JSON number, the values that isWhole accepts: a row
+// keeps a JSON number only when it has no fraction and no exponent, so its digits always read.
+func wholeOf(value any) *big.Int {
+	if whole, ok := value.(int); ok {
+		return big.NewInt(int64(whole))
+	}
+
+	digits, _ := new(big.Int).SetString(value.(json.Number).String(), 10)
+
+	return digits
 }
 
 // same tells whether two values are equal, an integer equal to the decimal of the same value: 3 and 3.0.
@@ -117,8 +159,14 @@ func bothDecimal(a, b any) (float64, float64, bool) {
 
 // decimalOf is the number as a float64.
 func decimalOf(value any) (float64, bool) {
-	if whole, ok := value.(int); ok {
-		return float64(whole), true
+	switch value := value.(type) {
+	case int:
+		return float64(value), true
+	case json.Number:
+		// Digits beyond the largest float64 give an infinity, which still orders them.
+		decimal, _ := value.Float64()
+
+		return decimal, true
 	}
 
 	decimal, ok := value.(float64)
