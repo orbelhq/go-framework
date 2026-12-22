@@ -158,7 +158,8 @@ func TestAThrottleThatCannotCountPanicsWhenDeclared(t *testing.T) {
 	for _, bad := range []badThrottle{
 		{"name not snake_case", "Login", 5, time.Minute},
 		{"empty name", "", 5, time.Minute},
-		{"name taken", "api", 5, time.Minute},
+		{"name taken with another window", "api", 1, time.Minute},
+		{"name taken with other requests", "api", 5, time.Hour},
 		{"no request", "login", 0, time.Minute},
 		{"window under a second", "login", 5, time.Millisecond},
 		{"window not in seconds", "login", 5, 1500 * time.Millisecond},

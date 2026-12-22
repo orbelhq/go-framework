@@ -45,7 +45,7 @@ type App struct {
 	routesHandler func() http.Handler
 	chainBuilt    atomic.Bool
 	access        http.Handler
-	throttles     map[string]bool
+	throttles     map[string]*limiter
 	versions      map[int]bool
 }
 
@@ -75,7 +75,7 @@ func New(cfg Config) (*App, error) {
 func assemble(cfg Config) *App {
 	app := &App{
 		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
-		throttles: map[string]bool{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
+		throttles: map[string]*limiter{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
 	}
 	app.sessions = &Sessions{
 		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),
