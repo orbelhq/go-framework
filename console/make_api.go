@@ -1,7 +1,7 @@
 package console
 
 import (
-	"cmp"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -184,8 +184,8 @@ func listOr(names []string, empty string) string {
 	return strings.Join(names, ", ")
 }
 
-// addRoutes adds the function of the routes of the domain to routes/v<N>.go, and its call at the end of the function
-// of the version. A new version is created, with its line in routes/api.go.
+// addRoutes writes the function of the routes of the domain in its own file of routes/, and adds it to its version in
+// routes/v<N>.go. A new version is created, with its line in routes/api.go.
 func (p project) addRoutes(d domain) error {
 	file := fmt.Sprintf("routes/v%d.go", d.Version)
 
@@ -194,20 +194,48 @@ func (p project) addRoutes(d domain) error {
 		return err
 	}
 
-	if err := source.addDomain(d); err != nil {
+	code, err := registeredCode(source, d)
+	if err != nil {
 		return err
 	}
 
-	return p.writeSource(file, source)
+	return p.writeRoutes(d, file, code)
 }
 
-// addDomain adds the import of the domain, the function of its routes and its call to the routes of a version.
-func (s *goSource) addDomain(d domain) error {
-	routes, err := fill(d, "routes")
-	s.addImport(d.Module + "/internal/" + d.Package)
-	s.insert(s.file.FileEnd, "\n"+string(routes))
+// writeRoutes writes the file of the routes of the domain, then the code of the version that lists them.
+func (p project) writeRoutes(d domain, file string, code []byte) error {
+	err := p.render(d, "routes", d.routesFile())
+	if err == nil {
+		err = p.root.WriteFile(file, code, sourceFile)
+	}
 
-	return cmp.Or(err, s.appendToFunction(fmt.Sprintf("V%d", d.Version), d.Routes+"(r, app)"))
+	return err
+}
+
+// registeredCode is the code of the version with the routes of the domain added, made before any file is written.
+func registeredCode(source *goSource, d domain) ([]byte, error) {
+	if err := source.register(d); err != nil {
+		return nil, err
+	}
+
+	return source.source()
+}
+
+// register adds the routes of the domain to its version: a line at the end of the list v<N>Routes, or, in a file
+// written before the list, a call at the end of the function V<N>.
+func (s *goSource) register(d domain) error {
+	if list := s.list(domainList(d.Version)); list != nil {
+		s.appendElement(list, d.Routes)
+
+		return nil
+	}
+
+	return s.appendToFunction(fmt.Sprintf("V%d", d.Version), d.Routes+"(r, app)")
+}
+
+// domainList is the name of the list of the routes of the domains of the version: v1Routes.
+func domainList(version int) string {
+	return fmt.Sprintf("v%dRoutes", version)
 }
 
 // versionSource is the parsed code of the routes of the version.
@@ -236,9 +264,11 @@ func (p project) newVersion(version int) ([]byte, error) {
 		return nil, err
 	}
 
-	return fmt.Appendf(nil, "package routes\n\nimport orbel \"github.com/orbelhq/go-framework\"\n\n"+
-		"// V%[1]d is version %[1]d of the API: every route is served under /v%[1]d. One function per\n// domain.\n"+
-		"func V%[1]d(r *orbel.Router, app *orbel.App) {\n}\n", version), nil
+	var code bytes.Buffer
+
+	err := stubs.ExecuteTemplate(&code, "version.go.tmpl", version)
+
+	return code.Bytes(), err
 }
 
 // writeSource writes the code of the source, changed and formatted, at the path of the project.

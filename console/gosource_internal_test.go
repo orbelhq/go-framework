@@ -12,7 +12,7 @@ func TestASourceThatAnEditBreaksIsNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	source.appendTo(source.function("V1"), "broken(")
+	source.appendLine(source.function("V1").Body.Rbrace, "broken(")
 
 	if err := scratchProject(t).writeSource("v1.go", source); !strings.HasPrefix(fmt.Sprint(err), "routes/v1.go: ") {
 		t.Errorf("writeSource = %v, want the error of the file", err)

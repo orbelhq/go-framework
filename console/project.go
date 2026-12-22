@@ -94,3 +94,13 @@ func databaseName(app *orbel.App) string {
 
 	return "none"
 }
+
+// taken is the first of the files that the project has already, "" when it has none.
+func (p project) taken(files ...string) string {
+	index := slices.IndexFunc(files, p.exists)
+	if index < 0 {
+		return ""
+	}
+
+	return files[index]
+}

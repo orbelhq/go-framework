@@ -93,8 +93,8 @@ func (p project) isRegular(file string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// copyVersion writes routes/vN+1.go with the function VN of routes/vN.go, renamed VN+1, and registers it in
-// routes/api.go.
+// copyVersion writes routes/vN+1.go with the function VN of routes/vN.go and its list vNRoutes, renamed VN+1 and
+// vN+1Routes, and registers it in routes/api.go.
 func (p project) copyVersion(last int) (string, error) {
 	source, err := p.nextVersionSource(last)
 	if err != nil {

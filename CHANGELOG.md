@@ -22,12 +22,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The `routes` field of `orbel make resource -json` is the name of the function of the routes, `productRoutes`, which
+  the version lists, instead of its call, `productRoutes(r, app)`.
 - `orbel make resource` and `orbel make api` write a domain with its façade `internal/products/products.go` and four
   layers: `interfaces` (handlers, response, HTTP tests), `application` (service, params), `domain` (model) and
   `infrastructure` (table). The existing domains of a project keep working as they are.
-- They write the function of the routes, `productRoutes`, in `routes/v<N>.go` instead of a file of its own.
-- `orbel version new` writes the function of the new version alone: it calls the functions of the domains, which stay
-  in the file of the last version, until it breaks one.
+- They write the function of the routes, `productRoutes`, in `routes/<package>.go`, and add it to the list
+  `v<N>Routes` of the version, which `V<N>` runs: a version of 50 domains stays within the limits of `orbel check`. A
+  new version of `make api` gets the list, and `version new` copies and renames it. A version without the list gets
+  the call at the end of `V<N>`, as before. `make resource` refuses a model whose `routes/<package>.go` exists, before
+  it writes anything, and a model named as a version, `V2`.
+- `orbel version new` writes the function of the new version and its list alone: it calls the functions of the
+  domains, in their files, until it breaks one.
 - A JSON body has 128 KiB at most, 1 MB before: `413` beyond. A route that takes more says so with
   `Route.MaxBody(1 << 20)`. A body or a message of `/mcp` that nests more than 32 arrays or objects answers `400`.
 - `APP_DEBUG` counts only when `APP_ENV` is `local`, `development` or `testing`; any other value ignores it, as

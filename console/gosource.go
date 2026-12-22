@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
-	"strings"
 )
 
 // goSource is a Go file of the project, parsed so that each change lands at a node of its syntax tree, such as the
@@ -112,16 +111,92 @@ func findDecl[T ast.Decl](decls []ast.Decl, matches func(T) bool) T {
 	return found
 }
 
-// appendTo adds the statement at the end of the body of the function.
-func (s *goSource) appendTo(function *ast.FuncDecl, statement string) {
-	brace := s.offset(function.Body.Rbrace)
-	line := "\t" + statement + "\n"
+// appendLine adds the text on a line of its own before the closing brace.
+func (s *goSource) appendLine(rbrace token.Pos, text string) {
+	brace := s.offset(rbrace)
+	line := "\t" + text + "\n"
 
-	if brace == 0 || s.code[brace-1] != '\n' {
+	if !bytes.HasSuffix(bytes.TrimRight(s.code[:brace], " \t"), []byte("\n")) {
 		line = "\n" + line
 	}
 
-	s.insert(function.Body.Rbrace, line)
+	s.insert(rbrace, line)
+}
+
+// appendElement adds the element on a line of its own at the end of the list, and the comma that a last element on
+// the line of the closing brace lacks: {userRoutes} gives {userRoutes,\n\ttagRoutes,\n}.
+func (s *goSource) appendElement(list *ast.CompositeLit, element string) {
+	s.appendLine(list.Rbrace, element+",")
+
+	if s.endsOnBraceLine(list) {
+		s.insert(list.Elts[len(list.Elts)-1].End(), ",")
+	}
+}
+
+// endsOnBraceLine tells whether the last element of the list is on the line of its closing brace.
+func (s *goSource) endsOnBraceLine(list *ast.CompositeLit) bool {
+	return len(list.Elts) > 0 &&
+		s.files.Position(list.Elts[len(list.Elts)-1].End()).Line == s.files.Position(list.Rbrace).Line
+}
+
+// list is the composite literal of the package-level variable of that name, or nil: var v1Routes = []func(...){}.
+func (s *goSource) list(name string) *ast.CompositeLit {
+	spec := s.listSpec(name)
+	if spec == nil {
+		return nil
+	}
+
+	list, _ := spec.Values[0].(*ast.CompositeLit)
+
+	return list
+}
+
+// listSpec is the declaration of the package-level variable of that name whose value is a composite literal, alone
+// or in a var ( ... ) block, or nil.
+func (s *goSource) listSpec(name string) *ast.ValueSpec {
+	var found *ast.ValueSpec
+
+	ast.Inspect(s.file, func(node ast.Node) bool {
+		found = cmp.Or(found, listSpecOf(node, name))
+		_, inFunction := node.(*ast.FuncDecl)
+
+		return found == nil && !inFunction
+	})
+
+	return found
+}
+
+// listDoc is the documentation of the list: its own in a var ( ... ) block, that of its declaration otherwise.
+func (s *goSource) listDoc(spec *ast.ValueSpec) *ast.CommentGroup {
+	decl := findDecl(s.file.Decls, func(decl *ast.GenDecl) bool { return slices.Contains(decl.Specs, ast.Spec(spec)) })
+
+	return cmp.Or(spec.Doc, decl.Doc)
+}
+
+// listSpecOf is the node when it declares the list of that name, or nil.
+func listSpecOf(node ast.Node, name string) *ast.ValueSpec {
+	value, _ := node.(*ast.ValueSpec)
+	if value == nil || !namesOne(value, name) {
+		return nil
+	}
+
+	return value
+}
+
+// namesOne tells whether the spec gives one composite literal, and so to one variable, of that name.
+func namesOne(value *ast.ValueSpec, name string) bool {
+	return value.Names[0].Name == name && isLiteral(value.Values)
+}
+
+// isLiteral tells whether the values are one composite literal.
+func isLiteral(values []ast.Expr) bool {
+	if len(values) != 1 {
+		return false
+	}
+
+	_, ok := values[0].(*ast.CompositeLit)
+
+	return ok
 }
 
 // appendToFunction adds the statement at the end of the body of the function of that name.
@@ -131,7 +206,7 @@ func (s *goSource) appendToFunction(name, statement string) error {
 		return fmt.Errorf("%s has no func %s", s.name, name)
 	}
 
-	s.appendTo(function, statement)
+	s.appendLine(function.Body.Rbrace, statement)
 
 	return nil
 }
@@ -192,8 +267,8 @@ func isInteger(expression ast.Expr, n int) bool {
 	return ok && literal.Kind == token.INT && literal.Value == strconv.Itoa(n)
 }
 
-// addImport imports the package when the file does not: after the last import of the same module, or in the first
-// import ( ... ), or in an import of its own after the package clause.
+// addImport imports the package when the file does not: in the first import ( ... ), or in an import of its own after
+// the package clause.
 func (s *goSource) addImport(path string) {
 	quoted := strconv.Quote(path)
 
@@ -201,29 +276,18 @@ func (s *goSource) addImport(path string) {
 		return
 	}
 
-	at, before := s.importPlace(quoted)
+	at, before := s.importPlace()
 	s.insert(at, before+quoted)
 }
 
-// importPlace is where the import of the quoted path goes, and what comes before it.
-func (s *goSource) importPlace(quoted string) (token.Pos, string) {
+// importPlace is where an import goes, and what comes before it.
+func (s *goSource) importPlace() (token.Pos, string) {
 	block := s.importBlock()
 	if block == nil {
 		return s.file.Name.End(), "\n\nimport "
 	}
 
-	if index := slices.IndexFunc(s.file.Imports, sameModule(quoted)); index >= 0 {
-		return s.file.Imports[index].End(), "\n\t"
-	}
-
 	return block.Lparen + 1, "\n\t"
-}
-
-// sameModule tells whether an import starts with the first element of the quoted path: "app/ for "app/routes".
-func sameModule(quoted string) func(spec *ast.ImportSpec) bool {
-	module, _, _ := strings.Cut(quoted, "/")
-
-	return func(spec *ast.ImportSpec) bool { return strings.HasPrefix(spec.Path.Value, module+"/") }
 }
 
 // importBlock is the first import ( ... ) of the file, or nil.
