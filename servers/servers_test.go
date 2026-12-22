@@ -24,9 +24,16 @@ import (
 // createProducts is the table of the tests on each server, with a UNIQUE name.
 var createProducts = map[string]string{
 	"postgres": "CREATE TABLE products (id SERIAL PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, online BOOLEAN, " +
-		"tags TEXT, seat TEXT, rank INTEGER);",
+		"tags TEXT, seat TEXT, rank INTEGER, price NUMERIC(12, 2), stock NUMERIC(12, 0));",
 	"mysql": "CREATE TABLE products (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(80) NOT NULL UNIQUE, " +
-		"online BOOLEAN, tags TEXT, seat TEXT, `rank` INTEGER);",
+		"online BOOLEAN, tags TEXT, seat TEXT, `rank` INTEGER, price DECIMAL(12, 2), stock DECIMAL(12, 0));",
+}
+
+// createReviews is a table whose rows refer to a product.
+var createReviews = map[string]string{
+	"postgres": "CREATE TABLE reviews (id SERIAL PRIMARY KEY, product_id INTEGER REFERENCES products (id));",
+	"mysql": "CREATE TABLE reviews (id INT AUTO_INCREMENT PRIMARY KEY, product_id INT, " +
+		"FOREIGN KEY (product_id) REFERENCES products (id));",
 }
 
 type Product struct {
@@ -36,6 +43,8 @@ type Product struct {
 	Tags   []string `json:"tags"`
 	Seat   *string  `json:"seat"`
 	Rank   int      `json:"rank"`
+	Price  float64  `json:"price"`
+	Stock  int      `json:"stock"`
 }
 
 type newProduct struct {
@@ -44,6 +53,14 @@ type newProduct struct {
 	Tags   []string `json:"tags"`
 	Seat   *string  `json:"seat"`
 	Rank   int      `json:"rank"`
+	Price  float64  `json:"price"`
+	Stock  int      `json:"stock"`
+}
+
+// Review is a row that refers to a product.
+type Review struct {
+	ID        int `json:"id"`
+	ProductID int `json:"product_id"`
 }
 
 type changeProduct struct {
@@ -85,7 +102,7 @@ func dropTables(t *testing.T, db *sql.DB) {
 	t.Helper()
 
 	var errs []error
-	for _, table := range []string{"products", "half_done", "migrations"} {
+	for _, table := range []string{"reviews", "products", "half_done", "migrations"} {
 		_, err := db.ExecContext(t.Context(), "DROP TABLE IF EXISTS "+table)
 		errs = append(errs, err)
 	}
@@ -155,14 +172,23 @@ func applied(status []database.Migration) []bool {
 func productTable(t *testing.T) *store.Table[Product] {
 	t.Helper()
 
+	return store.NewTable[Product](serverStorage(t))
+}
+
+// serverStorage is the storage of the server, with the tables of the products and of their reviews.
+func serverStorage(t *testing.T) *store.Storage {
+	t.Helper()
+
 	db, dialect := server(t)
-	dir := migrations(t, map[string]string{"0001_items.sql": createProducts[dialect.Name()]})
+	dir := migrations(t, map[string]string{
+		"0001_items.sql": createProducts[dialect.Name()], "0002_reviews.sql": createReviews[dialect.Name()],
+	})
 
 	if _, err := database.Migrate(t.Context(), db, dialect, dir); err != nil {
 		t.Fatal(err)
 	}
 
-	return store.NewTable[Product](store.NewSQLStorage(db, dialect))
+	return store.NewSQLStorage(db, dialect)
 }
 
 // createAll creates the products, and stops the test on an error.
@@ -185,9 +211,13 @@ func TestTheStoreKeepsEveryType(t *testing.T) {
 	seat := "A1"
 	tags := []string{"live", "night"}
 
-	created, err := products.Create(t.Context(), newProduct{Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2})
-	if want := (Product{ID: 1, Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2}); err != nil ||
-		!reflect.DeepEqual(created, want) {
+	created, err := products.Create(t.Context(), newProduct{
+		Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2, Price: 12.5, Stock: 7,
+	})
+	want := Product{
+		ID: 1, Name: "Jazz", Online: true, Tags: tags, Seat: &seat, Rank: 2, Price: 12.5, Stock: 7,
+	}
+	if err != nil || !reflect.DeepEqual(created, want) {
 		t.Errorf("Create = %+v, %v, want %+v", created, err, want)
 	}
 }
@@ -214,6 +244,20 @@ func TestTheStoreAnswersAConflictOnAUniqueColumn(t *testing.T) {
 
 	if !errors.Is(createErr, store.ErrConflict) || !errors.Is(updateErr, store.ErrConflict) {
 		t.Errorf("Create, Update to a taken name = %v, %v, want ErrConflict", createErr, updateErr)
+	}
+}
+
+func TestTheStoreAnswersAConflictOnADeleteThatAForeignKeyRefuses(t *testing.T) {
+	storage := serverStorage(t)
+	products := store.NewTable[Product](storage)
+	createAll(t, products, newProduct{Name: "Jazz"})
+
+	if _, err := store.NewTable[Review](storage).Create(t.Context(), Review{ProductID: 1}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := products.Delete(t.Context(), 1); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("Delete of a reviewed product = %v, want ErrConflict", err)
 	}
 }
 

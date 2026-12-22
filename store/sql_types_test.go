@@ -135,6 +135,19 @@ func TestAWriteThatAConstraintRefusesIsAConflict(t *testing.T) {
 	}
 }
 
+func TestADeleteThatAForeignKeyRefusesIsAConflict(t *testing.T) {
+	db := openSQLite(t, "app.db?_pragma=foreign_keys(1)")
+	execute(t, db, "CREATE TABLE authors (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
+	execute(t, db, "CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, author_id INTEGER REFERENCES authors(id))")
+	execute(t, db, "INSERT INTO authors (name) VALUES ('Ada')")
+	execute(t, db, "INSERT INTO books (author_id) VALUES (1)")
+
+	authors := store.NewSQLStorage(db, database.SQLite).Table("authors")
+	if _, err := authors.Delete(t.Context(), 1); !isConflict(err) {
+		t.Errorf("Delete of an author of a book = %v, want ErrConflict", err)
+	}
+}
+
 // isConflict tells whether the error is store.ErrConflict.
 func isConflict(err error) bool {
 	return errors.Is(err, store.ErrConflict)

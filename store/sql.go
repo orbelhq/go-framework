@@ -130,7 +130,7 @@ func (t sqlTable) Delete(ctx context.Context, id int) (bool, error) {
 	result, err := t.db.ExecContext(ctx, t.placeholders("DELETE FROM "+t.table()+" WHERE "+t.idIs()), id)
 
 	if err != nil {
-		return false, err
+		return false, t.writeError(err)
 	}
 
 	count, err := result.RowsAffected()

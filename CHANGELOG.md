@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A table reads the text of a number into a number field: a DECIMAL or NUMERIC column, which the drivers of
+  PostgreSQL and MySQL give as text, a SQLite TEXT, or a string of a JSON table. It answered 500 "a row does not
+  fit", after the row was written. A number field tagged `,string`, or whose type has its own `UnmarshalJSON` or
+  `UnmarshalText`, still gets the text, and so does now a type with `UnmarshalText` only, such as `*big.Float`. A
+  decimal into an integer field, such as 3.00 into an int, and NaN still fail.
+- A delete that a foreign key refuses is `store.ErrConflict` (409), as a create or an update that a constraint
+  refuses, instead of 500. On SQLite a foreign key is enforced only when `DATABASE_URL` sets
+  `_pragma=foreign_keys(1)`, with `_pragma=busy_timeout(5000)` too: a URL with a pragma does not get the default one.
 - A middleware that panics when its chain is built, at the first request, panics again at each request, which
   answers 500: the requests after the first one no longer skip the middlewares outside it, such as a guard of
   `app.Use` or of `Route.Use`. After such a failure, `app.Use`, `Route.Use` and the declaration of a route or a
