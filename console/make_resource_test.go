@@ -22,12 +22,12 @@ func resourceProject(t *testing.T) {
 func TestMakeResourceWritesADomain(t *testing.T) {
 	resourceProject(t)
 	hasText(t, map[string][]string{
-		"internal/orderitems/domain/order_item.go":          {"\tUserID int     `json:\"user_id\"`"},
-		"internal/orderitems/application/params.go":         {"Price  float64 `json:\"price\" validate:\"required\"`"},
-		"internal/orderitems/application/service.go":        {"table *store.Table[domain.OrderItem]"},
-		"internal/orderitems/infrastructure/table.go":       {"store.NewTable[domain.OrderItem](storage)"},
-		"internal/orderitems/interfaces/handler.go":         {"service *application.Service"},
-		"internal/orderitems/interfaces/orderitems_test.go": {`"shop/routes"`},
+		"internal/orderitems/domain/order_item.go":    {"\tUserID int     `json:\"user_id\"`"},
+		"internal/orderitems/application/params.go":   {"Price  float64 `json:\"price\" validate:\"required\"`"},
+		"internal/orderitems/application/service.go":  {"table *store.Table[domain.OrderItem]"},
+		"internal/orderitems/infrastructure/table.go": {"store.NewTable[domain.OrderItem](storage)"},
+		"internal/orderitems/interfaces/handler.go":   {"service *application.Service"},
+		"tests/feature/orderitems_test.go":            {`"shop/routes"`},
 		"internal/orderitems/interfaces/response.go": {
 			"func NewResponse(orderItem domain.OrderItem) Response {\n\treturn Response(orderItem)",
 		},
@@ -35,9 +35,9 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
 			"\tCreateParams = application.CreateParams\n", "UpdateParams = application.UpdateParams\n",
 		},
-		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
-		"routes/orderitems.go": {
-			`"shop/internal/orderitems"`, "orderitems.NewHandler(app.Storage())", `Summary("Show an order item")`,
+		"routes/v1.go": {
+			"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}", `"shop/internal/orderitems"`,
+			"orderitems.NewHandler(app.Storage())", `Summary("Show an order item")`,
 		},
 	})
 }
@@ -46,7 +46,7 @@ func TestMakeResourceAnswersInJSON(t *testing.T) {
 	resourceProject(t)
 
 	out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil)
-	if !strings.Contains(out, `"routes/tags.go"],"routes":"tagRoutes"`) {
+	if !strings.Contains(out, `"tests/feature/tags_test.go"],"routes":"tagRoutes"`) {
 		t.Errorf("make resource -json = %s", out)
 	}
 }
@@ -55,6 +55,12 @@ func TestMakeResourceKeepsADomainAlreadyThere(t *testing.T) {
 	resourceProject(t)
 
 	expect(t, []string{"make", "resource", "OrderItem", "name:string"}, nil, 1, "internal/orderitems already exists")
+}
+
+func TestMakeResourceKeepsATestAlreadyThere(t *testing.T) {
+	resourceProject(t)
+	file(t, "tests/feature/tags_test.go", "package feature_test\n")
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "tests/feature/tags_test.go already exists")
 }
 
 func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
@@ -95,10 +101,10 @@ func TestAModelStartingWithUTakesA(t *testing.T) {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 
-	routes := read(t, "routes/users.go")
+	routes := read(t, "routes/v1.go")
 
 	if !strings.Contains(routes, `Summary("Show a user")`) {
-		t.Errorf("routes/users.go:\n%s", routes)
+		t.Errorf("routes/v1.go:\n%s", routes)
 	}
 }
 
@@ -132,5 +138,5 @@ func readsModule(t *testing.T, line string) {
 	project(t)
 	file(t, "go.mod", line+"\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/tags/interfaces/tags_test.go": {`"shop/routes"`}})
+	hasText(t, map[string][]string{"tests/feature/tags_test.go": {`"shop/routes"`}})
 }

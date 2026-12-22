@@ -37,7 +37,7 @@ run `go run ./cmd/orbel serve`.
 
 ## A Quick Example
 
-A route is one line in the file of its domain, `routes/users.go`:
+A route is one line in the file of its version, `routes/v1.go`:
 
 ```go
 orbel.Post(r, "/users", user.Create).Summary("Create a user")
