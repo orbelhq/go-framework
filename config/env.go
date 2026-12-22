@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -23,6 +24,13 @@ type Env struct {
 var booleans = map[string]bool{
 	"true": true, "1": true, "yes": true, "on": true, "false": false, "0": false, "no": false, "off": false,
 }
+
+var (
+	// quotedValue is a value between quotes, and the comment that may follow it.
+	quotedValue = regexp.MustCompile(`^\s*(?:"([^"]*)"|'([^']*)')\s*(?:\s#.*)?$`)
+	// comment is the end of a line from a # that a space precedes.
+	comment = regexp.MustCompile(`\s#.*$`)
+)
 
 // Load reads the .env file at path; a missing file is not an error.
 func Load(path string) (Env, error) {
@@ -63,7 +71,7 @@ func (e Env) addLine(text string) {
 	name, value, found := strings.Cut(line, "=")
 
 	if found && !strings.HasPrefix(line, "#") {
-		e.file[strings.TrimSpace(name)] = unquote(strings.TrimSpace(value))
+		e.file[strings.TrimSpace(name)] = valueOf(value)
 	}
 }
 
@@ -108,16 +116,12 @@ func (e Env) Int(name string, fallback int) (int, error) {
 	return number, nil
 }
 
-// unquote is the value without the quotes around it, "a b" or 'a b'.
-func unquote(value string) string {
-	if !isQuoted(value) {
-		return value
+// valueOf reads what follows the = of a line: a text between double or single quotes as it is, any other one up to its
+// comment, which starts with a space then #. API_KEY=a#b has no comment.
+func valueOf(text string) string {
+	if quoted := quotedValue.FindStringSubmatch(text); quoted != nil {
+		return quoted[1] + quoted[2]
 	}
 
-	return value[1 : len(value)-1]
-}
-
-// isQuoted tells whether the value starts and ends with the same double or single quote.
-func isQuoted(value string) bool {
-	return len(value) >= 2 && strings.ContainsRune(`"'`, rune(value[0])) && value[len(value)-1] == value[0]
+	return strings.TrimSpace(comment.ReplaceAllString(text, ""))
 }
