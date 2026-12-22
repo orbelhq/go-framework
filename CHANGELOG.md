@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A `Throttle` of `app.Use` counts a tool call of `POST /mcp` once: the call runs through the middlewares of
+  `app.Use` again, in the context of the `/mcp` request that the Throttle already counted. A Throttle on the route
+  of the tool still counts each call.
+
 ## [1.0.0] - 2026-12-21
 
 The first stable version: from now on, a minor release never breaks code that compiles against an earlier 1.x, and

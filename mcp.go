@@ -176,9 +176,9 @@ func (route *Route) tool() mcp.Tool {
 
 // Call runs the tool as the HTTP request of its path, through the middlewares of app.Use again: one that guards a
 // path, such as /v1/admin, sees the path of the tool, not /mcp, so that a tool never bypasses it. A Throttle of
-// app.Use therefore counts the /mcp request and the tool call. Path arguments that are missing, empty or that lead
-// to another route (an id that is not an integer, a value with a slash) are invalid arguments: a tool only ever
-// calls its own route.
+// app.Use counted the /mcp request and does not count the tool call again; one on the route counts it. Path
+// arguments that are missing, empty or that lead to another route (an id that is not an integer, a value with a
+// slash) are invalid arguments: a tool only ever calls its own route.
 func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, error) {
 	route, ok := t.tool(name)
 	if !ok {

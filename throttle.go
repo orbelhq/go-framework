@@ -31,8 +31,9 @@ type RateCounter interface {
 // address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit, the API answers 429
 // with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The
 // requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request answers
-// 500 and the error is logged. Throttle panics on a name that is not snake_case or already taken, on fewer than one
-// request and on a window that is not a whole number of seconds.
+// 500 and the error is logged. A tool call of POST /mcp is counted once, with its /mcp request. Throttle panics on a
+// name that is not snake_case or already taken, on fewer than one request and on a window that is not a whole number of
+// seconds.
 func (a *App) Throttle(name string, requests int, window time.Duration) Middleware {
 	checkThrottle(a.throttles[name], name, requests, window)
 	a.throttles[name] = true
@@ -89,12 +90,29 @@ type limiter struct {
 	counter  RateCounter
 }
 
+// middleware counts each client request once: a tool call of POST /mcp runs in the context of the /mcp request,
+// which this Throttle counted and marked, so the call goes through without being counted again.
 func (l *limiter) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if l.admit(w, r) {
-			next.ServeHTTP(w, r)
+		if l.counted(r) || l.admit(w, r) {
+			next.ServeHTTP(w, l.marked(r))
 		}
 	})
+}
+
+// counted tells whether this limiter already counted the request, in the context of its /mcp request.
+func (l *limiter) counted(r *http.Request) bool {
+	return r.Context().Value(l) != nil
+}
+
+// marked is the request; a /mcp request carries the mark of this limiter, so that its tool call, which runs through
+// the middlewares again, is not counted twice.
+func (l *limiter) marked(r *http.Request) *http.Request {
+	if !l.app.servesMCP(r) {
+		return r
+	}
+
+	return r.WithContext(context.WithValue(r.Context(), l, true))
 }
 
 // admit counts the request and tells whether it is within the limit. It sets the RateLimit headers, and answers 429
