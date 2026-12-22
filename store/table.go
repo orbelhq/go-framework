@@ -39,7 +39,8 @@ type rowTable interface {
 	Insert(ctx context.Context, values record) (record, error)
 	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
 	Update(ctx context.Context, id int, values record) (record, error)
-	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row.
+	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row; a delete that a
+	// foreign key refuses is ErrConflict.
 	Delete(ctx context.Context, id int) (bool, error)
 }
 

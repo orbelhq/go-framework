@@ -13,8 +13,8 @@ import (
 )
 
 // hydrate fills the model from a row through its json tags. A SQL column holds a boolean as 0 or 1 on SQLite and
-// MySQL, and a list or an object as its JSON text: the kind of the field of the model turns them back, for a row of
-// a JSON table too.
+// MySQL, a list or an object as its JSON text, and a DECIMAL or NUMERIC as its text: the kind of the field of the
+// model turns them back, for a row of a JSON table too.
 func (s *Table[T]) hydrate(row record) (T, error) {
 	var model T
 
@@ -52,13 +52,37 @@ func fitInteger(kind reflect.Kind, value int) any {
 	return value
 }
 
-// fitText is JSON text as JSON for a list, a map or a struct field.
+// numberKinds are the kinds of field that read the text of a number, such as a DECIMAL column gives.
+var numberKinds = []reflect.Kind{
+	reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+	reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64,
+}
+
+// fitText is JSON text as JSON for a list, a map or a struct field, and the text of a number, such as "12.50" of
+// a DECIMAL column, as that number for a number field.
 func fitText(kind reflect.Kind, value string) any {
-	if slices.Contains(jsonKinds, kind) && json.Valid([]byte(value)) {
+	if readsAsJSON(kind, value) {
 		return json.RawMessage(value)
 	}
 
 	return value
+}
+
+// readsAsJSON tells whether the field of that kind reads the text as JSON rather than as a string.
+func readsAsJSON(kind reflect.Kind, value string) bool {
+	if slices.Contains(numberKinds, kind) {
+		return isNumber(value)
+	}
+
+	return slices.Contains(jsonKinds, kind) && json.Valid([]byte(value))
+}
+
+// isNumber tells whether the text is a JSON number and nothing else: json.Number also decodes a quoted number,
+// null and surrounding spaces, which the comparison with its text refuses.
+func isNumber(value string) bool {
+	var number json.Number
+
+	return json.Unmarshal([]byte(value), &number) == nil && value == number.String()
 }
 
 // rowOf reads the values of a struct through its json tags; nil gives an empty row.

@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -39,36 +38,6 @@ func NewTable[T any](storage *Storage) *Table[T] {
 	table := noun.Plural(strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}")))
 
 	return &Table[T]{table: storage.open(table), name: name, kinds: kinds(reflect.TypeFor[T]())}
-}
-
-// kinds gives the kind of each field of the model by its json name, a pointer read as the value it points to.
-func kinds(model reflect.Type) map[string]reflect.Kind {
-	fields := map[string]reflect.Kind{}
-
-	for field := range model.Fields() {
-		addKind(fields, field)
-	}
-
-	return fields
-}
-
-func addKind(fields map[string]reflect.Kind, field reflect.StructField) {
-	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-
-	if !field.IsExported() || name == "-" {
-		return
-	}
-
-	fields[cmp.Or(name, field.Name)] = valueKind(field.Type)
-}
-
-// valueKind is the kind of the type, or of the type it points to.
-func valueKind(field reflect.Type) reflect.Kind {
-	if field.Kind() == reflect.Pointer {
-		return field.Elem().Kind()
-	}
-
-	return field.Kind()
 }
 
 // Paginate returns one page of the models equal to every field of the filter, a struct read through its json tags,
@@ -230,7 +199,8 @@ func (s *Table[T]) Update(ctx context.Context, id int, values any) (T, error) {
 	return s.found(id, row)
 }
 
-// Delete removes the model, or returns a *NotFoundError when it does not exist.
+// Delete removes the model, or returns a *NotFoundError when it does not exist, and ErrConflict when a foreign key
+// of the database refuses it.
 func (s *Table[T]) Delete(ctx context.Context, id int) error {
 	deleted, err := s.table.Delete(ctx, id)
 	if err != nil {
