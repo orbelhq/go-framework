@@ -5,12 +5,8 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/netip"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/orbelhq/go-framework/problem"
 )
 
 // The timeouts of the server, so that a slow client cannot hold a connection forever, and how often the cache
@@ -84,61 +80,14 @@ func waitServed(ctx context.Context, server *http.Server, failed <-chan error) e
 
 // server serves the API with timeouts, so that a slow client cannot hold a connection forever.
 func (a *App) server(address string) *http.Server {
-	host, _, _ := net.SplitHostPort(address)
-
 	return &http.Server{
 		Addr:              address,
-		Handler:           a.handlerOn(loopback(host)),
+		Handler:           a,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
 	}
-}
-
-// handlerOn is the handler of the server: in debug, it only answers this computer on a local address, and warns
-// on another one.
-func (a *App) handlerOn(local bool) http.Handler {
-	if !a.config.Debug {
-		return a
-	}
-
-	if local {
-		return a.localOnly()
-	}
-
-	a.config.Logger.Warn("Debug (APP_DEBUG) shows /docs, /openapi.json and the internal errors to every network: " +
-		"turn it off (APP_ENV=production), or listen on 127.0.0.1 (HOST)")
-
-	return a
-}
-
-// localOnly answers 421 to a request whose Host is not this computer: in debug on 127.0.0.1, a page of another
-// site whose DNS name was rebound to 127.0.0.1 can never read the API, its /docs or its errors. Out of debug, a
-// proxy of the same computer may forward any Host.
-func (a *App) localOnly() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.Host)
-		if err != nil {
-			host = r.Host
-		}
-
-		if !loopback(host) {
-			r = withRequestID(w, r)
-			a.writeError(w, r, problem.New(http.StatusMisdirectedRequest, "This API only answers on localhost."))
-
-			return
-		}
-
-		a.ServeHTTP(w, r)
-	})
-}
-
-// loopback tells whether the host is this computer: localhost or a loopback address.
-func loopback(host string) bool {
-	address, err := netip.ParseAddr(strings.Trim(host, "[]"))
-
-	return strings.EqualFold(host, "localhost") || err == nil && address.Unmap().IsLoopback()
 }
 
 // pruneCache removes the expired entries of the cache at each interval while the API runs.

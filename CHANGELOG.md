@@ -7,9 +7,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `APP_HOSTS` (`Config.Hosts`), such as `api.example.com,10.0.0.2`: a request to another host answers `421`, except
+  `GET /health` and the requests to localhost. Unset, a request to any host is served out of debug. A `Host` header
+  given to `orbeltest` is the host of the request, `localhost` by default.
 - A record that your code logs with the context of the request, `logger.InfoContext(r.Context(), ...)`, carries its
   `request_id`, as those of Orbel do: the `X-Request-Id` of a response finds all its lines. A `Config.Logger` of your
   own gets it too.
+
+### Changed
+
+- `APP_DEBUG` counts only when `APP_ENV` is `local`, `development` or `testing`; any other value ignores it, as
+  `production` did.
+- In debug, the API answers localhost and the hosts of `APP_HOSTS` only, whatever its address: a phone of your network
+  or another container needs its host in `APP_HOSTS`. The warning of a debug API on every network is gone.
+- `/mcp` takes the messages of a browser from localhost and the hosts of `APP_HOSTS` only: a page of your public API
+  that calls it needs the host of the API there. An agent sends no `Origin` and is not concerned.
 
 ### Security
 

@@ -3,6 +3,13 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## From 1.0 to 1.1
+
+- `APP_DEBUG=true` counts only when `APP_ENV` is `local`, `development` or `testing`.
+- In debug, list in `APP_HOSTS` each name or address other than localhost that you call the API by:
+  `APP_HOSTS=192.168.1.20,api.test`.
+- An API whose own pages call `/mcp` from a browser needs its host in `APP_HOSTS`.
+
 ## From 0.12 to 1.0
 
 Update the core in `go.mod` to `v1.0.0` (`go get github.com/orbelhq/go-framework@v1.0.0`). Nothing else changes.

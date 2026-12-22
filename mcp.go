@@ -65,7 +65,7 @@ func (a *App) servesMCP(path string) bool {
 
 // answerMCP answers a JSON-RPC message of POST /mcp.
 func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools) {
-	content, err := readMessage(w, r)
+	content, err := a.readMessage(w, r)
 	if err != nil {
 		a.writeError(w, r, err)
 
@@ -87,14 +87,14 @@ func (a *App) writeAnswer(w http.ResponseWriter, r *http.Request, response *mcp.
 }
 
 // readMessage reads the JSON-RPC message of POST /mcp.
-func readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
+func (a *App) readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 
 		return nil, problem.New(http.StatusMethodNotAllowed, "Send MCP messages with POST.")
 	}
 
-	if err := checkSender(r); err != nil {
+	if err := a.checkSender(r); err != nil {
 		return nil, err
 	}
 
@@ -104,23 +104,24 @@ func readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 // checkSender refuses a message that is not sent as application/json, which a page of another site cannot send
 // without a CORS preflight, or that comes from another origin than the API itself: a browser tab of another site,
 // or of a DNS name rebound to a local API, never calls a tool.
-func checkSender(r *http.Request) error {
+func (a *App) checkSender(r *http.Request) error {
 	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
 		return problem.New(http.StatusUnsupportedMediaType, "Send MCP messages as application/json.")
 	}
 
-	if isForeign(r) {
+	if a.isForeign(r) {
 		return problem.New(http.StatusForbidden, "MCP messages from another origin are refused.")
 	}
 
 	return nil
 }
 
-// isForeign tells whether the request names another origin than the host it was sent to.
-func isForeign(r *http.Request) bool {
+// isForeign tells whether the request names another origin than the host it was sent to, or a host that is not one of
+// the API: the DNS name of another site, rebound to the address of the API, is both the origin and the host.
+func (a *App) isForeign(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 
-	return origin != "" && !sameOrigin(origin, r.Host)
+	return origin != "" && (!sameOrigin(origin, r.Host) || !a.ownsHost(r.Host))
 }
 
 // sameOrigin tells whether the Origin header names the host the request was sent to.
