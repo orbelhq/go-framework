@@ -22,6 +22,16 @@ The code of a domain, and the cache, may also have to change:
   that calls `store.NewTable`, and the code of `domain` that imports `store`.
 - A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
+SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`
+or `SET NULL` now delete or change the child rows that 1.1 kept. Rows that already break them, listed by
+`sqlite3 storage/database.sqlite "PRAGMA foreign_key_check"`, stay, but writing such a row again fails. `orbel migrate`
+turns the keys off while its files run: a file that deletes or changes a parent row deletes or changes its child rows
+itself, since `ON DELETE` and `ON UPDATE` actions do not run there, unlike on PostgreSQL and MySQL. A file after
+which more rows have no parent row than before it now fails, on a new database too: fix the file, or apply it with
+`?_pragma=foreign_keys(0)`. A `REFERENCES` to a column that is not a key makes every write to its table fail, and
+every migration: apply the file that repairs it with `?_pragma=foreign_keys(0)` at the end of `DATABASE_URL`, the
+setting that also keeps the keys off for a project that needs them so.
+
 `orbel make resource` and `orbel make api` write the test of a new domain in
 `tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of
 `internal/<package>/interfaces/` there, in the package `<package>_test`, with `users.Response` and

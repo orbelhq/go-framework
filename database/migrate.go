@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"slices"
 	"time"
 )
 
@@ -34,38 +33,68 @@ func MigrateURL(ctx context.Context, databaseURL, dir string) ([]string, error) 
 	return applied, errors.Join(err, db.Close())
 }
 
-// migrator applies the migration files of dir to the database.
+// migrator applies the migration files of dir to the database, on one connection, and checks each file before
+// its commit.
 type migrator struct {
-	db      *sql.DB
+	conn    *sql.Conn
 	dialect Dialect
 	dir     string
+	keys    foreignKeys
+}
+
+// session runs statements: the *sql.DB of Status, or the *sql.Conn of a run.
+type session interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
 // Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the
-// names of the files it applied. On MySQL, a CREATE, ALTER or DROP commits at once, inside a transaction too: a file
-// that fails halfway keeps the statements before the one that failed and is not recorded. Its error says so; undo
-// those statements before migrating again, or keep one such statement per file.
+// names of the files it applied. It takes one connection of db for the whole run. On SQLite with the foreign keys on,
+// they are off while the files run, so that a file can rebuild a table as SQLite documents it; ON DELETE and ON
+// UPDATE actions do not run either, so a file deletes or changes the child rows itself. A file after which more rows
+// have no parent row than before it fails; finding them scans the database before and after each file. The check
+// counts those rows: it misses a file that repairs one and breaks another, and one that leaves a REFERENCES to a
+// table it dropped while that table has no child row; another connection that deletes such a row between the count
+// and the transaction of a file hides one that the file leaves. On MySQL, a
+// CREATE, ALTER or DROP commits at once, inside a transaction too: a file that fails halfway keeps the statements
+// before the one that failed and is not recorded. Its error says so; undo those statements before migrating again, or
+// keep one such statement per file.
 func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, dir string) ([]string, error) {
-	status, err := Status(ctx, db, dir)
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return migrator{db: db, dialect: dialect, dir: dir}.applyAll(ctx, pendingNames(status))
+	applied, err := migrateOn(ctx, conn, dialect, dir)
+
+	return applied, errors.Join(err, closeConn(conn))
 }
 
-// pendingNames are the names of the migrations not applied yet, in name order.
-func pendingNames(status []Migration) []string {
-	pending := slices.DeleteFunc(slices.Clone(status), func(migration Migration) bool {
-		return migration.AppliedAt != ""
-	})
-	names := make([]string, len(pending))
-
-	for i, migration := range pending {
-		names[i] = migration.Name
+// closeConn gives the connection of a run back to the pool; one that the run closed already is no error.
+func closeConn(conn *sql.Conn) error {
+	if err := conn.Close(); !errors.Is(err, sql.ErrConnDone) {
+		return err
 	}
 
-	return names
+	return nil
+}
+
+// migrateOn applies the pending files of dir on the connection, the foreign keys of SQLite off. They are turned back
+// on even when the context of the run ends, since the connection goes back to the pool of the API.
+func migrateOn(ctx context.Context, conn *sql.Conn, dialect Dialect, dir string) ([]string, error) {
+	pending, err := pendingFiles(ctx, conn, dir)
+	if err != nil {
+		return nil, err
+	}
+
+	keys, err := keysOff(ctx, conn, dialect, pending)
+
+	var applied []string
+	if err == nil {
+		applied, err = migrator{conn: conn, dialect: dialect, dir: dir, keys: keys}.applyAll(ctx, pending)
+	}
+
+	return applied, errors.Join(err, keys.restore(context.WithoutCancel(ctx), conn))
 }
 
 // applyAll applies the files in order, stops at the first that fails, and returns the names of those it applied.
@@ -88,32 +117,6 @@ func appliedOf(names []string, count int, err error) []string {
 	}
 
 	return append([]string{}, names[:count]...)
-}
-
-// Status lists the files of dir in name order, with when each was applied.
-func Status(ctx context.Context, db *sql.DB, dir string) ([]Migration, error) {
-	names, err := migrationFiles(dir)
-	if err != nil {
-		return nil, err
-	}
-
-	done, err := appliedAt(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-
-	return withDates(names, done), nil
-}
-
-// withDates are the migrations of the names, with when each was applied.
-func withDates(names []string, done map[string]string) []Migration {
-	migrations := make([]Migration, len(names))
-
-	for i, name := range names {
-		migrations[i] = Migration{Name: name, AppliedAt: done[name]}
-	}
-
-	return migrations
 }
 
 // migrationFiles are the names of the .sql files of dir, in name order; none when dir does not exist.
@@ -143,8 +146,21 @@ func ignoreMissing(err error) error {
 	return err
 }
 
-// apply runs a migration file and records it, in one transaction.
+// apply runs a migration file and records it, in one transaction. The rows without their parent row are counted
+// before it begins, afresh for each file, since another connection may change them between two files: a transaction
+// that starts with a read fails at once on the lock of another writer, its busy timeout aside.
 func (m migrator) apply(ctx context.Context, name string) error {
+	before, err := m.keys.count(ctx, m.conn)
+	if err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	return m.applyFrom(ctx, name, before)
+}
+
+// applyFrom runs a migration file and records it, in one transaction, given the rows without their parent row
+// before it.
+func (m migrator) applyFrom(ctx context.Context, name string, before int) error {
 	tx, content, err := m.begin(ctx, name)
 	if err != nil {
 		return err
@@ -153,7 +169,7 @@ func (m migrator) apply(ctx context.Context, name string) error {
 	// Once committed, the rollback does nothing.
 	defer func() { _ = tx.Rollback() }()
 
-	if err := m.run(ctx, tx, name, content); err != nil {
+	if err := m.run(ctx, tx, name, content, before); err != nil {
 		return err
 	}
 
@@ -167,62 +183,33 @@ func (m migrator) begin(ctx context.Context, name string) (*sql.Tx, []byte, erro
 		return nil, nil, err
 	}
 
-	tx, err := m.db.BeginTx(ctx, nil)
+	tx, err := m.conn.BeginTx(ctx, nil)
 
 	return tx, content, err
 }
 
-// run runs the statements of the file, then records it in the migrations table.
-func (m migrator) run(ctx context.Context, tx *sql.Tx, name string, content []byte) error {
+// run runs the statements of the file, refuses it when it leaves more rows without their parent row than before it,
+// then records it in the migrations table.
+func (m migrator) run(ctx context.Context, tx *sql.Tx, name string, content []byte, before int) error {
 	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
 		return failed(m.dialect, name, err)
 	}
 
+	if err := m.keys.check(ctx, tx, before); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+
+	return m.record(ctx, tx, name)
+}
+
+// record writes the file in the migrations table, in the transaction of the file.
+func (m migrator) record(ctx context.Context, tx *sql.Tx, name string) error {
 	appliedAt := time.Now().UTC().Format(time.DateTime)
 	if _, err := tx.ExecContext(ctx, insertMigration(m.dialect), name, appliedAt); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 
 	return nil
-}
-
-// appliedAt reads when each migration was applied, from the migrations table, which it creates if needed.
-func appliedAt(ctx context.Context, db *sql.DB) (map[string]string, error) {
-	if _, err := db.ExecContext(ctx, createMigrations); err != nil {
-		return nil, err
-	}
-
-	rows, err := db.QueryContext(ctx, "SELECT name, applied_at FROM migrations")
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = rows.Close() }()
-
-	return scanApplied(rows)
-}
-
-// scanApplied reads the rows of the migrations table, until one fails.
-func scanApplied(rows *sql.Rows) (map[string]string, error) {
-	done := map[string]string{}
-
-	var err error
-
-	for err == nil && rows.Next() {
-		err = scanMigration(rows, done)
-	}
-
-	return done, errors.Join(err, rows.Err())
-}
-
-// scanMigration reads one row of the migrations table into done.
-func scanMigration(rows *sql.Rows, done map[string]string) error {
-	var name, at string
-
-	err := rows.Scan(&name, &at)
-	done[name] = at
-
-	return err
 }
 
 // failed is the error of a migration file that fails. On MySQL, it tells that the CREATE, ALTER or DROP before the
