@@ -22,18 +22,22 @@ func resourceProject(t *testing.T) {
 func TestMakeResourceWritesADomain(t *testing.T) {
 	resourceProject(t)
 	hasText(t, map[string][]string{
-		"internal/orderitems/order_item.go": {"\tUserID int     `json:\"user_id\"`"},
-		"internal/orderitems/params.go":     {"Price  float64 `json:\"price\" validate:\"required\"`"},
-		"internal/orderitems/service.go":    {"table *store.Table[OrderItem]", "func NewService(storage *store.Storage)"},
-		"internal/orderitems/orderitemsapi/response.go": {
-			"func NewResponse(orderItem orderitems.OrderItem) Response {\n\treturn Response(orderItem)",
+		"internal/orderitems/domain/order_item.go":          {"\tUserID int     `json:\"user_id\"`"},
+		"internal/orderitems/application/params.go":         {"Price  float64 `json:\"price\" validate:\"required\"`"},
+		"internal/orderitems/application/service.go":        {"table *store.Table[domain.OrderItem]"},
+		"internal/orderitems/infrastructure/table.go":       {"store.NewTable[domain.OrderItem](storage)"},
+		"internal/orderitems/interfaces/handler.go":         {"service *application.Service"},
+		"internal/orderitems/interfaces/orderitems_test.go": {`"shop/routes"`},
+		"internal/orderitems/interfaces/response.go": {
+			"func NewResponse(orderItem domain.OrderItem) Response {\n\treturn Response(orderItem)",
 		},
-		"internal/orderitems/orderitemsapi/handler.go":         {"service *orderitems.Service", `"shop/internal/orderitems"`},
-		"internal/orderitems/orderitemsapi/orderitems_test.go": {`"shop/routes"`},
-		"routes/order_items.go": {
-			`Summary("Show an order item")`, "orderitemsapi.NewHandler(orderitems.NewService(app.Storage()))",
+		"internal/orderitems/orderitems.go": {
+			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
 		},
-		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
+		"routes/v1.go": {
+			"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}", "orderitems.NewHandler(app.Storage())",
+			`Summary("Show an order item")`,
+		},
 	})
 }
 
@@ -82,11 +86,11 @@ func TestMakeResourceNamesAVariableAfterAKeyword(t *testing.T) {
 	file(t, "go.mod", "module app\n")
 
 	out, code := run(t, []string{"make", "resource", "-json", "Type", "name:string"}, nil)
-	if code != 1 || !strings.Contains(out, "routes/types.go: no such file") {
+	if code != 1 || !strings.Contains(out, "routes/api.go: no such file") {
 		t.Errorf("without routes/ = %d %s", code, out)
 	}
 
-	hasText(t, map[string][]string{"internal/types/typesapi/handler.go": {"record, err := h.service.Find(r.Context()"}})
+	hasText(t, map[string][]string{"internal/types/interfaces/handler.go": {"record, err := h.service.Find(r.Context()"}})
 }
 
 func TestAModelStartingWithUTakesA(t *testing.T) {
@@ -97,10 +101,10 @@ func TestAModelStartingWithUTakesA(t *testing.T) {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 
-	routes := read(t, "routes/users.go")
+	routes := read(t, "routes/v1.go")
 
 	if !strings.Contains(routes, `Summary("Show a user")`) {
-		t.Errorf("routes/users.go:\n%s", routes)
+		t.Errorf("routes/v1.go:\n%s", routes)
 	}
 }
 
@@ -134,5 +138,5 @@ func readsModule(t *testing.T, line string) {
 	project(t)
 	file(t, "go.mod", line+"\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/tags/tagsapi/tags_test.go": {`"shop/routes"`}})
+	hasText(t, map[string][]string{"internal/tags/interfaces/tags_test.go": {`"shop/routes"`}})
 }

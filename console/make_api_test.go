@@ -70,7 +70,7 @@ func apiProject(t *testing.T) {
 
 func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
 	apiProject(t)
-	hasText(t, map[string][]string{"internal/products/params.go": {
+	hasText(t, map[string][]string{"internal/products/application/params.go": {
 		"Name   string   `json:\"name\" validate:\"required,min=5,max=80\"`",
 		"Price  float64  `json:\"price,omitempty\" validate:\"min=2\"`",
 		"Stock  int      `json:\"stock,omitempty\" validate:\"max=0\"`",
@@ -88,17 +88,17 @@ func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
 func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
 	apiProject(t)
 	hasText(t, map[string][]string{
-		"routes/products.go": {
-			`orbel.Post(r, "/products", product.Create)`, `orbel.Patch(r, "/products/{id}", product.Update)`,
-		},
-		"internal/products/productsapi/response.go": {
+		"internal/products/interfaces/response.go": {
 			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,",
 			`Tags:   []string{"Ada"},`, "Active: true,",
 		},
-		"internal/products/product.go":             {"Tags   []string `json:\"tags\"`", "Price  float64"},
-		"internal/orders/ordersapi/response.go":    {`Email: "ada@example.com",`},
-		"internal/orders/ordersapi/orders_test.go": {`api.Post("/v2/orders"`},
-		"routes/v1.go":  {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
+		"internal/products/domain/product.go":       {"Tags   []string `json:\"tags\"`", "Price  float64"},
+		"internal/orders/interfaces/response.go":    {`Email: "ada@example.com",`},
+		"internal/orders/interfaces/orders_test.go": {`api.Post("/v2/orders"`},
+		"routes/v1.go": {
+			"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}", `import "app/internal/products"`,
+			`orbel.Post(r, "/products", product.Create)`, `orbel.Patch(r, "/products/{id}", product.Update)`,
+		},
 		"routes/v2.go":  {"func V2(r *orbel.Router, app *orbel.App) {\n\torderRoutes(r, app)\n}"},
 		"routes/api.go": {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"},
 	})
@@ -150,7 +150,7 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	file(t, "openapi.json", hostile)
 	expect(t, []string{"make", "api"}, nil, 0)
 
-	files := []string{"params.go", "widgetsapi/response.go", "widgetsapi/widgets_test.go"}
+	files := []string{"application/params.go", "interfaces/response.go", "interfaces/widgets_test.go"}
 	unsafe := slices.DeleteFunc(files, func(name string) bool { return isSafe(read(t, "internal/widgets/"+name)) })
 
 	if len(unsafe) > 0 {
@@ -176,7 +176,7 @@ func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
 	}
 
 	// The document has an id property: the store gives the id, so the params never take it.
-	if params := read(t, "internal/products/params.go"); strings.Contains(params, `json:"id`) {
+	if params := read(t, "internal/products/application/params.go"); strings.Contains(params, `json:"id`) {
 		t.Errorf("params.go:\n%s", params)
 	}
 }
@@ -187,7 +187,7 @@ func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
 	file(t, "openapi.json", `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {
 		"schema": {"properties": {"qty": {"type": "integer"}}}}}}}}}}`)
 	expect(t, []string{"make", "api"}, nil, 0)
-	hasText(t, map[string][]string{"routes/order_items.go": {
+	hasText(t, map[string][]string{"routes/v1.go": {
 		`orbel.Get(r, "/order_items/{id}", orderItem.Get).`, "Show an order item",
 	}})
 }

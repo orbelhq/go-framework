@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"errors"
@@ -39,11 +40,6 @@ type domain struct {
 	Name, Package, Singular, Plural, Table, Path, Variable, File, A, Routes, Module string
 	Fields                                                                          []field
 	Version                                                                         int
-}
-
-// API is the package of the interface layer of the domain: productsapi for products.
-func (d domain) API() string {
-	return d.Package + "api"
 }
 
 // Nullable tells whether a field of the domain takes null, which UpdateParams writes with nullable.Value.
@@ -151,11 +147,14 @@ func (p project) create(d domain) ([]string, error) {
 		return files, err
 	}
 
-	return files, p.addRoutes(d.Version, d.Routes+"(r, app)")
+	return files, p.addRoutes(d)
 }
 
-// writeDomain writes the application layer of the domain in internal/ (model, params, service) and its interface
-// layer in a package inside it (handler, response, test), then its routes in routes/. The package must not exist yet.
+// layers are the folders of a domain, always present: internal/products/interfaces...
+var layers = []string{"interfaces", "application", "domain", "infrastructure"}
+
+// writeDomain writes the façade of the domain in its folder of internal/, and its four layers in their folders. The
+// folder must not exist yet.
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
@@ -163,7 +162,7 @@ func (p project) writeDomain(d domain) ([]string, error) {
 		return nil, fmt.Errorf("%s already exists", dir)
 	}
 
-	if err := p.root.MkdirAll(filepath.Join(dir, d.API()), sourceFolder); err != nil {
+	if err := p.makeLayers(dir); err != nil {
 		return nil, err
 	}
 
@@ -172,21 +171,34 @@ func (p project) writeDomain(d domain) ([]string, error) {
 	return targetFiles(targets), p.renderAll(d, targets)
 }
 
+// makeLayers makes the folder of each layer in dir.
+func (p project) makeLayers(dir string) error {
+	errs := make([]error, len(layers))
+
+	for i, layer := range layers {
+		errs[i] = p.root.MkdirAll(filepath.Join(dir, layer), sourceFolder)
+	}
+
+	return cmp.Or(errs...)
+}
+
 // stubTarget is a stub and the file of the project it fills.
 type stubTarget struct {
 	stub string
 	file string
 }
 
-// domainTargets are the files of the domain in dir, in its interface package and in routes/.
+// domainTargets are the files of the domain in dir: its façade, then its layers.
 func domainTargets(d domain, dir string) []stubTarget {
-	api := filepath.Join(dir, d.API())
-
 	return []stubTarget{
-		{"model", filepath.Join(dir, d.File+".go")}, {"params", filepath.Join(dir, "params.go")},
-		{"service", filepath.Join(dir, "service.go")}, {"handler", filepath.Join(api, "handler.go")},
-		{"response", filepath.Join(api, "response.go")}, {"test", filepath.Join(api, d.Package+"_test.go")},
-		{"routes", filepath.Join("routes", d.Table+".go")},
+		{"facade", filepath.Join(dir, d.Package+".go")},
+		{"handler", filepath.Join(dir, "interfaces", "handler.go")},
+		{"response", filepath.Join(dir, "interfaces", "response.go")},
+		{"test", filepath.Join(dir, "interfaces", d.Package+"_test.go")},
+		{"service", filepath.Join(dir, "application", "service.go")},
+		{"params", filepath.Join(dir, "application", "params.go")},
+		{"model", filepath.Join(dir, "domain", d.File+".go")},
+		{"table", filepath.Join(dir, "infrastructure", "table.go")},
 	}
 }
 
@@ -214,13 +226,21 @@ func (p project) renderAll(d domain, targets []stubTarget) error {
 
 // render writes the stub filled with the domain, formatted, at the path of the project.
 func (p project) render(d domain, stub, file string) error {
-	var source bytes.Buffer
-
-	if err := stubs.ExecuteTemplate(&source, stub+".go.tmpl", d); err != nil {
+	source, err := fill(d, stub)
+	if err != nil {
 		return err
 	}
 
-	return p.writeGo(file, source.Bytes())
+	return p.writeGo(file, source)
+}
+
+// fill is the stub filled with the domain.
+func fill(d domain, stub string) ([]byte, error) {
+	var source bytes.Buffer
+
+	err := stubs.ExecuteTemplate(&source, stub+".go.tmpl", d)
+
+	return source.Bytes(), err
 }
 
 // module is the path of the Go module of the project, read from its go.mod.

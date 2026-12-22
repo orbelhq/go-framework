@@ -1,0 +1,36 @@
+// Package {{.Package}} is the façade of the {{.Plural}}:
+// the routes and the other domains reach them through it only.
+package {{.Package}}
+
+import (
+	"github.com/orbelhq/go-framework/store"
+
+	"{{.Module}}/internal/{{.Package}}/application"
+	"{{.Module}}/internal/{{.Package}}/domain"
+	"{{.Module}}/internal/{{.Package}}/infrastructure"
+	"{{.Module}}/internal/{{.Package}}/interfaces"
+)
+
+type (
+	// {{.Name}} is {{.A}} as it is stored.
+	{{.Name}} = domain.{{.Name}}
+	// Service reads and changes the {{.Plural}}.
+	Service = application.Service
+	// Handler answers the routes of the {{.Plural}}.
+	Handler = interfaces.Handler
+	// Response is the JSON of {{.A}}.
+	Response = interfaces.Response
+)
+
+// Example is {{.A}} as the API shows it, for the documentation of the routes.
+var Example = interfaces.Example
+
+// NewService is what another domain needs to use the {{.Plural}} of the storage.
+func NewService(storage *store.Storage) *Service {
+	return application.NewService(infrastructure.NewTable(storage))
+}
+
+// NewHandler answers the routes with the {{.Plural}} of the storage.
+func NewHandler(storage *store.Storage) *Handler {
+	return interfaces.NewHandler(NewService(storage))
+}

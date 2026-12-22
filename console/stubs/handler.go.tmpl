@@ -1,22 +1,21 @@
-// Package {{.API}} is the interface layer of the {{.Plural}}:
-// the handlers of their routes and the JSON they answer.
-// It reaches the {{.Plural}} through {{.Package}}.Service only.
-package {{.API}}
+// Package interfaces answers the routes of the {{.Plural}}: the typed handlers and the JSON they give.
+// It is in the plural since interface is a keyword of Go.
+package interfaces
 
 import (
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/store"
 
-	"{{.Module}}/internal/{{.Package}}"
+	"{{.Module}}/internal/{{.Package}}/application"
 )
 
 // Handler answers the routes of {{.Plural}}. An unknown id answers 404 by itself.
 type Handler struct {
-	service *{{.Package}}.Service
+	service *application.Service
 }
 
 // NewHandler answers with the {{.Plural}} of the service.
-func NewHandler(service *{{.Package}}.Service) *Handler {
+func NewHandler(service *application.Service) *Handler {
 	return &Handler{service: service}
 }
 
@@ -35,7 +34,7 @@ func (h *Handler) Get(r *orbel.Request, _ orbel.None) (Response, error) {
 }
 
 // Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body, answers 201 with its Location.
-func (h *Handler) Create(r *orbel.Request, params {{.Package}}.CreateParams) (*orbel.Response, error) {
+func (h *Handler) Create(r *orbel.Request, params application.CreateParams) (*orbel.Response, error) {
 	{{.Variable}}, err := h.service.Create(r.Context(), params)
 	if err != nil {
 		return nil, err
@@ -45,7 +44,7 @@ func (h *Handler) Create(r *orbel.Request, params {{.Package}}.CreateParams) (*o
 }
 
 // Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent, unless If-Match names another version.
-func (h *Handler) Update(r *orbel.Request, params {{.Package}}.UpdateParams) (Response, error) {
+func (h *Handler) Update(r *orbel.Request, params application.UpdateParams) (Response, error) {
 	if err := h.unchanged(r); err != nil {
 		return Response{}, err
 	}

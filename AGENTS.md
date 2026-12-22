@@ -29,6 +29,7 @@ such as 022: they compare the modes of the generated sources with those of an ed
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 1 | `internal/strictlint` |
 | Parameters of a constructor (`New`, `NewX`, `newX`) | 2 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
+| Imports against the layers of a domain (`interfaces`, `application`, `domain`, `infrastructure`), or past the façade of another one | 0 | `internal/strictlint` |
 | Linter directives (`//nolint`, `//lint:ignore`, `revive:disable`, the nosec marker of gosec) | 0 | `internal/strictlint` |
 | Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
