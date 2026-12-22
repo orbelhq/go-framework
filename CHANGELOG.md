@@ -9,6 +9,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `App.Version` takes the routes of several domains: `app.Version(1, users.Routes, products.Routes)`. Each function has
   a router of its own, whose `Use` holds for its routes only. `app.Version(1, routes.V1)` works as before.
+- `DATABASE_MAX_CONNECTIONS` (`Config.DatabaseMaxConnections`), 25 by default: each process of the API keeps at most
+  that many connections open to its database. A request waits for a free one until it ends, which may be when its
+  client leaves; the number times the processes must stay under the `max_connections` of the server. Each connection
+  is renewed after 30 minutes, or after 5 minutes unused.
 
 ### Changed
 
@@ -22,6 +26,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
   its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
   `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.
+
+### Fixed
+
+- An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
+  `New` opens for any `DATABASE_URL` had no limit. `database.Open` alone keeps the pool of `database/sql`.
+- `New` stops with an error when the database does not answer within 10 seconds, where it could wait without end.
 
 ## [1.1.0] - 2026-12-22
 

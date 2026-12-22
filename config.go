@@ -2,7 +2,6 @@ package orbel
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -44,6 +43,10 @@ type Config struct {
 	// StoreInDatabase keeps the tables of the stores in the database (STORAGE_DRIVER=database) instead of
 	// JSON files (STORAGE_DRIVER=json, the default).
 	StoreInDatabase bool
+	// DatabaseMaxConnections is the most connections that each process of the API keeps open to the database
+	// (DATABASE_MAX_CONNECTIONS), 25 by default when 0. A request waits for a free one until it ends, which may be
+	// when its client leaves: this number times the processes must stay under the max_connections of the server.
+	DatabaseMaxConnections int
 	// SessionLifetime is how long a session lasts (SESSION_LIFETIME, in seconds), 2 hours by default.
 	SessionLifetime time.Duration
 	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
@@ -140,9 +143,9 @@ func isPort(port string) bool {
 }
 
 // readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, LOG_LEVEL,
-// TRUSTED_PROXIES, STORAGE_DRIVER and the sessions.
+// TRUSTED_PROXIES, the database and the sessions.
 func (c *Config) readChecked(env config.Env) error {
-	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readStorage, c.readSessions}
+	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readDatabase, c.readSessions}
 
 	var err error
 
@@ -183,15 +186,6 @@ func (c *Config) readProxies(env config.Env) error {
 	return err
 }
 
-// readStorage reads STORAGE_DRIVER.
-func (c *Config) readStorage(env config.Env) error {
-	var err error
-
-	c.StoreInDatabase, err = inDatabase(env.Get("STORAGE_DRIVER", "json"))
-
-	return err
-}
-
 // readSessions reads SESSION_COOKIE and SESSION_LIFETIME.
 func (c *Config) readSessions(env config.Env) error {
 	cookie, err := env.Bool("SESSION_COOKIE", false)
@@ -227,19 +221,6 @@ func isLifetime(seconds int) bool {
 	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
 
-// storageDrivers tell whether each STORAGE_DRIVER keeps the data in the database.
-var storageDrivers = map[string]bool{"json": false, "database": true}
-
-// inDatabase reads STORAGE_DRIVER: json or database.
-func inDatabase(driver string) (bool, error) {
-	database, known := storageDrivers[driver]
-	if !known {
-		return false, fmt.Errorf("orbel: STORAGE_DRIVER is json or database, not %q", driver)
-	}
-
-	return database, nil
-}
-
 // production is the APP_ENV of a production server, the default.
 const production = "production"
 
@@ -252,6 +233,7 @@ func (c Config) withDefaults() Config {
 	c.Version = cmp.Or(c.Version, "1.0.0")
 	c.Environment = cmp.Or(c.Environment, production)
 	c.Address = cmp.Or(c.Address, "127.0.0.1:8000")
+	c.DatabaseMaxConnections = cmp.Or(c.DatabaseMaxConnections, defaultMaxConnections)
 
 	return c.withRuntimeDefaults()
 }
@@ -275,16 +257,7 @@ func (c Config) check() error {
 		return fmt.Errorf("orbel: SessionLifetime must be 1 second or more, not %s", c.SessionLifetime)
 	}
 
-	return cmp.Or(c.checkHosts(), c.checkStorage())
-}
-
-// checkStorage tells whether a database storage has its database.
-func (c Config) checkStorage() error {
-	if c.StoreInDatabase && c.DatabaseURL == "" {
-		return errors.New("orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL (DATABASE_URL)")
-	}
-
-	return nil
+	return cmp.Or(c.checkHosts(), c.checkStorage(), c.checkPool())
 }
 
 // newLogger writes the logs of the level and above on the standard error.
