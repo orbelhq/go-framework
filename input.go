@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"maps"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"strings"
 
@@ -16,27 +15,26 @@ import (
 	"github.com/orbelhq/go-framework/store"
 )
 
-// maxBody is the largest JSON body read, 1 MB; maxForm the largest multipart/form-data body, 10 MB, of which
-// maxFormMemory is kept in memory and the rest in temporary files.
 const (
-	maxBody       = 1 << 20
-	maxForm       = 10 << 20
-	maxFormMemory = 1 << 20
+	// maxBody is the largest JSON body read, 128 KiB, unless the route sets another limit.
+	maxBody = 128 << 10
+	// maxDepth is the most arrays and objects that a JSON body nests in one another.
+	maxDepth = 32
 )
 
 // readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
 // otherwise.
-func readInput(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
+func readInput(w http.ResponseWriter, r *http.Request, route *Route) (map[string]any, error) {
 	if isReadMethod(r.Method) {
-		return validation.Cast(r.URL.Query(), rules), nil
+		return validation.Cast(r.URL.Query(), route.rules), nil
 	}
 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if isForm(media, rules) {
-		return readForm(w, r, rules)
+	if isForm(media, route.rules) {
+		return readForm(w, r, route.rules)
 	}
 
-	return readJSON(w, r, media, rules)
+	return readJSON(w, r, media, route)
 }
 
 // isForm tells whether the body is a multipart form that the route reads: one that takes files.
@@ -46,17 +44,17 @@ func isForm(media string, rules validation.Rules) bool {
 
 // readJSON reads a JSON body. A declared type that is not JSON is refused even without a body: a form of another
 // site always declares one.
-func readJSON(w http.ResponseWriter, r *http.Request, media string, rules validation.Rules) (map[string]any, error) {
+func readJSON(w http.ResponseWriter, r *http.Request, media string, route *Route) (map[string]any, error) {
 	if refuses(media) {
-		return nil, unsupportedMedia(rules)
+		return nil, unsupportedMedia(route.rules)
 	}
 
-	content, err := readBody(w, r)
+	content, err := readBody(w, r, route.maxBody)
 	if err != nil {
 		return nil, err
 	}
 
-	return decodeBody(content, media, rules)
+	return decodeBody(content, media, route.rules)
 }
 
 // decodeBody decodes a body that is JSON or that declares no type: an empty body is an empty input, and a body that
@@ -93,48 +91,6 @@ func unsupportedMedia(rules validation.Rules) error {
 	}
 
 	return problem.New(http.StatusUnsupportedMediaType, detail)
-}
-
-// readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
-// of each field.
-func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-
-	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
-		return nil, formError(err)
-	}
-
-	input := validation.Cast(r.MultipartForm.Value, rules)
-	maps.Copy(input, firstFiles(r.MultipartForm.File))
-
-	return input, nil
-}
-
-// formError is the 413 of a form beyond 10 MB, the 400 of a form that cannot be read.
-func formError(err error) error {
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
-	}
-
-	return problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
-}
-
-// firstFiles is the first file of each field. A parsed form only lists a field that holds a file.
-func firstFiles(files map[string][]*multipart.FileHeader) map[string]any {
-	first := make(map[string]any, len(files))
-
-	for field, headers := range files {
-		first[field] = headers[0]
-	}
-
-	return first
-}
-
-// removeFiles deletes the temporary files of a multipart form once the handler has returned.
-func removeFiles(r *http.Request) {
-	if r.MultipartForm != nil {
-		_ = r.MultipartForm.RemoveAll()
-	}
 }
 
 // decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of
@@ -179,19 +135,63 @@ func endsAfter(decoder *json.Decoder, err error) bool {
 	return err == nil && errors.Is(trailing, io.EOF)
 }
 
-// readBody reads a body of at most 1 MB, and answers 413 beyond: the server then closes the connection. A body cut
-// short by the client answers 400.
-func readBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
-	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return nil, problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 1 MB.")
+// readBody reads a JSON body up to a limit in bytes, and answers 413 beyond: the server then closes the connection. A
+// body cut short by the client, or nested too deep, answers 400.
+func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil {
+		return nil, bodyError(err)
 	}
 
-	if err != nil {
-		return nil, problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)
+	if depthOf(content) > maxDepth {
+		return nil, problem.New(http.StatusBadRequest,
+			fmt.Sprintf("The request body nests more than %d arrays or objects.", maxDepth))
 	}
 
 	return content, nil
+}
+
+// bodyError is the 413 of a body beyond its limit, the 400 of one that cannot be read.
+func bodyError(err error) error {
+	if beyond, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return problem.New(http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("The request body is larger than %d bytes.", beyond.Limit))
+	}
+
+	return problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)
+}
+
+// The places of a scan of JSON: out of a string, in one, and after a backslash in one.
+const (
+	outside = iota
+	inString
+	escaped
+)
+
+var (
+	// nesting is what a character adds to the depth: a bracket of a string adds nothing.
+	nesting = [3][256]int{outside: {'{': 1, '[': 1, '}': -1, ']': -1}}
+	// marks are the characters that change the place, by their column in nextPlace: 0 for any other character.
+	marks = [256]uint8{'"': 1, '\\': 2}
+	// nextPlace is the place after any other character, a quote or a backslash.
+	nextPlace = [3][3]int{
+		outside:  {outside, inString, outside},
+		inString: {inString, outside, escaped},
+		escaped:  {inString, inString, inString},
+	}
+)
+
+// depthOf is the most arrays and objects that the JSON nests in one another, read in one pass without a copy.
+func depthOf(content []byte) int {
+	depth, deepest, place := 0, 0, outside
+
+	for _, character := range content {
+		depth += nesting[place][character]
+		deepest = max(deepest, depth)
+		place = nextPlace[place][marks[character]]
+	}
+
+	return deepest
 }
 
 // invalidInput is the 422 of an input, with the errors of each field: those of the rules, or a value that passed
@@ -219,7 +219,7 @@ func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Re
 
 // readRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
 func (a *App) readRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	raw, err := readInput(w, r, route.rules)
+	raw, err := readInput(w, r, route)
 	if err != nil {
 		return nil, err
 	}

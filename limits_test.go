@@ -28,6 +28,7 @@ func limits(cfg orbel.Config) (*orbel.App, error) {
 		orbel.Get(r, "/items", func(*orbel.Request, orbel.None) (any, error) { return []string{}, nil }).Returns([]Label{})
 		orbel.Post(r, "/pings", func(*orbel.Request, orbel.None) (any, error) { return orbel.JSON{"name": "pong"}, nil })
 		orbel.Post(r, "/labels", func(_ *orbel.Request, _ Label) (any, error) { return orbel.JSON{"id": nil}, nil })
+		orbel.Post(r, "/notes", func(_ *orbel.Request, _ Label) (any, error) { return orbel.JSON{}, nil }).MaxBody(200_000)
 		orbel.Get(r, "/text/{size}", func(r *orbel.Request, _ orbel.None) (any, error) {
 			return strings.Repeat("a", r.Int("size")), nil
 		})
@@ -141,4 +142,33 @@ func has(object orbel.JSON, key string) bool {
 	_, found := object[key]
 
 	return found
+}
+
+func TestAJSONBodyHas128KiBUnlessItsRouteTakesMore(t *testing.T) {
+	client := orbeltest.New(t, limits)
+	large := orbel.JSON{"name": strings.Repeat("a", 128<<10)}
+
+	want(t, client.Post("/v1/labels", large), http.StatusRequestEntityTooLarge)
+	want(t, client.Post("/v1/notes", large), http.StatusOK)
+	want(t, client.Post("/v1/notes", orbel.JSON{"name": strings.Repeat("a", 200_000)}), http.StatusRequestEntityTooLarge,
+		body("detail", "The request body is larger than 200000 bytes."))
+}
+
+// nested is a value inside that many arrays, next to a text full of brackets and escaped quotes.
+func nested(levels int) []any {
+	value := []any{`{[\"{[` + strings.Repeat("[", 40)}
+
+	for range levels - 1 {
+		value = []any{value}
+	}
+
+	return value
+}
+
+func TestAJSONBodyNests32Levels(t *testing.T) {
+	client := orbeltest.New(t, limits)
+	detail := body("detail", "The request body nests more than 32 arrays or objects.")
+
+	want(t, client.Post("/v1/pings", orbel.JSON{"deep": nested(31)}), http.StatusOK)
+	want(t, client.Post("/v1/pings", orbel.JSON{"deep": nested(32)}), http.StatusBadRequest, detail)
 }

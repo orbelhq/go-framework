@@ -33,6 +33,7 @@ type Route struct {
 	output          reflect.Type
 	summary         string
 	rules           validation.Rules
+	maxBody         int64
 	input           *binder
 	requiresSession bool
 	toolName        string
@@ -68,7 +69,7 @@ func (r *Router) add(method, path string, serve handler) *Route {
 	full := fmt.Sprintf("/v%d%s/%s", r.version, r.prefix, strings.Trim(path, "/"))
 	route := &Route{
 		Method: method, Path: strings.TrimSuffix(full, "/"), Version: r.version, handler: serve, app: r.app,
-		middlewares: slices.Clone(r.middlewares),
+		middlewares: slices.Clone(r.middlewares), maxBody: maxBody,
 	}
 	route.segments = compilePath(route.Path)
 	route.parameters = parametersOf(route.segments)
@@ -91,6 +92,14 @@ func (route *Route) Use(middlewares ...Middleware) *Route {
 // Summary describes the route in one line, for orbel routes and the documentation.
 func (route *Route) Summary(summary string) *Route {
 	route.summary = summary
+
+	return route
+}
+
+// MaxBody takes a JSON body of up to this number of bytes, 128 KiB by default: MaxBody(1 << 20) for 1 MiB. A form with
+// files keeps its own limit of 10 MB.
+func (route *Route) MaxBody(bytes int64) *Route {
+	route.maxBody = bytes
 
 	return route
 }

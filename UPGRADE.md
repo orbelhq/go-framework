@@ -8,6 +8,7 @@ Patch releases never need one.
 - `APP_DEBUG=true` counts only when `APP_ENV` is `local`, `development` or `testing`.
 - In debug, list in `APP_HOSTS` each name or address other than localhost that you call the API by:
   `APP_HOSTS=192.168.1.20,api.test`.
+- Give `MaxBody(1 << 20)` to each route that takes a JSON body of more than 128 KiB.
 - An API whose own pages call `/mcp` from a browser needs its host in `APP_HOSTS`.
 
 ## From 0.12 to 1.0

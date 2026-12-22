@@ -113,7 +113,9 @@ func TestTheMCPEndpointOnlyTakesSmallPosts(t *testing.T) {
 	client := orbeltest.New(t, tools)
 
 	want(t, client.Post("/mcp", orbel.JSON{"method": strings.Repeat("a", 1<<20)}), 413,
-		body("detail", "The request body is larger than 1 MB."))
+		body("detail", "The request body is larger than 131072 bytes."))
+	want(t, client.Post("/mcp", orbel.JSON{"params": nested(32)}), http.StatusBadRequest,
+		body("detail", "The request body nests more than 32 arrays or objects."))
 	want(t, client.Get("/mcp"), 405, header("Allow", "POST"), body("detail", "Send MCP messages with POST."))
 }
 
