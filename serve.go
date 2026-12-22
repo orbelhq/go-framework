@@ -21,9 +21,12 @@ const (
 )
 
 // Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets
-// the requests in flight finish, for up to 10 seconds, and closes the database. Only this computer reaches the API
-// unless the Address says otherwise, such as 0.0.0.0:8000 in a container. The main function stops it on an
-// interrupt or SIGTERM:
+// the requests in flight finish, for up to 10 seconds, cancels those that are left, closes their connections and
+// waits until their handlers return, and closes the database; when the server fails, it cancels the requests in
+// flight at once, waits for their handlers and closes the database. A handler that ignores the cancel of its request
+// holds Run until it returns. Only this computer reaches the API unless the
+// Address says otherwise, such as 0.0.0.0:8000 in a container. The main function stops it on an interrupt or
+// SIGTERM:
 //
 //	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 //	defer stop()
@@ -41,7 +44,7 @@ func (a *App) Run(ctx context.Context) error {
 func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
 	server := a.server(listener.Addr().String())
-	tasks, failed := a.startTasks(ctx, server, listener)
+	tasks, failed := a.startTasks(ctx, server.Server, listener)
 	a.config.Logger.InfoContext(ctx, "serving", "name", a.config.Name, "address", "http://"+listener.Addr().String())
 
 	served := waitServed(ctx, server, failed)
@@ -65,29 +68,99 @@ func (a *App) startTasks(
 	return tasks, served
 }
 
-// waitServed waits until the server fails, or until ctx ends: then it shuts the server down.
-func waitServed(ctx context.Context, server *http.Server, failed <-chan error) error {
+// waitServed waits until the server fails, or until ctx ends: then it shuts the server down. Either way it returns
+// once no handler runs.
+func waitServed(ctx context.Context, server apiServer, failed <-chan error) error {
+	defer server.drain()
+
+	return serveUntil(ctx, server, failed)
+}
+
+// serveUntil waits until the server fails, or until ctx ends: then it lets the requests in flight end for
+// shutdownTimeout.
+func serveUntil(ctx context.Context, server apiServer, failed <-chan error) error {
 	select {
 	case err := <-failed:
 		return err
 	case <-ctx.Done():
-		shutdown, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		timeout, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer stop()
 
-		return server.Shutdown(shutdown)
+		return server.Shutdown(timeout)
 	}
 }
 
-// server serves the API with timeouts, so that a slow client cannot hold a connection forever.
-func (a *App) server(address string) *http.Server {
-	return &http.Server{
+// apiServer is the HTTP server of the API, whose requests run under a context of their own, which abort cancels.
+type apiServer struct {
+	*http.Server
+
+	abort    context.CancelFunc
+	handlers *handlers
+}
+
+// server serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
+// requests is cancelled when the server drains, not when ctx ends, so that a shutdown lets them finish.
+func (a *App) server(address string) apiServer {
+	requests, abort := context.WithCancel(context.Background())
+	running := &handlers{next: a}
+
+	return apiServer{&http.Server{
 		Addr:              address,
-		Handler:           a,
+		Handler:           running,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
+		BaseContext:       func(net.Listener) context.Context { return requests },
+	}, abort, running}
+}
+
+// drain cancels the requests that are left, closes their connections, which wakes a handler that reads the body or
+// writes to a client that no longer reads, and waits until their handlers return.
+func (s apiServer) drain() {
+	s.abort()
+	_ = s.Close()
+	s.handlers.drain()
+}
+
+// handlers counts the handlers that run, and starts no handler once the server drains.
+type handlers struct {
+	next     http.Handler
+	mutex    sync.Mutex
+	draining bool
+	running  sync.WaitGroup
+}
+
+func (h *handlers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.enter() {
+		w.WriteHeader(http.StatusServiceUnavailable)
+
+		return
 	}
+
+	defer h.running.Done()
+
+	h.next.ServeHTTP(w, r)
+}
+
+// enter counts a handler that starts, unless the server drains.
+func (h *handlers) enter() bool {
+	h.mutex.Lock()
+	defer h.mutex.Unlock()
+
+	if !h.draining {
+		h.running.Add(1)
+	}
+
+	return !h.draining
+}
+
+// drain refuses the requests that come, and waits until the handlers that run return.
+func (h *handlers) drain() {
+	h.mutex.Lock()
+	h.draining = true
+	h.mutex.Unlock()
+	h.running.Wait()
 }
 
 // pruneCache removes the expired entries of the cache at each interval while the API runs.
