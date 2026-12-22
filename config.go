@@ -59,6 +59,29 @@ type Config struct {
 	SessionStore SessionStore
 }
 
+// String is the configuration for a person or a log, without the address of the database, which holds its password. A
+// JSON encoder still writes every field: never send a Config to a client.
+func (c Config) String() string {
+	type fields Config
+
+	shown := fields(c)
+	if shown.DatabaseURL != "" {
+		shown.DatabaseURL = "[hidden]"
+	}
+
+	return fmt.Sprintf("%+v", shown)
+}
+
+// GoString is the text of %#v, the same as String.
+func (c Config) GoString() string {
+	return c.String()
+}
+
+// LogValue is what log/slog writes, in JSON too, the same as String.
+func (c Config) LogValue() slog.Value {
+	return slog.StringValue(c.String())
+}
+
 // LoadConfig reads the configuration from the .env file at path, which may be missing, and from the environment,
 // which wins over the file, then gives each missing setting its default. It returns the error of the first setting
 // that is wrong.

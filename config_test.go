@@ -3,6 +3,7 @@ package orbel_test
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/netip"
 	"os"
@@ -142,6 +143,39 @@ func TestConfigGivesACopyOfTheTrustedProxies(t *testing.T) {
 	if got := app.Config().TrustedProxies; got[0] != netip.MustParsePrefix("10.0.0.0/8") {
 		t.Errorf("TrustedProxies = %v, want the proxies given to New", got)
 	}
+}
+
+func TestTheTextOfAConfigHidesTheDatabaseURL(t *testing.T) {
+	cfg := orbel.Config{Name: "Shop", DatabaseURL: "sqlite:private.sqlite"}
+
+	var logs strings.Builder
+
+	slog.New(slog.NewJSONHandler(&logs, nil)).Info("start", "config", cfg)
+
+	shown := map[string]string{
+		"%v": fmt.Sprint(cfg), "%+v": fmt.Sprintf("%+v", &cfg), "%#v": fmt.Sprintf("%#v", cfg), "slog": logs.String(),
+	}
+
+	for format, text := range shown {
+		shown[format] = shownParts(text, "Name:Shop", "[hidden]", "private")
+	}
+
+	if parts := slices.Compact(slices.Collect(maps.Values(shown))); !slices.Equal(parts, []string{"Name:Shop [hidden]"}) {
+		t.Errorf("the configuration is written %q", shown)
+	}
+}
+
+func TestTheTextOfAConfigWithoutADatabaseHidesNothing(t *testing.T) {
+	if got := shownParts(fmt.Sprint(orbel.Config{}), "[hidden]"); got != "" {
+		t.Errorf("the text holds %s", got)
+	}
+}
+
+// shownParts are those of the parts that the text holds.
+func shownParts(text string, parts ...string) string {
+	hidden := func(part string) bool { return !strings.Contains(text, part) }
+
+	return strings.Join(slices.DeleteFunc(parts, hidden), " ")
 }
 
 func TestConfigGivesACopyOfTheHosts(t *testing.T) {

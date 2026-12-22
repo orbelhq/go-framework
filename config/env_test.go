@@ -40,6 +40,24 @@ func TestTheEnvironmentWinsOverTheFile(t *testing.T) {
 	}
 }
 
+func TestACommentIsNotPartOfTheValue(t *testing.T) {
+	values := map[string]string{
+		`production # live`: "production", ` # nothing`: "", `a#b`: "a#b", `#fff`: "#fff", "a \t# b # c": "a",
+		`"a # b"`: "a # b", `'a # b' # c`: "a # b", `"a" # say "b"`: "a", `"it's"`: "it's",
+		`"a" b`: `"a" b`, `"a" "b"`: `"a" "b"`, `"`: `"`,
+	}
+
+	got := map[string]string{}
+
+	for text := range values {
+		got[text] = loadFile(t, "NAME="+text+"\n").Get("NAME", "")
+	}
+
+	if !maps.Equal(got, values) {
+		t.Errorf("the values are %q, want %q", got, values)
+	}
+}
+
 func TestAMissingFileIsEmpty(t *testing.T) {
 	env, err := config.Load(filepath.Join(t.TempDir(), ".env"))
 	if err != nil || env.Get("APP_NAME", "Orbel API") != "Orbel API" {
