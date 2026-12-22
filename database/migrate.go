@@ -48,24 +48,32 @@ type session interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the
-// names of the files it applied. It takes one connection of db for the whole run. On SQLite with the foreign keys on,
-// they are off while the files run, so that a file can rebuild a table as SQLite documents it; ON DELETE and ON
-// UPDATE actions do not run either, so a file deletes or changes the child rows itself. A file after which more rows
-// have no parent row than before it fails; finding them scans the database before and after each file. The check
-// counts those rows: it misses a file that repairs one and breaks another, and one that leaves a REFERENCES to a
-// table it dropped while that table has no child row; another connection that deletes such a row between the count
-// and the transaction of a file hides one that the file leaves. On MySQL, a
-// CREATE, ALTER or DROP commits at once, inside a transaction too: a file that fails halfway keeps the statements
-// before the one that failed and is not recorded. Its error says so; undo those statements before migrating again, or
-// keep one such statement per file.
+// Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the names
+// of the files it applied. It takes one connection of db for the whole run. Two runs at once, such as two instances
+// that migrate as they start, apply each file once: on MySQL, a run holds a lock of the database while it reads which
+// files are pending and applies them, and the other waits for it; on PostgreSQL and SQLite, a run records a file before
+// it runs it, and the other waits on that row, then skips the file, which it does not return. SQLite waits for its busy
+// timeout, 5 seconds with the defaults of Open: a file that runs longer makes the other run fail, which, run again,
+// finds it applied. A file that drops the migrations table, or deletes its own row there, fails on PostgreSQL and
+// SQLite.
+//
+// On SQLite with the foreign keys on, they are off while the files run, so that a file can rebuild a table as SQLite
+// documents it; ON DELETE and ON UPDATE actions do not run either, so a file deletes or changes the child rows
+// itself. A file after which more rows have no parent row than before it fails; finding them scans the database
+// before and after each file. The check counts those rows: it misses a file that repairs one and breaks another, and
+// one that leaves a REFERENCES to a table it dropped while that table has no child row; another connection that
+// deletes such a row between the count and the transaction of a file hides one that the file leaves.
+//
+// On MySQL, a CREATE, ALTER or DROP commits at once, inside a transaction too: a file that fails halfway keeps the
+// statements before the one that failed and is not recorded. Its error says so; undo those statements before
+// migrating again, or keep one such statement per file.
 func Migrate(ctx context.Context, db *sql.DB, dialect Dialect, dir string) ([]string, error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	applied, err := migrateOn(ctx, conn, dialect, dir)
+	applied, err := migrateLocked(ctx, conn, dialect, dir)
 
 	return applied, errors.Join(err, closeConn(conn))
 }
@@ -101,22 +109,28 @@ func migrateOn(ctx context.Context, conn *sql.Conn, dialect Dialect, dir string)
 func (m migrator) applyAll(ctx context.Context, names []string) ([]string, error) {
 	var err error
 
-	count := 0
+	applied := []string{}
 
-	for ; count < len(names) && err == nil; count++ {
-		err = m.apply(ctx, names[count])
+	for i := 0; i < len(names) && err == nil; i++ {
+		applied, err = m.applyTo(ctx, applied, names[i])
 	}
 
-	return appliedOf(names, count, err), err
+	return applied, err
 }
 
-// appliedOf are the names of the files applied, the count tried less the one that failed.
-func appliedOf(names []string, count int, err error) []string {
-	if err != nil {
-		count--
+// applyTo applies the file and adds its name to those applied. A file that another run applied meanwhile is left
+// out, and is no error.
+func (m migrator) applyTo(ctx context.Context, applied []string, name string) ([]string, error) {
+	err := m.apply(ctx, name)
+	if errors.Is(err, errAppliedByAnotherRun) {
+		return applied, nil
 	}
 
-	return append([]string{}, names[:count]...)
+	if err != nil {
+		return applied, err
+	}
+
+	return append(applied, name), nil
 }
 
 // migrationFiles are the names of the .sql files of dir, in name order; none when dir does not exist.
@@ -188,9 +202,29 @@ func (m migrator) begin(ctx context.Context, name string) (*sql.Tx, []byte, erro
 	return tx, content, err
 }
 
-// run runs the statements of the file, refuses it when it leaves more rows without their parent row than before it,
-// then records it in the migrations table.
+// run runs the file and records it in the migrations table. Where the CREATE, ALTER and DROP are transactional, it
+// records the file first: a second run of the file at once waits on the row until the first commits, then finds it
+// taken. MySQL commits at each of them, so it records the file last, once it ran, and its lock keeps a second run out.
 func (m migrator) run(ctx context.Context, tx *sql.Tx, name string, content []byte, before int) error {
+	if m.dialect.CommitsDDL() {
+		return m.runThenRecord(ctx, tx, name, content, before)
+	}
+
+	return m.claimThenRun(ctx, tx, name, content, before)
+}
+
+// runThenRecord runs the file, then records it.
+func (m migrator) runThenRecord(ctx context.Context, tx *sql.Tx, name string, content []byte, before int) error {
+	if err := m.runFile(ctx, tx, name, content, before); err != nil {
+		return err
+	}
+
+	return m.record(ctx, tx, name)
+}
+
+// runFile runs the statements of the file, and refuses it when it leaves more rows without their parent row than
+// before it.
+func (m migrator) runFile(ctx context.Context, tx *sql.Tx, name string, content []byte, before int) error {
 	if _, err := tx.ExecContext(ctx, string(content)); err != nil {
 		return failed(m.dialect, name, err)
 	}
@@ -199,7 +233,7 @@ func (m migrator) run(ctx context.Context, tx *sql.Tx, name string, content []by
 		return fmt.Errorf("%s: %w", name, err)
 	}
 
-	return m.record(ctx, tx, name)
+	return nil
 }
 
 // record writes the file in the migrations table, in the transaction of the file.

@@ -59,15 +59,16 @@ func withDates(names []string, done map[string]string) []Migration {
 	return migrations
 }
 
-// appliedAt reads when each migration was applied, from the migrations table, which it creates if needed.
+// appliedAt reads when each migration was applied, from the migrations table, which it creates if needed. Two runs
+// at once may both create it: on PostgreSQL, the CREATE of one fails on a catalog of the server once the other
+// commits. A table that reads is there, whichever run created it, so the error of its CREATE counts only when the
+// table cannot be read.
 func appliedAt(ctx context.Context, db session) (map[string]string, error) {
-	if _, err := db.ExecContext(ctx, createMigrations); err != nil {
-		return nil, err
-	}
+	_, createErr := db.ExecContext(ctx, createMigrations)
 
 	rows, err := db.QueryContext(ctx, "SELECT name, applied_at FROM migrations")
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(createErr, err)
 	}
 
 	defer func() { _ = rows.Close() }()

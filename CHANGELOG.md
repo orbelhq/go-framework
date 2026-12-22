@@ -39,6 +39,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `REFERENCES` left to a dropped table that has no child row, and a row that another connection repairs while a file
   runs. The keys are on again when the run ends, or the connection is closed.
 
+- `orbel make migration` writes in the new file how each database writes the `id` column of a table, and that MySQL
+  ignores a `REFERENCES` written on a column.
+
 ### Fixed
 
 - An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
@@ -48,6 +51,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   forever.
 - `min` and `max` on an object count its entries, as the OpenAPI document said. They were not checked.
 - A `_pragma` in a SQLite `DATABASE_URL` no longer drops the wait of 5 seconds for the lock of another writer.
+- Two `orbel migrate` at once, such as two instances that migrate as they start, apply each file once. The second
+  could run a file again, and fail on the table that the first created. On MySQL, a run holds a lock of the database,
+  `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
+  records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
+  A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
 
 ## [1.1.0] - 2026-12-22
 
