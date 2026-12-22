@@ -172,8 +172,8 @@ func (a *App) logInternal(r *http.Request, err error) {
 	a.config.Logger.LogAttrs(r.Context(), slog.LevelError, "internal error", attrs...)
 }
 
-// toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a conflict
-// with a stored row (409). Any other error is an internal one: a bare 500, and false.
+// toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a write
+// that the storage refuses (409, 507). Any other error is an internal one: a bare 500, and false.
 func toProblem(err error) (*problem.Error, bool) {
 	if known, ok := errors.AsType[*problem.Error](err); ok {
 		return known, true
@@ -182,15 +182,25 @@ func toProblem(err error) (*problem.Error, bool) {
 	return storeProblem(err)
 }
 
-// storeProblem is the 404 of a missing model, the 409 of a conflict with a stored row, or a bare 500 and false.
+// storeProblem is the 404 of a missing model, or the problem of a write that the storage refuses.
 func storeProblem(err error) (*problem.Error, bool) {
 	if notFound, ok := errors.AsType[*store.NotFoundError](err); ok {
 		return problem.New(http.StatusNotFound, notFound.Error()+"."), true
 	}
 
+	return refusedWrite(err)
+}
+
+// refusedWrite is the 409 of a conflict with a stored row, the 507 of a full JSON table, whose cause the API logs, or a
+// bare 500 and false.
+func refusedWrite(err error) (*problem.Error, bool) {
 	if errors.Is(err, store.ErrConflict) {
 		return problem.New(http.StatusConflict,
 			"The data conflicts with a stored row, such as a value that must be unique."), true
+	}
+
+	if errors.Is(err, store.ErrFull) {
+		return problem.New(http.StatusInsufficientStorage, "The storage is full.").WithCause(err), true
 	}
 
 	return problem.New(http.StatusInternalServerError, ""), false

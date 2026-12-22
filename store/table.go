@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,10 @@ type window struct {
 	limit  int
 	offset int
 }
+
+// maxFileBytes is the size past which an insert or an update of a JSON table is ErrFull, 8 MiB: every request reads the
+// whole file, so a table that large belongs in the database.
+const maxFileBytes = 8 << 20
 
 // jsonTable is a table stored in a JSON file: enough to prototype without a database.
 type jsonTable struct {
@@ -121,7 +126,7 @@ func (t jsonTable) locked(ctx context.Context) (map[int]record, error) {
 }
 
 // Insert stores a new row and returns it with its id, or ErrConflict when another row holds one of its values that the
-// unique rule checks.
+// unique rule checks, or ErrFull past maxFileBytes.
 func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
@@ -135,7 +140,7 @@ func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	id := nextID(rows)
 	rows[id] = withoutID(values)
 
-	return withID(id, rows[id]), t.write(rows)
+	return withID(id, rows[id]), t.write(rows, maxFileBytes)
 }
 
 // nextID is the id after the largest one, deleted rows included.
@@ -144,7 +149,7 @@ func nextID(rows map[int]record) int {
 }
 
 // Update changes the given fields of a row and returns the row, or nil when it does not exist, or ErrConflict when
-// another row holds one of its values that the unique rule checks.
+// another row holds one of its values that the unique rule checks, or ErrFull past maxFileBytes.
 func (t jsonTable) Update(ctx context.Context, id int, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
@@ -166,11 +171,11 @@ func (t jsonTable) change(rows map[int]record, id int, values record) (record, e
 
 	maps.Copy(rows[id], withoutID(values))
 
-	return withID(id, rows[id]), t.write(rows)
+	return withID(id, rows[id]), t.write(rows, maxFileBytes)
 }
 
 // Delete removes a row and tells whether it existed. Its id stays in the file as null, so that no new row takes it,
-// as with an auto-increment key in SQL.
+// as with an auto-increment key in SQL. It takes a file of any size, to make room in a full one.
 func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
@@ -183,7 +188,7 @@ func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
 
 	rows[id] = nil
 
-	return true, t.write(rows)
+	return true, t.write(rows, math.MaxInt)
 }
 
 // read reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted row
@@ -233,12 +238,17 @@ func (t jsonTable) decode(content []byte) (map[int]record, error) {
 	return rows, nil
 }
 
-// write replaces the file so that a reader never sees half of it, even after a crash.
-func (t jsonTable) write(rows map[int]record) error {
+// write replaces the file so that a reader never sees half of it, even after a crash. More bytes than the
+// maximum are ErrFull, and the file stays as it was.
+func (t jsonTable) write(rows map[int]record, maxBytes int) error {
 	content, err := json.MarshalIndent(rows, "", "    ")
 
 	if err != nil {
 		return err
+	}
+
+	if len(content) > maxBytes {
+		return full(t.name)
 	}
 
 	return atomicfile.Write(t.dir, t.name, content)

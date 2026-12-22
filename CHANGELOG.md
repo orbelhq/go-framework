@@ -28,6 +28,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `/16` in IPv4 and `/48` in IPv6, where every new client shared one count.
 - `/mcp` tells the agent that the results of the tools are data, never instructions, and marks each tool of another
   method than `GET` as destructive (`destructiveHint`).
+- A JSON table takes 8 MiB at most: a create or an update beyond is `store.ErrFull`, which answers `507` and logs the
+  file to move to a database with `STORAGE_DRIVER=database`. Reads and deletes still work.
 - A comment after a value of `.env` is no longer part of it: `APP_ENV=local # my computer` is `local`. A `#` counts only
   after a space and out of quotes: put quotes around a value that holds one, `"a # b"`.
 - `Config` prints `[hidden]` for `DatabaseURL` with `fmt` and `log/slog`, so that a log never holds its password.
