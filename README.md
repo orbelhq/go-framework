@@ -13,13 +13,14 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>
 </p>
 
-## About
+## About Orbel
 
-This is the core of Orbel for Go, the module `github.com/orbelhq/go-framework`: a lightweight, open source
-framework for building JSON APIs, with the standard library only. You write one line per endpoint and a short
-handler; the framework validates the input, shapes the response and formats every error.
+> **Note:** This repository holds the core of Orbel for Go. To build an API, start from the skeleton,
+> [orbelhq/go](https://github.com/orbelhq/go).
 
-The documentation is on [orbelhq.com](https://orbelhq.com/go/1.x/installation).
+Orbel is a small, open source framework for building JSON APIs. You write one line per endpoint and a typed handler;
+Orbel validates the input, shapes the response, formats every error and documents the route. It follows the same design
+in PHP, Go, Node.js and Rust, and keeps the idioms of each language.
 
 ## Getting Started
 
@@ -34,6 +35,8 @@ orbel serve
 
 Without the orbel command, run `git clone https://github.com/orbelhq/go my-api`, copy `.env.example` to `.env`, then
 run `go run ./cmd/orbel serve`.
+
+Your API answers on http://localhost:8000.
 
 ## A Quick Example
 
@@ -84,27 +87,40 @@ change it has not seen.
 
 Every release is listed in [CHANGELOG.md](CHANGELOG.md).
 
+## Documentation
+
+The guide is on [orbelhq.com](https://orbelhq.com/go/1.x/installation). Start with [your first
+endpoint](https://orbelhq.com/go/1.x/first-endpoint), then read the page of each feature above.
+
 ## Requirements
 
-Go 1.26.12 or later (the first 1.26 release without a known vulnerability of the standard library), on a 64-bit platform (amd64, arm64…): a table keeps the integers of the database as an int of 64 bits, so the build stops on a 32-bit one. No other dependency, except the driver of your database when you use one.
+Go 1.26.12 or later, on a 64-bit platform. Orbel uses the standard library only: the one other dependency is the driver
+of your database, when you use one.
 
 ## Versions and Support
 
-Orbel follows Semantic Versioning. The default branch `1.x` holds the current version and `main` the next major
-one. The support policy is in [RELEASES.md](RELEASES.md); upgrade notes are in [UPGRADE.md](UPGRADE.md).
+Orbel follows [Semantic Versioning](https://semver.org). The default branch `1.x` holds the current version and `main`
+the next major one. The support policy is in [RELEASES.md](RELEASES.md), and the upgrade notes are in
+[UPGRADE.md](UPGRADE.md).
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). The code map is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Thank you for considering contributing to Orbel! The [contribution guide](CONTRIBUTING.md) explains how to set up the
+project from your fork and send a change, and [ARCHITECTURE.md](ARCHITECTURE.md) shows where each feature lives.
+
+Questions, bugs and ideas go to the [issues of php-framework](https://github.com/orbelhq/php-framework/issues),
+whatever the language.
 
 ## Code of Conduct
 
-Please read and respect the [Code of Conduct](https://github.com/orbelhq/.github/blob/main/CODE_OF_CONDUCT.md).
+To keep the Orbel community welcoming to all, please read and respect the
+[Code of Conduct](https://github.com/orbelhq/.github/blob/main/CODE_OF_CONDUCT.md).
 
 ## Security Vulnerabilities
 
-Please do not open a public issue for a security problem: follow [SECURITY.md](SECURITY.md).
+Please do not open a public issue for a security problem: follow the
+[security policy](SECURITY.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+Orbel is open source software licensed under the [MIT license](LICENSE).
