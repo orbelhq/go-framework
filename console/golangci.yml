@@ -1,0 +1,86 @@
+# The rules that orbel check runs, held by the framework: it passes them to golangci-lint with --config. A copy in
+# a project serves editors only: orbel check does not read it.
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - copyloopvar
+    - cyclop
+    - depguard
+    - dupl
+    - errorlint
+    - forbidigo
+    - funlen
+    - gocognit
+    - gocritic
+    - gosec
+    - intrange
+    - lll
+    - misspell
+    - modernize
+    - nestif
+    - noctx
+    - perfsprint
+    - revive
+    - thelper
+    - unparam
+    - usestdlibvars
+  settings:
+    # The limits of AGENTS.md, tests included. The strict step of orbel check checks the nesting, the
+    # constructors, the names and the linter directives, which no linter here checks as strictly.
+    cyclop:
+      max-complexity: 3
+    depguard:
+      rules:
+        # The application layer of a domain, internal/<domain>, knows nothing of HTTP: the interface layer,
+        # internal/<domain>/<domain>api, answers the requests and calls its Service.
+        application:
+          files: ["**/internal/*/*.go", "!$test"]
+          deny:
+            - pkg: net/http
+              desc: HTTP belongs to the interface layer, internal/<domain>/<domain>api
+            - pkg: github.com/orbelhq/go-framework$
+              desc: requests and responses belong to the interface layer, internal/<domain>/<domain>api
+    dupl:
+      threshold: 150
+    # Every test runs: a skipped test hides a failure.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^testing\..*\.Skip(f|Now)?$
+          msg: every test runs, fix its cause instead
+    funlen:
+      lines: 20
+      statements: 8
+      ignore-comments: true
+    # gosec reports the code that its own directives would silence.
+    gosec:
+      config:
+        global:
+          nosec: true
+    gocognit:
+      min-complexity: 15
+    lll:
+      line-length: 120
+    nestif:
+      min-complexity: 3
+    revive:
+      rules:
+        # 4 parameters, plus the context.Context that Go passes first to anything that reads or writes.
+        - name: argument-limit
+          arguments: [5]
+        - name: exported
+        - name: file-length-limit
+          arguments:
+            - max: 300
+
+formatters:
+  enable:
+    - gofmt
+
+# Every issue is listed: none hides behind a count.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

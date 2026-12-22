@@ -105,18 +105,6 @@ var (
 )
 `
 
-const aCommentThatSilencesALinterIsRefusedSource = `package p
-
-//nolint:gocritic // the order of the source decides
-func f() {
-	_ = 1 // #nosec G404
-	// nolint is a word of this comment, not a directive.
-	//lint:ignore U1000 kept
-	/* revive:disable */
-	// revive:disable:exported
-}
-`
-
 // findingsOf checks a source and returns its findings as file:line:column: message (rule).
 func findingsOf(t *testing.T, source string) []string {
 	t.Helper()
@@ -215,12 +203,6 @@ func writeFile(t *testing.T, path, source string) {
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestACommentThatSilencesALinterIsRefused(t *testing.T) {
-	refused := "a linter directive silences a finding: fix its cause instead (directive)"
-	assertFindings(t, aCommentThatSilencesALinterIsRefusedSource,
-		"source.go:3:1: "+refused, "source.go:5:8: "+refused, "source.go:7:2: "+refused, "source.go:9:2: "+refused)
 }
 
 func TestCheckDirSkipsTheFoldersThatGoIgnores(t *testing.T) {

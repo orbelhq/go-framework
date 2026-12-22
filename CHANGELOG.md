@@ -56,6 +56,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `orbel check` runs golangci-lint with the rules of the framework, given on its standard input, and no longer reads
+  the `.golangci.yml` of the project: a limit, a linter or an option changed there (a decoy key, `depguard`,
+  `forbidigo` or `gosec` removed, `new-from-rev`, `tests: false`) let code over the limits pass. The file of the
+  project serves editors only and may be missing.
+- The strict step refuses a generated file, which the linters skip: a `// Code generated ... DO NOT EDIT.` line
+  anywhere in it, or a first comment that says `DO NOT EDIT`. It refuses a file that the build of the platform leaves
+  out (`//go:build production`, `_darwin.go` on Linux), which no step checked while a build with its tags compiles
+  it, and a build constraint on a version of Go (`//go:build go1.21`), which checks the file as that older Go.
+- The strict step refuses the code that the build compiles and no step checks: a package that the build uses and
+  `./...` does not match (under `testdata/`, `vendor/` or a folder starting with `.` or `_`, an `ignore` of `go.mod`,
+  a module replaced by a folder, another module of a workspace), whatever is not the standard library or in the module
+  cache; a Go file under a folder starting with `.` or `_`, under `vendor/` or in a module of its own below the
+  project, and a `main` package under `testdata/`, which a Dockerfile could build; a file that `go test -race` leaves
+  out (`//go:build !race`).
+- The strict step refuses the directives that the linters obey and it did not see: `// nolint` with spaces or more
+  slashes, `//gosec:disable`, `//gocognit:ignore`, and the `//line` and `/*line` directives, which hid findings of
+  revive; it reports a finding where the file has it, whatever a line directive says. gosec ignores its own
+  directives.
 - Writes sent at once with the same `If-Match` all passed `r.CheckPrecondition` when they read the resource before
   any of them changed it: ten `PATCH` could answer two or three `200`. A `PUT`, `PATCH`, `DELETE` or `POST` that
   carries `If-Match` or `If-None-Match` now runs its handler alone among those of its resource, whatever its version
