@@ -34,6 +34,15 @@ func TestMinAndMaxAcceptTheLimitItself(t *testing.T) {
 	}
 }
 
+func TestMaxCountsTheEntriesOfAnObject(t *testing.T) {
+	rules := ruleset(map[string]string{"labels": "object,max=1"})
+	errors := fieldErrors(t, validation.Validator{}, rules, "labels", map[string]any{"a": "1", "b": "2"})
+
+	if want := []string{"The labels field must be at most 1 entries."}; !slices.Equal(errors, want) {
+		t.Errorf("errors = %q, want %q", errors, want)
+	}
+}
+
 func TestANumberIsFinite(t *testing.T) {
 	rules := ruleset(map[string]string{"weight": "numeric"})
 	values := map[string]any{"int": 1, "float": 1.5, "NaN": math.NaN(), "infinity": math.Inf(1), "text": "1"}

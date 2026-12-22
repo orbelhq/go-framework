@@ -39,16 +39,25 @@ func placeOf(path string) place {
 // checkLayers reports each import of the file that enters another domain past its façade, or that goes against the
 // order of the layers: interfaces, application, infrastructure, each of which may import domain.
 func (w *walker) checkLayers(file *ast.File) {
-	folder := filepath.Dir(w.files.Position(file.Package).Filename)
-	from := placeOf(filepath.ToSlash(folder))
+	from := placeOf(folderOf(w.files.Position(file.Package).Filename))
 
 	for _, spec := range file.Imports {
 		w.checkImport(from, spec)
 	}
 }
 
+// folderOf is the folder of a file, with slashes.
+func folderOf(name string) string {
+	return filepath.ToSlash(filepath.Dir(name))
+}
+
+// pathOf is the path that an import names.
+func pathOf(spec *ast.ImportSpec) string {
+	return strings.Trim(spec.Path.Value, "`\"")
+}
+
 func (w *walker) checkImport(from place, spec *ast.ImportSpec) {
-	path := strings.Trim(spec.Path.Value, "`\"")
+	path := pathOf(spec)
 	to := placeOf(path)
 
 	if to.layer == "" {

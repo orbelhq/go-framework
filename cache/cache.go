@@ -83,7 +83,8 @@ func ignoreMissing(err error) error {
 	return err
 }
 
-// Set stores the value of key for ttl, or forever when ttl is 0.
+// Set stores the value of key for ttl, or forever when ttl is 0. With a negative ttl, the time left until a past date,
+// the value has already expired.
 func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -112,7 +113,7 @@ func encodeEntry(value any, ttl time.Duration) ([]byte, error) {
 
 // expiry is when an entry stored now for ttl expires: never for a ttl of 0.
 func expiry(ttl time.Duration) time.Time {
-	if ttl <= 0 {
+	if ttl == 0 {
 		return time.Time{}
 	}
 
