@@ -126,6 +126,34 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 	})
 }
 
+// Take removes key and tells whether it held a value that has not expired: of the calls made at once, by any process
+// that shares the folder, one gets true.
+func (c *Cache) Take(ctx context.Context, key string) (bool, error) {
+	taken := false
+
+	err := c.inFolder(ctx, func(folder *os.Root) error {
+		var err error
+
+		taken, err = takeFile(folder, name(key))
+
+		return err
+	})
+
+	return taken, err
+}
+
+// takeFile removes the file of an entry: true for the one call that removes it while its value is live.
+func takeFile(folder *os.Root, file string) (bool, error) {
+	live, err := readValue(folder, file, new(json.RawMessage))
+	if err != nil {
+		return false, err
+	}
+
+	err = folder.Remove(file)
+
+	return live && err == nil, ignoreMissing(err)
+}
+
 // Clear removes every key. It only removes the files the cache wrote, named by the SHA-256 of their key, so that a
 // CACHE_PATH set to the wrong folder never loses other JSON files.
 func (c *Cache) Clear(ctx context.Context) error {

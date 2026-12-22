@@ -2,6 +2,8 @@ package cache_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math"
 	"os"
@@ -32,6 +34,42 @@ func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 		[]any{missing[string](), []any{"Ada", true, nil}, nil, missing[string](), nil}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("empty, stored, deleted, gone, deleted again = %v, want %v", got, want)
+	}
+}
+
+func TestAValueIsTakenOnce(t *testing.T) {
+	store := cache.New(t.TempDir() + "/cache")
+	beforeAnyValue, folderErr := store.Take(t.Context(), "user:1")
+	set(t, store, "user:1", "Ada", 0)
+	first, firstErr := store.Take(t.Context(), "user:1")
+	second, secondErr := store.Take(t.Context(), "user:1")
+	got := []any{beforeAnyValue, folderErr, first, firstErr, second, secondErr}
+
+	if want := []any{false, nil, true, nil, false, nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Take without a folder, of a value, again = %v, want %v", got, want)
+	}
+}
+
+func TestAnExpiredValueIsNotTaken(t *testing.T) {
+	store := cache.New(t.TempDir())
+	set(t, store, "user:1", "Ada", time.Nanosecond)
+	time.Sleep(time.Millisecond)
+
+	if taken, err := store.Take(t.Context(), "user:1"); taken || err != nil {
+		t.Errorf("Take of an expired value = %v, %v, want false, nil", taken, err)
+	}
+}
+
+func TestAnUnreadableValueIsNotTaken(t *testing.T) {
+	dir := t.TempDir()
+	hash := sha256.Sum256([]byte("user:1"))
+
+	// A folder in place of the file of the key.
+	folderErr := os.Mkdir(filepath.Join(dir, hex.EncodeToString(hash[:])+".json"), 0o700)
+	taken, err := cache.New(dir).Take(t.Context(), "user:1")
+
+	if got := []any{folderErr, taken, err != nil}; !reflect.DeepEqual(got, []any{nil, false, true}) {
+		t.Errorf("Mkdir, Take, Take failed = %v, want nil, false, true", got)
 	}
 }
 
