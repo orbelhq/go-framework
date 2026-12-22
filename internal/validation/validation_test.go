@@ -9,11 +9,26 @@ import (
 	"mime/multipart"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/internal/validation"
 )
+
+// nested is the message of a list or an object that holds a text that is not clean.
+const nested = "The field field must hold only UTF-8 text without a NUL character."
+
+// oneNulAmongTexts is an object of twenty clean texts and one with a NUL, which no order of its keys hides.
+func oneNulAmongTexts() map[string]any {
+	object := map[string]any{"nul": "v\x00"}
+
+	for i := range 20 {
+		object[strconv.Itoa(i)] = "v"
+	}
+
+	return object
+}
 
 // messages are the message of each rule for a value that breaks it.
 var messages = []struct {
@@ -22,6 +37,16 @@ var messages = []struct {
 	want  string
 }{
 	{"string", 3.0, "The field field must be a string."},
+	{"string", "A\x00da", "The field field must be UTF-8 text without a NUL character."},
+	{"string", "Ad\xffa", "The field field must be UTF-8 text without a NUL character."},
+	{"integer", "1\x00", "The field field must be an integer."},
+	{"array", []any{[]any{"y\x00"}}, nested},
+	{"array", []any{oneNulAmongTexts()}, nested},
+	{"email,max=3", "a\x00@b.co", "The field field must be UTF-8 text without a NUL character."},
+	{"lowercase", "AD\xffA", "The field field must be UTF-8 text without a NUL character."},
+	{"array", []any{"x", "y\x00"}, "The field field must hold only UTF-8 text without a NUL character."},
+	{"", map[string]any{"k": []any{"v\x00"}}, "The field field must hold only UTF-8 text without a NUL character."},
+	{"", map[string]any{"k\x00": "v"}, "The field field must hold only UTF-8 text without a NUL character."},
 	{"integer", 1.5, "The field field must be an integer."},
 	{"numeric", "3", "The field field must be a number."},
 	{"boolean", "yes", "The field field must be a boolean."},

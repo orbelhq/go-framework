@@ -33,6 +33,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A text of the input that is not UTF-8 or that holds a NUL character, which PostgreSQL refuses to store and so
+  answered 500, is refused: 422 for a text of the body, the query or a form, a text inside a list or an object, keys
+  included, and the name of an uploaded file; 404 for a text path parameter, which matches no route, and an invalid
+  argument for an MCP tool. Invalid UTF-8 in a JSON body is not refused: the JSON decoder reads it as U+FFFD.
 - A JSON table refuses a create or an update of a value that another row holds in a column that a `unique` rule
   checks: two requests at once both passed the rule, and both rows were stored. The later write is
   `store.ErrConflict` (409), as with a UNIQUE index of SQL. A column is known from the first check of its rule in the

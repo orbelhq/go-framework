@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+
+	"github.com/orbelhq/go-framework/internal/validation"
 )
 
 // node is a segment of the tree of routes. A path is matched one segment at a time, the most specific child first:
-// a fixed segment, then an integer parameter, then a text parameter, which never matches an empty segment. So
-// /tags/me wins over /tags/{slug} whatever the order of declaration, and /tags//x matches no route.
+// a fixed segment, then an integer parameter, then a text parameter, which never matches an empty segment nor one
+// that is not UTF-8 or holds a NUL character. So /tags/me wins over /tags/{slug} whatever the order of declaration,
+// and /tags//x matches no route.
 type node struct {
 	literals map[string]*node
 	integer  *node
@@ -93,7 +96,13 @@ func firstFound(candidates [3]*node, rest []string) *node {
 
 // children are the nodes that the segment can enter, the most specific first, nil where it cannot.
 func (n *node) children(part string) [3]*node {
-	return [3]*node{n.literals[part], when(isInteger(part), n.integer), when(part != "", n.text)}
+	return [3]*node{n.literals[part], when(isInteger(part), n.integer), when(isTextSegment(part), n.text)}
+}
+
+// isTextSegment tells whether a segment fills a text parameter: not empty, UTF-8 without a NUL character, as the
+// input takes it.
+func isTextSegment(part string) bool {
+	return part != "" && validation.IsText(part)
 }
 
 // when is the node if the condition holds, nil otherwise.

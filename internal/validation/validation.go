@@ -230,9 +230,10 @@ func (f Field) normalize(value any) any {
 	return value
 }
 
-// lowercased is the text in lowercase for a lowercase field, as it is otherwise.
+// lowercased is the text in lowercase for a lowercase field, as it is otherwise or when it is not clean text, which
+// the field then refuses as it was sent.
 func (f Field) lowercased(text string) string {
-	if f.Lowercase {
+	if f.Lowercase && IsText(text) {
 		return strings.ToLower(text)
 	}
 
