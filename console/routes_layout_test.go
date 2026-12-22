@@ -178,21 +178,19 @@ func TestMakeAPIRegistersTheVersionBeforeItsFile(t *testing.T) {
 	project(t)
 	file(t, "openapi.json", document)
 
-	if err := os.Symlink("missing/v2.go", "routes/v2.go"); err != nil {
-		t.Fatal(err)
-	}
-
+	link(t, "missing/v2.go", "routes/v2.go")
 	expect(t, []string{"make", "api"}, nil, 1, "openat routes/v2.go: no such file")
 	hasText(t, map[string][]string{"routes/api.go": {"app.Version(2, V2)"}})
+
+	if _, err := os.Stat("routes/orders.go"); err == nil {
+		t.Error("make api wrote routes/orders.go before its version")
+	}
 }
 
 func TestMakeResourceRefusesALinkInPlaceOfItsRoutes(t *testing.T) {
 	listProject(t)
 
-	if err := os.Symlink("missing.go", "routes/tags.go"); err != nil {
-		t.Fatal(err)
-	}
-
+	link(t, "missing.go", "routes/tags.go")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "routes/tags.go already exists")
 
 	if _, err := os.Stat("internal/tags"); err == nil {
