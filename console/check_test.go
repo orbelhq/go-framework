@@ -3,6 +3,7 @@ package console_test
 import (
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,8 +32,9 @@ func (s *steps) run(process *exec.Cmd) (string, int) {
 // inProject runs the test in an empty module, app.
 func inProject(t *testing.T) {
 	t.Helper()
-	t.Chdir(t.TempDir())
-	file(t, "go.mod", "module app\n\ngo 1.26.0\n")
+	project := filepath.Join(t.TempDir(), "my project")
+	file(t, filepath.Join(project, "go.mod"), "module app\n\ngo 1.26.0\n")
+	t.Chdir(project)
 }
 
 func TestCheckRunsEveryStep(t *testing.T) {

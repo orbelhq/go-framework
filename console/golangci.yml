@@ -44,7 +44,7 @@ linters:
               desc: requests and responses belong to the interface layer, internal/<domain>/<domain>api
     dupl:
       threshold: 150
-    # Every test runs: a skipped test hides a failure.
+    # A test calls none of the skips of testing: a skipped test hides a failure.
     forbidigo:
       analyze-types: true
       forbid:

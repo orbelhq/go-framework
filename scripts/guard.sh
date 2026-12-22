@@ -7,9 +7,25 @@ set -u
 
 base=${BASE:-origin/1.x}
 status=0
-limits='-.cyclop$ -.dupl$ -.funlen$ -.lll$ max-complexity:.3$ threshold:.150$ lines:.20$ statements:.8$
-line-length:.120$ max-issues-per-linter:.0$ max-same-issues:.0$'
-rules="$limits -.depguard$ -.forbidigo$ -.gosec$ -.revive$ nosec:.true$ arguments:.\\[5\\]$ -.max:.300$"
+limits='- cyclop$
+- dupl$
+- funlen$
+- lll$
+max-complexity: 3$
+threshold: 150$
+lines: 20$
+statements: 8$
+line-length: 120$
+max-issues-per-linter: 0$
+max-same-issues: 0$'
+rules="$limits
+- depguard$
+- forbidigo$
+- gosec$
+- revive$
+nosec: true$
+arguments: \\[5\\]$
+- max: 300$"
 
 # guard_config fails when the configuration holds an exclusion or misses one of the lines given.
 guard_config() {
@@ -20,9 +36,11 @@ guard_config() {
 		status=1
 	fi
 
-	for limit in $2; do
+	while IFS= read -r limit; do
 		grep -qE "^[[:space:]]+$limit" "$1" || { echo "The limit $limit is missing from $1"; status=1; }
-	done
+	done <<LIMITS
+$2
+LIMITS
 }
 
 guard_config .golangci.yml "$limits"
