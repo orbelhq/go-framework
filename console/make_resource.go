@@ -58,7 +58,7 @@ type madeResource struct {
 func (m madeResource) text() string {
 	return lines(
 		"Created: "+strings.Join(m.Files, ", "),
-		fmt.Sprintf("Added %s to V1 in routes/v1.go: the routes are served under /v1/%s.", m.Routes, m.path),
+		fmt.Sprintf("Added %s to version 1 in routes/v1.go: the routes are served under /v1/%s.", m.Routes, m.path),
 		fmt.Sprintf("With STORAGE_DRIVER=database, create the table: orbel make migration create_%s.", m.table),
 	)
 }
@@ -75,7 +75,7 @@ func runMakeResource(_ context.Context, c *cli) (result, error) {
 		return nil, err
 	}
 
-	return madeResource{Files: files, Routes: d.Routes + "(r, app)", path: d.Path, table: d.Table}, nil
+	return madeResource{Files: files, Routes: d.Routes, path: d.Path, table: d.Table}, nil
 }
 
 // domainOf reads make resource Product name:string price:float.
@@ -95,11 +95,23 @@ func domainOf(args []string) (domain, error) {
 }
 
 func newDomain(name string, fields []field) (domain, error) {
-	if !modelName.MatchString(name) || len(fields) == 0 {
+	if !isModel(name, fields) {
 		return domain{}, fmt.Errorf("give a model in PascalCase and its fields, not %q", name)
 	}
 
+	if versionName.MatchString(name) {
+		return domain{}, fmt.Errorf("%s is the name of a version of the API, not of a model", name)
+	}
+
 	return namedDomain(name, fields), nil
+}
+
+// versionName is the name of the function of a version, V1, whose list of domains v1Routes a model V1 would take.
+var versionName = regexp.MustCompile(`^V\d+$`)
+
+// isModel tells whether the name is in PascalCase and the model has fields.
+func isModel(name string, fields []field) bool {
+	return modelName.MatchString(name) && len(fields) > 0
 }
 
 // namedDomain is the domain of the model name: Product gives the package products.
@@ -147,19 +159,25 @@ func (p project) create(d domain) ([]string, error) {
 		return files, err
 	}
 
-	return files, p.addRoutes(d)
+	return append(files, d.routesFile()), p.addRoutes(d)
+}
+
+// routesFile is the file of the routes of the domain: routes/products.go, named as its package, which never ends
+// in a suffix such as _test or _linux that Go reads.
+func (d domain) routesFile() string {
+	return filepath.Join("routes", d.Package+".go")
 }
 
 // layers are the folders of a domain, always present: internal/products/interfaces...
 var layers = []string{"interfaces", "application", "domain", "infrastructure"}
 
 // writeDomain writes the façade of the domain in its folder of internal/, and its four layers in their folders. The
-// folder must not exist yet.
+// folder and the file of its routes must not exist yet.
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
 
-	if p.exists(dir) {
-		return nil, fmt.Errorf("%s already exists", dir)
+	if taken := p.taken(dir, d.routesFile()); taken != "" {
+		return nil, fmt.Errorf("%s already exists", taken)
 	}
 
 	if err := p.makeLayers(dir); err != nil {

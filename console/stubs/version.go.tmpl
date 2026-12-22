@@ -1,0 +1,14 @@
+package routes
+
+import orbel "github.com/orbelhq/go-framework"
+
+// V{{.}} is version {{.}} of the API: every route is served under /v{{.}}.
+func V{{.}}(r *orbel.Router, app *orbel.App) {
+	for _, domainRoutes := range v{{.}}Routes {
+		domainRoutes(r, app)
+	}
+}
+
+// v{{.}}Routes are the routes of each domain of version {{.}}, one line per domain; the routes of a domain are in its
+// own file of routes/.
+var v{{.}}Routes = []func(r *orbel.Router, app *orbel.App){}

@@ -18,6 +18,25 @@ Patch releases never need one.
   its own that the project requires as a published version; move the code of a file with a build constraint, of
   `testdata/`, `vendor/` or a folder replaced in `go.mod`, into the packages of the project, and write in Go the code
   in C or assembly.
+- `orbel make resource` and `orbel make api` write the routes of a domain in `routes/<package>.go`, and add them to
+  the list `v1Routes` of `routes/v1.go`, or call them at the end of `V1` while the file has no list. Past 8 domains,
+  `V1` breaks the lint limits: give `routes/v1.go` the list once, and move the routes functions it holds to the files
+  of their domains:
+
+  ```go
+  // V1 is version 1 of the API: every route is served under /v1.
+  func V1(r *orbel.Router, app *orbel.App) {
+  	for _, domainRoutes := range v1Routes {
+  		domainRoutes(r, app)
+  	}
+  }
+
+  // v1Routes are the routes of each domain of version 1, one line per domain.
+  var v1Routes = []func(r *orbel.Router, app *orbel.App){
+  	userRoutes,
+  }
+  ```
+- A script that reads `routes` in `orbel make resource -json` gets `productRoutes`, not `productRoutes(r, app)`.
 
 ## From 0.12 to 1.0
 

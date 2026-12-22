@@ -14,7 +14,7 @@ func resourceProject(t *testing.T) {
 	file(t, "go.mod", "module shop\n\ngo 1.26.0\n")
 
 	out, code := run(t, []string{"make", "resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
-	if code != 0 || !strings.Contains(out, "Added orderItemRoutes(r, app) to V1") {
+	if code != 0 || !strings.Contains(out, "Added orderItemRoutes to version 1 in routes/v1.go") {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 }
@@ -34,9 +34,9 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		"internal/orderitems/orderitems.go": {
 			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
 		},
-		"routes/v1.go": {
-			"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}", "orderitems.NewHandler(app.Storage())",
-			`Summary("Show an order item")`,
+		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
+		"routes/orderitems.go": {
+			`"shop/internal/orderitems"`, "orderitems.NewHandler(app.Storage())", `Summary("Show an order item")`,
 		},
 	})
 }
@@ -45,7 +45,7 @@ func TestMakeResourceAnswersInJSON(t *testing.T) {
 	resourceProject(t)
 
 	out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil)
-	if !strings.Contains(out, `"routes":"tagRoutes(r, app)"`) {
+	if !strings.Contains(out, `"routes/tags.go"],"routes":"tagRoutes"`) {
 		t.Errorf("make resource -json = %s", out)
 	}
 }
@@ -53,9 +53,7 @@ func TestMakeResourceAnswersInJSON(t *testing.T) {
 func TestMakeResourceKeepsADomainAlreadyThere(t *testing.T) {
 	resourceProject(t)
 
-	if _, code := run(t, []string{"make", "resource", "OrderItem", "name:string"}, nil); code != 1 {
-		t.Errorf("a second make resource = %d", code)
-	}
+	expect(t, []string{"make", "resource", "OrderItem", "name:string"}, nil, 1, "internal/orderitems already exists")
 }
 
 func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
@@ -101,10 +99,10 @@ func TestAModelStartingWithUTakesA(t *testing.T) {
 		t.Fatalf("make resource = %d %s", code, out)
 	}
 
-	routes := read(t, "routes/v1.go")
+	routes := read(t, "routes/users.go")
 
 	if !strings.Contains(routes, `Summary("Show a user")`) {
-		t.Errorf("routes/v1.go:\n%s", routes)
+		t.Errorf("routes/users.go:\n%s", routes)
 	}
 }
 
