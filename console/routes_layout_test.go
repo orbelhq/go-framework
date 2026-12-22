@@ -248,3 +248,13 @@ func TestMakeResourceWritesNoRoutesForAVersionItCannotChange(t *testing.T) {
 		t.Error("make resource wrote internal/tags for a version it could not change")
 	}
 }
+
+func TestMakeResourceWritesNothingWhenTheTestOfItsDomainExists(t *testing.T) {
+	listProject(t)
+	file(t, "tests/feature/tags/tags_test.go", "package tags_test\n")
+	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "tests/feature/tags/tags_test.go already exists")
+
+	if _, err := os.Stat("internal/tags"); err == nil {
+		t.Error("make resource wrote internal/tags before it refused its test")
+	}
+}

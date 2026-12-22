@@ -27,7 +27,7 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 		"internal/orderitems/application/service.go":  {"table *store.Table[domain.OrderItem]"},
 		"internal/orderitems/infrastructure/table.go": {"store.NewTable[domain.OrderItem](storage)"},
 		"internal/orderitems/interfaces/handler.go":   {"service *application.Service"},
-		"internal/orderitems/orderitems_test.go":      {`"shop/routes"`},
+		"tests/feature/orderitems/orderitems_test.go": {`"shop/routes"`},
 		"internal/orderitems/interfaces/response.go": {
 			"func NewResponse(orderItem domain.OrderItem) Response {\n\treturn Response(orderItem)",
 		},
@@ -46,7 +46,7 @@ func TestMakeResourceAnswersInJSON(t *testing.T) {
 	resourceProject(t)
 
 	out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil)
-	if !strings.Contains(out, `"internal/tags/tags_test.go","routes/tags.go"],"routes":"tagRoutes"`) {
+	if !strings.Contains(out, `"tests/feature/tags/tags_test.go","routes/tags.go"],"routes":"tagRoutes"`) {
 		t.Errorf("make resource -json = %s", out)
 	}
 }
@@ -132,5 +132,5 @@ func readsModule(t *testing.T, line string) {
 	project(t)
 	file(t, "go.mod", line+"\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/tags/tags_test.go": {`"shop/routes"`}})
+	hasText(t, map[string][]string{"tests/feature/tags/tags_test.go": {`"shop/routes"`}})
 }

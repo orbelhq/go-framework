@@ -30,10 +30,16 @@ func (d domain) routesFile() string {
 	return filepath.Join("routes", d.Package+".go")
 }
 
+// testFile is the test of the domain, in a package of its own: tests/feature/orderitems/orderitems_test.go. The tests
+// of two domains with the same fields are alike, which dupl refuses in one package.
+func (d domain) testFile() string {
+	return filepath.Join("tests", "feature", d.Package, d.Package+"_test.go")
+}
+
 // versionWithDomain is the code of routes/api.go when the version is new, and of the version of the domain with the
 // routes of the domain, made before any file is written: the domain must be new, and the version must take it.
 func (p project) versionWithDomain(d domain) ([]change, error) {
-	if taken := p.taken(filepath.Join("internal", d.Package), d.routesFile()); taken != "" {
+	if taken := p.taken(filepath.Join("internal", d.Package), d.routesFile(), d.testFile()); taken != "" {
 		return nil, fmt.Errorf("%s already exists", taken)
 	}
 

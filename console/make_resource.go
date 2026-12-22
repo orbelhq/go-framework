@@ -158,29 +158,24 @@ func (p project) create(d domain) ([]string, error) {
 	return p.writeAll(d)
 }
 
-// layers are the folders of a domain, always present: internal/products/interfaces...
-var layers = []string{"interfaces", "application", "domain", "infrastructure"}
-
-// writeDomain writes the façade of the domain and its test in its folder of internal/, and its four layers in their
-// folders.
+// writeDomain writes the façade of the domain in its folder of internal/, its four layers in their folders, and its
+// test.
 func (p project) writeDomain(d domain) ([]string, error) {
-	dir := filepath.Join("internal", d.Package)
+	targets := domainTargets(d, filepath.Join("internal", d.Package))
 
-	if err := p.makeLayers(dir); err != nil {
+	if err := p.makeFolders(targets); err != nil {
 		return nil, err
 	}
-
-	targets := domainTargets(d, dir)
 
 	return targetFiles(targets), p.renderAll(d, targets)
 }
 
-// makeLayers makes the folder of each layer in dir.
-func (p project) makeLayers(dir string) error {
-	errs := make([]error, len(layers))
+// makeFolders makes the folder of each target.
+func (p project) makeFolders(targets []stubTarget) error {
+	errs := make([]error, len(targets))
 
-	for i, layer := range layers {
-		errs[i] = p.root.MkdirAll(filepath.Join(dir, layer), sourceFolder)
+	for i, target := range targets {
+		errs[i] = p.root.MkdirAll(filepath.Dir(target.file), sourceFolder)
 	}
 
 	return cmp.Or(errs...)
@@ -202,7 +197,7 @@ func domainTargets(d domain, dir string) []stubTarget {
 		{"params", filepath.Join(dir, "application", "params.go")},
 		{"model", filepath.Join(dir, "domain", d.File+".go")},
 		{"table", filepath.Join(dir, "infrastructure", "table.go")},
-		{"test", filepath.Join(dir, d.Package+"_test.go")},
+		{"test", d.testFile()},
 	}
 }
 
