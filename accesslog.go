@@ -22,8 +22,8 @@ func (w *statusWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-// accessLog writes one line per request at the debug level of the logger, with its method, path, status, duration
-// and id. The query string is left out, as it can hold secrets. Below the debug level it costs nothing.
+// accessLog writes one line per request at the debug level of the logger, with its method, path, status and
+// duration. The query string is left out, as it can hold secrets. Below the debug level it costs nothing.
 type accessLog struct {
 	logger *slog.Logger
 	next   func(w http.ResponseWriter, r *http.Request)
@@ -43,5 +43,5 @@ func (l accessLog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.next(recorder, r)
 	l.logger.LogAttrs(ctx, slog.LevelDebug, "request", slog.String("method", r.Method),
 		slog.String("path", r.URL.Path), slog.Int("status", recorder.status),
-		slog.Duration("duration", time.Since(start).Round(time.Microsecond)), slog.String("request_id", requestID(r)))
+		slog.Duration("duration", time.Since(start).Round(time.Microsecond)))
 }

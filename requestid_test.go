@@ -2,6 +2,7 @@ package orbel_test
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -10,6 +11,7 @@ import (
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/orbeltest"
+	"github.com/orbelhq/go-framework/problem"
 )
 
 // generatedIDs are the request IDs the API makes: 26 base32 characters.
@@ -119,4 +121,107 @@ func keepsID(t *testing.T, client *orbeltest.Client, id string, kept bool) {
 	if got := client.Get("/health", "X-Request-Id", id).Header.Get("X-Request-Id"); (got == id) != kept {
 		t.Errorf("X-Request-Id %q gives %q, kept = %v", id, got, kept)
 	}
+}
+
+func TestARecordOfAHandlerCarriesTheRequestID(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, logged(versioned(notingRoutes), &log))
+	want(t, client.Post("/v1/notes", nil, "X-Request-Id", "abc-123"), http.StatusNoContent)
+
+	lines := twoLines(t, log.String())
+	holdsAll(t, lines[0], `msg="with context" id=3 request_id=abc-123`)
+	holdsAll(t, lines[1], `msg=without`)
+
+	if strings.Contains(lines[1], "request_id") {
+		t.Errorf("line = %q, want no request id without the context of the request", lines[1])
+	}
+}
+
+// notingRoutes log one record with the context of the request, and one without, at POST /v1/notes, a tool of MCP.
+func notingRoutes(r *orbel.Router, app *orbel.App) {
+	logger := app.Config().Logger
+
+	orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (orbel.None, error) {
+		logger.InfoContext(r.Context(), "with context", slog.Int("id", 3))
+		logger.Info("without")
+
+		return orbel.None{}, nil
+	}).MCP()
+}
+
+func TestARecordOfAToolCallCarriesTheIDOfTheMCPRequest(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, logged(versioned(notingRoutes), &log))
+	id := callTool(client, "post_v1_notes", orbel.JSON{}).Header.Get("X-Request-Id")
+
+	holdsAll(t, twoLines(t, log.String())[0], "request_id="+id)
+}
+
+func TestALoggerWithAttributesOrAGroupKeepsTheRequestID(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, logged(versioned(derivedRoutes), &log))
+	want(t, client.Post("/v1/notes", nil, "X-Request-Id", "abc-123"), http.StatusNoContent)
+
+	lines := twoLines(t, log.String())
+	holdsAll(t, lines[0], "domain=notes request_id=abc-123")
+	holdsAll(t, lines[1], "notes.request_id=abc-123")
+}
+
+// derivedRoutes log with a logger of an attribute, then of a group, at POST /v1/notes.
+func derivedRoutes(r *orbel.Router, app *orbel.App) {
+	logger := app.Config().Logger
+
+	orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (orbel.None, error) {
+		logger.With("domain", "notes").InfoContext(r.Context(), "attribute")
+		logger.WithGroup("notes").InfoContext(r.Context(), "group")
+
+		return orbel.None{}, nil
+	})
+}
+
+func TestTheConfigurationOfAnAppGivesTheRequestIDOnce(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, logged(rebuilt, &log))
+	want(t, client.Post("/v1/notes", nil, "X-Request-Id", "abc-123"), http.StatusNoContent)
+
+	if line := twoLines(t, log.String())[0]; strings.Count(line, "request_id") != 1 {
+		t.Errorf("line = %q, want one request id", line)
+	}
+}
+
+// rebuilt is an API made of the configuration that another one gives.
+func rebuilt(cfg orbel.Config) (*orbel.App, error) {
+	first, err := orbel.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	return versioned(notingRoutes)(first.Config())
+}
+
+func TestEveryServerErrorIsLoggedWithItsRequest(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, logged(versioned(unavailableRoutes), &log))
+	want(t, client.Get("/v1/bare", "X-Request-Id", "bare"), http.StatusServiceUnavailable)
+	want(t, client.Get("/v1/caused", "X-Request-Id", "caused"), http.StatusServiceUnavailable)
+	want(t, client.Get("/v1/missing"), http.StatusNotFound)
+
+	lines := twoLines(t, log.String())
+	holdsAll(t, lines[0], `error="503 Service Unavailable: Closed."`, "method=GET path=/v1/bare request_id=bare")
+	holdsAll(t, lines[1], `error="no disk"`, "path=/v1/caused request_id=caused")
+}
+
+// unavailableRoutes answer 503 without a cause at GET /v1/bare, with one at GET /v1/caused.
+func unavailableRoutes(r *orbel.Router, _ *orbel.App) {
+	orbel.Get(r, "/bare", func(*orbel.Request, orbel.None) (orbel.None, error) {
+		return orbel.None{}, problem.New(http.StatusServiceUnavailable, "Closed.")
+	})
+	orbel.Get(r, "/caused", func(*orbel.Request, orbel.None) (orbel.None, error) {
+		return orbel.None{}, problem.New(http.StatusServiceUnavailable, "Closed.").WithCause(errors.New("no disk"))
+	})
 }

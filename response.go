@@ -104,8 +104,7 @@ func (a *App) writeProblem(w http.ResponseWriter, r *http.Request, failure *prob
 func (a *App) writeEncoded(w http.ResponseWriter, r *http.Request, status int, contentType string, value any) {
 	content, err := json.Marshal(value)
 	if err != nil {
-		a.config.Logger.ErrorContext(r.Context(), "unencodable response", slog.Any("error", err),
-			slog.String("request_id", requestID(r)))
+		a.config.Logger.ErrorContext(r.Context(), "unencodable response", slog.Any("error", err))
 		status, contentType, content = http.StatusInternalServerError, "application/problem+json", []byte(unencodable)
 	}
 
@@ -129,7 +128,7 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	a.writeProblem(w, r, known)
 }
 
-// problemOf is the problem of the error, logged when it is internal or has the cause of a 500.
+// problemOf is the problem of the error, logged when it is a 500 or more.
 func (a *App) problemOf(r *http.Request, err error) *problem.Error {
 	known, ok := toProblem(err)
 	if !ok {
@@ -141,10 +140,10 @@ func (a *App) problemOf(r *http.Request, err error) *problem.Error {
 	return known
 }
 
-// logCause logs the cause of a 500 or more that a handler gave, which the client never reads.
+// logCause logs a 500 or more that a handler gave: its cause, which the client never reads, or itself without one.
 func (a *App) logCause(r *http.Request, known *problem.Error) {
-	if known.Status >= http.StatusInternalServerError && known.Cause != nil {
-		a.logInternal(r, known.Cause)
+	if known.Status >= http.StatusInternalServerError {
+		a.logInternal(r, cmp.Or(known.Cause, error(known)))
 	}
 }
 
@@ -164,7 +163,6 @@ func (a *App) internalProblem(r *http.Request, err error, internal *problem.Erro
 func (a *App) logInternal(r *http.Request, err error) {
 	attrs := []slog.Attr{
 		slog.Any("error", err), slog.String("method", r.Method), slog.String("path", r.URL.Path),
-		slog.String("request_id", requestID(r)),
 	}
 
 	if panicked, ok := errors.AsType[*panicError](err); ok {

@@ -4,7 +4,7 @@
 
 ```text
 App.Run on 127.0.0.1, in debug     → 421 for a Host that is not localhost (serve.go): no DNS rebinding
-net/http → App.ServeHTTP (handler.go): X-Request-Id (requestid.go), one log line per request at the debug level (accesslog.go), default headers
+net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged with the context of the request too (requestid.go), one log line per request at the debug level (accesslog.go), default headers
                                        (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}; the entry points are one table by path
   2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)

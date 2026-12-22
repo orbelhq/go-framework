@@ -48,7 +48,7 @@ type Config struct {
 	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
 	TrustedProxies []netip.Prefix
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
-	// by default.
+	// by default. A record logged with the context of a request carries its request_id.
 	Logger *slog.Logger
 	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
 	RateCounter RateCounter
@@ -228,7 +228,7 @@ func (c Config) withRuntimeDefaults() Config {
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
-	c.Logger = cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
 
 	return c
 }
