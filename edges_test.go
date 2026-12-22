@@ -96,7 +96,7 @@ func TestABodyAboveItsLimitAnswers413(t *testing.T) {
 	large := orbel.JSON{"name": strings.Repeat("a", 1<<20)}
 
 	want(t, client.Post("/v1/users", large), http.StatusRequestEntityTooLarge,
-		body("title", "Content Too Large"), body("detail", "The request body is larger than 1 MB."))
+		body("title", "Content Too Large"), body("detail", "The request body is larger than 131072 bytes."))
 
 	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 11<<20))}
 

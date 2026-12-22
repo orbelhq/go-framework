@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -14,6 +15,15 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/noun"
+	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/problem"
+)
+
+// maxForm is the largest multipart/form-data body read, 10 MB, of which maxFormMemory is kept in memory and the rest in
+// temporary files.
+const (
+	maxForm       = 10 << 20
+	maxFormMemory = 1 << 20
 )
 
 var (
@@ -141,4 +151,46 @@ func removeOnError(folder *os.Root, name string, err error) error {
 	}
 
 	return errors.Join(err, folder.Remove(name))
+}
+
+// readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
+// of each field.
+func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+
+	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
+		return nil, formError(err)
+	}
+
+	input := validation.Cast(r.MultipartForm.Value, rules)
+	maps.Copy(input, firstFiles(r.MultipartForm.File))
+
+	return input, nil
+}
+
+// formError is the 413 of a form beyond 10 MB, the 400 of a form that cannot be read.
+func formError(err error) error {
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
+	}
+
+	return problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
+}
+
+// firstFiles is the first file of each field. A parsed form only lists a field that holds a file.
+func firstFiles(files map[string][]*multipart.FileHeader) map[string]any {
+	first := make(map[string]any, len(files))
+
+	for field, headers := range files {
+		first[field] = headers[0]
+	}
+
+	return first
+}
+
+// removeFiles deletes the temporary files of a multipart form once the handler has returned.
+func removeFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
+	}
 }

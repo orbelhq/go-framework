@@ -16,6 +16,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A JSON body has 128 KiB at most, 1 MB before: `413` beyond. A route that takes more says so with
+  `Route.MaxBody(1 << 20)`. A body or a message of `/mcp` that nests more than 32 arrays or objects answers `400`.
 - `APP_DEBUG` counts only when `APP_ENV` is `local`, `development` or `testing`; any other value ignores it, as
   `production` did.
 - In debug, the API answers localhost and the hosts of `APP_HOSTS` only, whatever its address: a phone of your network

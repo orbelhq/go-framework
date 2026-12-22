@@ -98,7 +98,7 @@ func (a *App) readMessage(w http.ResponseWriter, r *http.Request) ([]byte, error
 		return nil, err
 	}
 
-	return readBody(w, r)
+	return readBody(w, r, maxBody)
 }
 
 // checkSender refuses a message that is not sent as application/json, which a page of another site cannot send
