@@ -16,7 +16,8 @@ Patch releases never need one.
   copy of `console/golangci.yml` of the core, or delete it. Fix what `orbel check` now lists in tests and under
   `// nolint`, `//gosec:disable` or `//line` comments. Generate code that holds the limits, or keep it in a module of
   its own that the project requires as a published version; move the code of a file with a build constraint, of
-  `testdata/`, `vendor/` or a folder replaced in `go.mod`, into the packages of the project.
+  `testdata/`, `vendor/` or a folder replaced in `go.mod`, into the packages of the project, and write in Go the code
+  in C or assembly.
 
 ## From 0.12 to 1.0
 

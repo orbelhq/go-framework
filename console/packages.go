@@ -9,16 +9,29 @@ import (
 	"strings"
 )
 
-// uncheckedPackages are the lines of the packages that the build of the project, tests included, uses and that the
-// steps of ./... do not check: a package of the project that ./... leaves out (testdata, a folder whose name starts
-// with a dot or _, vendor/, an ignore of go.mod), a module replaced by a folder, another module of a workspace. Only
-// the standard library and the module cache, whose checksums go verifies, are outside the project.
-func uncheckedPackages(ctx context.Context) ([]string, error) {
+// projectPackages are the packages of the build of the project, tests included, as go list prints them.
+type projectPackages struct {
+	// matched are the folders of the packages that ./... matches, which the other steps check.
+	matched map[string]bool
+	// unchecked are the lines of the packages that the build uses and ./... does not match: a package of the project
+	// that ./... leaves out (testdata, a folder whose name starts with a dot or _, vendor/, an ignore of go.mod), a
+	// module replaced by a folder, another module of a workspace. Only the standard library and the module cache,
+	// whose checksums go verifies, are outside the project.
+	unchecked []string
+}
+
+// listPackages lists the packages of the build of the project, apart from the standard library.
+func listPackages(ctx context.Context) (projectPackages, error) {
 	cache, cacheErr := goOutput(exec.CommandContext(ctx, "go", "env", "GOMODCACHE"))
 	listed, listErr := goOutput(exec.CommandContext(ctx, "go", "list", "-deps", "-test", "-f",
-		`{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\n"}}{{end}}`, "./..."))
+		`{{if not .Standard}}{{.DepOnly}}{{"\t"}}{{.ImportPath}}{{"\t"}}{{.Dir}}{{"\n"}}{{end}}`, "./..."))
+	packages := projectPackages{matched: map[string]bool{}}
 
-	return outsideCache(listed, strings.TrimSpace(cache)+string(filepath.Separator)), errors.Join(cacheErr, listErr)
+	for line := range strings.Lines(listed) {
+		packages.add(strings.Split(strings.TrimSuffix(line, "\n"), "\t"), strings.TrimSpace(cache)+string(filepath.Separator))
+	}
+
+	return packages, errors.Join(cacheErr, listErr)
 }
 
 // goOutput is the standard output of the go command, or its error with its standard error.
@@ -35,25 +48,19 @@ func goOutput(process *exec.Cmd) (string, error) {
 	return string(output), nil
 }
 
-// outsideCache are the lines of the listed packages, an import path and a folder each, whose folder is not in the
-// module cache.
-func outsideCache(listed, cache string) []string {
-	var found []string
+// add adds a listed package, its fields "false|true", import path and folder: a matched one, or one that the build
+// uses outside the module cache.
+func (p *projectPackages) add(fields []string, cache string) {
+	depOnly, importPath, dir := fields[0] == "true", fields[1], fields[2]
 
-	for line := range strings.Lines(listed) {
-		found = append(found, uncheckedLine(strings.TrimSpace(line), cache)...)
+	if !depOnly {
+		p.matched[dir] = true
+
+		return
 	}
 
-	return found
-}
-
-// uncheckedLine is the line of a listed package whose folder is not in the module cache, none otherwise.
-func uncheckedLine(listed, cache string) []string {
-	importPath, dir, _ := strings.Cut(listed, "\t")
-	if strings.HasPrefix(dir, cache) {
-		return nil
+	if !strings.HasPrefix(dir, cache) {
+		p.unchecked = append(p.unchecked, importPath+": the build uses this package, which the other steps do not "+
+			"check: move it into the packages of the project, or require a published module")
 	}
-
-	return []string{importPath + ": the build uses this package, which the other steps do not check: move it " +
-		"into the packages of the project, or require a published module"}
 }

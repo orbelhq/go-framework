@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,28 +20,77 @@ type dirWalker struct {
 	source   fs.FS
 	files    *token.FileSet
 	findings []Finding
+	// packages tells, by folder of the rooted tree, whether it holds a Go file.
+	packages map[string]bool
 }
 
-// visit checks a Go file of the walk, and skips the folders that the go command ignores below the root.
+// visit checks a file of the walk, a path of the rooted tree, and skips the folders that the go command ignores below
+// the root.
 func (d *dirWalker) visit(path string, entry fs.DirEntry, err error) error {
 	if err != nil || d.skips(path, entry) {
 		return errorOrSkip(err)
 	}
 
-	return d.checkGoFile(path)
+	return d.checkFile(path, entry)
 }
 
 // skips tells whether the walk leaves out the entry: the root is always walked, whatever its name.
 func (d *dirWalker) skips(path string, entry fs.DirEntry) bool {
-	return path != d.root && skipped(entry)
+	return path != "." && skipped(entry)
 }
 
-func (d *dirWalker) checkGoFile(path string) error {
-	if !strings.HasSuffix(path, ".go") {
+func (d *dirWalker) checkFile(path string, entry fs.DirEntry) error {
+	if entry.IsDir() {
 		return nil
 	}
 
-	file, err := d.parse(path)
+	return d.checkSource(path, filepath.Join(d.root, filepath.FromSlash(path)))
+}
+
+// checkSource checks a file whose name is the absolute name of path: a Go file, or a source in another language that
+// the build compiles.
+func (d *dirWalker) checkSource(path, name string) error {
+	if !slices.Contains(foreignSources, filepath.Ext(path)) {
+		return d.checkGoFile(path, name)
+	}
+
+	compiled, err := d.inPackage(path)
+	if compiled {
+		d.findings = append(d.findings, Finding{Position: token.Position{Filename: name}, Rule: "build",
+			Message: "the build compiles this file, which no step checks: write its code in Go"})
+	}
+
+	return err
+}
+
+// inPackage tells whether the folder of the file holds a Go file, which makes it a package that the build compiles
+// the file into.
+func (d *dirWalker) inPackage(path string) (bool, error) {
+	dir := pathpkg.Dir(path)
+	if holds, known := d.packages[dir]; known {
+		return holds, nil
+	}
+
+	entries, err := fs.ReadDir(d.source, dir)
+	d.packages[dir] = slices.ContainsFunc(entries, isGoFile)
+
+	return d.packages[dir], err
+}
+
+func isGoFile(entry fs.DirEntry) bool {
+	return !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go")
+}
+
+// foreignSources are the extensions of the files in other languages that the go command compiles into a package.
+var foreignSources = []string{".c", ".cc", ".cpp", ".cxx", ".m", ".h", ".hh", ".hpp", ".hxx", ".f", ".F", ".for",
+	".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso"}
+
+func (d *dirWalker) checkGoFile(path, name string) error {
+	if filepath.Ext(path) != ".go" {
+		return nil
+	}
+
+	file, err := d.parse(path, name)
 	if err != nil {
 		return err
 	}
@@ -51,10 +101,10 @@ func (d *dirWalker) checkGoFile(path string) error {
 }
 
 // parse reads the Go file at path, and whether the build of this platform takes it.
-func (d *dirWalker) parse(path string) (goFile, error) {
-	source, readErr := fs.ReadFile(d.source, filepath.ToSlash(strings.TrimPrefix(path, d.root+string(filepath.Separator))))
-	syntax, parseErr := parser.ParseFile(d.files, path, source, parser.SkipObjectResolution|parser.ParseComments)
-	built, buildErr := everyBuildTakes(path)
+func (d *dirWalker) parse(path, name string) (goFile, error) {
+	source, readErr := fs.ReadFile(d.source, path)
+	syntax, parseErr := parser.ParseFile(d.files, name, source, parser.SkipObjectResolution|parser.ParseComments)
+	built, buildErr := everyBuildTakes(filepath.Split(name))
 
 	return goFile{source, syntax, built}, errors.Join(readErr, parseErr, buildErr)
 }
@@ -68,11 +118,13 @@ var raceBuild = func() build.Context {
 }()
 
 // everyBuildTakes tells whether both the build and the race build of this platform take the file.
-func everyBuildTakes(path string) (bool, error) {
-	built, err := build.Default.MatchFile(filepath.Dir(path), filepath.Base(path))
-	raced, raceErr := raceBuild.MatchFile(filepath.Dir(path), filepath.Base(path))
+func everyBuildTakes(dir, name string) (bool, error) {
+	built, err := build.Default.MatchFile(dir, name)
+	if err != nil || !built {
+		return false, err
+	}
 
-	return built && raced, errors.Join(err, raceErr)
+	return raceBuild.MatchFile(dir, name)
 }
 
 // goFile is a Go file of the walk: its source, its syntax, and whether the builds of this platform take it.
@@ -96,7 +148,8 @@ var fileRules = []fileRule{
 	{onOlderGo, "build", "a build constraint on a version of Go checks the file as that version of the language: " +
 		"drop it"},
 	{generated, "directive", "a generated file is not linted: generate code that holds the limits, or keep it in a " +
-		"module of its own that the project requires"},
+		"published module that the project requires"},
+	{usesC, "build", "code in C, which no step checks: write it in Go"},
 }
 
 // findingsOf are the findings of the file, in the order of its source.
@@ -136,7 +189,7 @@ func leftOut(file goFile) bool {
 }
 
 // generatedLine is a line that marks a file as generated, for the linters that read every line of the source.
-var generatedLine = regexp.MustCompile(`(?m)^// (Code generated .* DO NOT EDIT\.|Created by cgo - DO NOT EDIT)\r?$`)
+var generatedLine = regexp.MustCompile(`(?m)^// (Code generated (.* )?DO NOT EDIT\.|Created by cgo - DO NOT EDIT)\r?$`)
 
 // generated tells whether a linter skips the file as generated: a marking line anywhere in its source, or a first
 // comment that speaks of generated code.
@@ -158,4 +211,13 @@ func speaksOfGeneratedCode(comments []*ast.CommentGroup) bool {
 // onOlderGo tells whether a build constraint of the file sets the version of Go that it is checked with.
 func onOlderGo(file goFile) bool {
 	return file.syntax.GoVersion != ""
+}
+
+// usesC tells whether the file imports "C", whose comment holds code in C that cgo compiles.
+func usesC(file goFile) bool {
+	return slices.ContainsFunc(file.syntax.Imports, isC)
+}
+
+func isC(spec *ast.ImportSpec) bool {
+	return spec.Path.Value == `"C"`
 }

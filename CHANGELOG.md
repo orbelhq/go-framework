@@ -65,11 +65,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   out (`//go:build production`, `_darwin.go` on Linux), which no step checked while a build with its tags compiles
   it, and a build constraint on a version of Go (`//go:build go1.21`), which checks the file as that older Go.
 - The strict step refuses the code that the build compiles and no step checks: a package that the build uses and
-  `./...` does not match (under `testdata/`, `vendor/` or a folder starting with `.` or `_`, an `ignore` of `go.mod`,
-  a module replaced by a folder, another module of a workspace), whatever is not the standard library or in the module
-  cache; a Go file under a folder starting with `.` or `_`, under `vendor/` or in a module of its own below the
-  project, and a `main` package under `testdata/`, which a Dockerfile could build; a file that `go test -race` leaves
-  out (`//go:build !race`).
+  `./...` does not match (under `testdata/`, `./vendor/` or a folder starting with `.` or `_`, an `ignore` of
+  `go.mod`, a module replaced by a folder, another module of a workspace), whatever is not the standard library or in
+  the module cache; a `main` package whose folder `./...` does not match (the same folders, or a module of its own
+  below the project), which a Dockerfile could build; a file that `go test -race` leaves out (`//go:build !race`);
+  code in C, C++, Objective-C, Fortran, SWIG or assembly, and `.syso` objects, in a file that imports `"C"` or in a
+  file of a package that the go command compiles.
 - The strict step refuses the directives that the linters obey and it did not see: `// nolint` with spaces or more
   slashes, `//gosec:disable`, `//gocognit:ignore`, and the `//line` and `/*line` directives, which hid findings of
   revive; it reports a finding where the file has it, whatever a line directive says. gosec ignores its own

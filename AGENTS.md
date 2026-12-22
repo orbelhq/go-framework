@@ -31,7 +31,7 @@ such as 022: they compare the modes of the generated sources with those of an ed
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
 | Imports against the layers of a domain (`interfaces`, `application`, `domain`, `infrastructure`), or past the façade of another one | 0 | `internal/strictlint` |
 | Linter directives (`//nolint` and `// nolint`, `//lint:ignore`, `revive:disable`, `//gocognit:ignore`, the nosec marker and `//gosec:disable` of gosec, `//line`), and generated markers | 0 | `internal/strictlint` |
-| Files that the build of the platform leaves out (build constraint, name prefix or suffix) or checks as an older Go (`//go:build go1.21`) | 0 | `internal/strictlint` |
+| Files that the build of the platform leaves out (build constraint, name prefix or suffix) or checks as an older Go (`//go:build go1.21`), code in C, C++, Objective-C, Fortran, SWIG or assembly, and `.syso` objects, in a package | 0 | `internal/strictlint` |
 | Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
 | Tokens of a duplicated block | 150 | golangci-lint `dupl` |
@@ -41,8 +41,10 @@ continues its `if` and does not nest.
 
 ## Never (blocking: `make check`)
 
-- Add `//nolint` (or `// nolint`), `#nosec`, `//gosec:disable`, `//lint:ignore`, `revive:disable` or a `//line`
-  directive, an exclusion to `.golangci.yml` or to `console/golangci.yml`, or raise a limit.
+- Add `//nolint` (or `// nolint`), `#nosec`, `//gosec:disable`, `//lint:ignore` or `//lint:file-ignore`,
+  `revive:disable`, `//gocognit:ignore` or a `//line` directive, a generated marker, a build constraint that leaves
+  the file out of the build or sets a version of Go, code in C, C++, Objective-C, Fortran, SWIG or assembly or a
+  `.syso` object in a package, an exclusion to `.golangci.yml` or to `console/golangci.yml`, or raise a limit.
 - Add a `t.Skip` (only a test that needs a non-root user skips as root).
 - Write code whose only purpose is to quiet a linter (such as a `filepath.Clean` before a read): fix the cause.
 
