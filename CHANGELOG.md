@@ -66,6 +66,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The rules of `orbel check` keep HTTP out of the application, domain and infrastructure layers of a domain, the
+  folders that `orbel make resource` writes. They guarded `internal/<domain>/*.go`, the layout of 1.0.
 - A nil value in the filter of `Paginate` or `First`, such as a nil `ParentID *int`, finds the rows without a value on
   a SQL table too (`IS NULL`): it found them on a JSON table, and none in a database.
 - Rows of the same value in a descending sort, `store.SortBy("-name")`, follow their ids on a JSON table too, as on a SQL
