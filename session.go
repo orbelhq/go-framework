@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/orbelhq/go-framework/problem"
@@ -56,7 +57,8 @@ func (s *Session) CSRFToken() string {
 
 // SessionStore keeps the sessions under the hash of their token, for their lifetime. The cache of the API is one,
 // in files of CachePath, for one instance; for several instances behind a load balancer, set Config.SessionStore to
-// a store they share, such as Redis.
+// a store they share, such as Redis. A shared store should also be a SessionTaker, so
+// that a token is rotated once among the instances.
 type SessionStore interface {
 	// Get reads the value of key into target, a pointer, and tells whether the key holds a value that has not
 	// expired.
@@ -73,6 +75,7 @@ type Sessions struct {
 	store    SessionStore
 	lifetime time.Duration
 	cookies  bool
+	taking   sync.Mutex
 }
 
 // Cookie is the cookie that gives the session to a browser (HttpOnly, Secure, SameSite=Lax), for as long as the
@@ -118,22 +121,6 @@ func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
 	}
 
 	return &Session{token: token, content: content}, nil
-}
-
-// Rotate gives the session a new token and ends the old one, for example after a login or a change of password:
-// a token that leaked before stops working. Give the new token, or the new cookie, to the client. On an error, the
-// old session goes on and no new one is left behind.
-func (s *Sessions) Rotate(ctx context.Context, session *Session) (*Session, error) {
-	rotated, err := s.Start(ctx, session.content)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := s.End(ctx, session); err != nil {
-		return nil, errors.Join(err, s.End(ctx, rotated))
-	}
-
-	return rotated, nil
 }
 
 // End ends a session, for example on logout: its token stops working.

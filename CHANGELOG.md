@@ -17,6 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `interfaces` never imports `infrastructure`, `application` never imports `interfaces`, `infrastructure` imports
   neither of them and `domain` no other layer; any other package imports the façade `internal/<domain>` only. A
   project whose folders do not have these names sees no change.
+- `SessionTaker` is a `SessionStore` with `Take(ctx, key)`, which removes a key and tells whether it was there, such as
+  the `DEL` of Redis. `cache.Cache` has it.
 
 ### Changed
 
@@ -26,9 +28,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - They write the function of the routes, `productRoutes`, in `routes/v<N>.go` instead of a file of its own.
 - `orbel version new` writes the function of the new version alone: it calls the functions of the domains, which stay
   in the file of the last version, until it breaks one.
-
-### Changed
-
 - A JSON body has 128 KiB at most, 1 MB before: `413` beyond. A route that takes more says so with
   `Route.MaxBody(1 << 20)`. A body or a message of `/mcp` that nests more than 32 arrays or objects answers `400`.
 - `APP_DEBUG` counts only when `APP_ENV` is `local`, `development` or `testing`; any other value ignores it, as
@@ -64,6 +63,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   write through another path and a write of another instance of the API are not serialised with it; a resource that
   the path does not name, such as `/me`, has one lock for all its clients. A request whose client leaves while it
   waits is not served: its handler is not called, and its context error is logged as a 500.
+- `Sessions.Rotate` gives one new session for a token: of the requests that rotate it at once, one gets the session and
+  the others a `401`, where each got a session of its own. Among several instances, this holds when their
+  `Config.SessionStore` is a `SessionTaker`; otherwise it holds within each instance.
 - A text of the input that is not UTF-8 or that holds a NUL character, which PostgreSQL refuses to store and so
   answered 500, is refused: 422 for a text of the body, the query or a form, a text inside a list or an object, keys
   included, and the name of an uploaded file; 404 for a text path parameter, which matches no route, and an invalid

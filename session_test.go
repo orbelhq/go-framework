@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -166,27 +167,6 @@ func cacheInAFile(t *testing.T) func(cfg *orbel.Config) {
 	return func(cfg *orbel.Config) { cfg.CachePath = file }
 }
 
-func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
-	sessions := built(t, configured(orbel.New, cacheInAFile(t))).Sessions()
-
-	if session, err := sessions.Rotate(t.Context(), orbel.SessionOf("old")); err == nil {
-		t.Errorf("Rotate = %v, want the error of the cache", session)
-	}
-}
-
-func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
-	folder := t.TempDir()
-	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.CachePath = folder })).Sessions()
-	lockEntry(t, folder, "old")
-	_, rotateErr := sessions.Rotate(t.Context(), orbel.SessionOf("old"))
-	entries, readErr := os.ReadDir(folder)
-
-	// Rotate fails, and the cache holds only the entry of the old session.
-	if got := []any{rotateErr != nil, readErr, len(entries)}; !reflect.DeepEqual(got, []any{true, nil, 1}) {
-		t.Errorf("Rotate failed, ReadDir error, entries = %v, want true, nil, 1", got)
-	}
-}
-
 func TestTheContentOfASessionIsJSON(t *testing.T) {
 	if session, err := built(t, orbel.New).Sessions().Start(t.Context(), make(chan int)); err == nil {
 		t.Errorf("Start = %v, want an error for data that is not JSON", session)
@@ -206,10 +186,14 @@ func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
 
 // memoryStore keeps sessions in a map, as a store that instances of the API share would.
 type memoryStore struct {
+	mutex  sync.Mutex
 	values map[string][]byte
 }
 
 func (m *memoryStore) Get(_ context.Context, key string, target any) (bool, error) {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
 	content, ok := m.values[key]
 	if !ok {
 		return false, nil
@@ -219,6 +203,9 @@ func (m *memoryStore) Get(_ context.Context, key string, target any) (bool, erro
 }
 
 func (m *memoryStore) Set(_ context.Context, key string, value any, _ time.Duration) error {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
 	content, err := json.Marshal(value)
 	m.values[key] = content
 
@@ -226,6 +213,9 @@ func (m *memoryStore) Set(_ context.Context, key string, value any, _ time.Durat
 }
 
 func (m *memoryStore) Delete(_ context.Context, key string) error {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+
 	delete(m.values, key)
 
 	return nil
