@@ -26,12 +26,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
   its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
   `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.
+- `orbel check` keeps the storage of a domain in its `infrastructure` layer (rule `layers`): the three other layers
+  never import `database/sql` or `database`, nor build a table with `store.NewTable`, and `domain` never imports
+  `store`. Tests are free, and the façade is not checked.
 
 ### Fixed
 
 - An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
   `New` opens for any `DATABASE_URL` had no limit. `database.Open` alone keeps the pool of `database/sql`.
 - `New` stops with an error when the database does not answer within 10 seconds, where it could wait without end.
+- A value stored in the cache for a negative time, such as the time left until a past date, has expired. It was kept
+  forever.
+- `min` and `max` on an object count its entries, as the OpenAPI document said. They were not checked.
 
 ## [1.1.0] - 2026-12-22
 

@@ -69,7 +69,8 @@ type Field struct {
 	Format   Format
 	// Required refuses a missing or empty value; Nullable takes null; Lowercase stores the text in lowercase.
 	Required, Nullable, Lowercase bool
-	// Min and Max bound the length of a text, the value of a number, the count of an array or the KB of a file.
+	// Min and Max bound the length of a text, the value of a number, the count of an array or of an
+	// object, or the KB of a file.
 	Min, Max *float64
 	// OneOf lists the values the field takes, when it is set.
 	OneOf []string

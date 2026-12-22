@@ -60,6 +60,16 @@ func TestAnExpiredValueIsNotTaken(t *testing.T) {
 	}
 }
 
+func TestAValueStoredUntilAPastDateHasExpired(t *testing.T) {
+	store := cache.New(t.TempDir())
+	set(t, store, "user:1", "Ada", 0)
+	set(t, store, "user:1", "Grace", -time.Second)
+
+	if got := read[string](t.Context(), store, "user:1"); !reflect.DeepEqual(got, missing[string]()) {
+		t.Errorf("a value stored for -1s = %v, want it missing", got)
+	}
+}
+
 func TestAnUnreadableValueIsNotTaken(t *testing.T) {
 	dir := t.TempDir()
 	hash := sha256.Sum256([]byte("user:1"))

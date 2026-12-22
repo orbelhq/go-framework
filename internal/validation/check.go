@@ -169,13 +169,22 @@ func measure(value any) (float64, string, bool) {
 	return measureValue(value)
 }
 
-// measureValue is the length of a string, the count of an array, the value of a number.
+// measureValue is the length of a string, the count of an array or of an object, the value of a number.
 func measureValue(value any) (float64, string, bool) {
+	if text, isText := value.(string); isText {
+		return float64(utf8.RuneCountInString(text)), "characters", true
+	}
+
+	return measureCount(value)
+}
+
+// measureCount is the count of an array or of an object, the value of a number.
+func measureCount(value any) (float64, string, bool) {
 	switch typed := value.(type) {
-	case string:
-		return float64(utf8.RuneCountInString(typed)), "characters", true
 	case []any:
 		return float64(len(typed)), "items", true
+	case map[string]any:
+		return float64(len(typed)), "entries", true
 	}
 
 	size, ok := number(value)

@@ -6,13 +6,21 @@ Patch releases never need one.
 ## From 1.1 to 1.2
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
-unless a handler holds a connection of its own while it calls the store or validates: see below.
+unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
+reaches the storage, or the cache gets a negative `ttl`: see below.
 
 The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
 `DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
 server. A handler must not hold a connection, an open `*sql.Rows` or a transaction of its own, while the store or the
 `unique` and `exists` rules ask for another one: once the pool is full, those requests wait for each other.
 `New` also stops when the database does not answer within 10 seconds, where 1.1 waited: start the database first.
+
+The code of a domain, and the cache, may also have to change:
+
+- `orbel check` refuses the storage outside the infrastructure layer of a domain. Move to
+  `internal/<domain>/infrastructure` the code of the three other layers that imports `database/sql` or `database` or
+  that calls `store.NewTable`, and the code of `domain` that imports `store`.
+- A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
 `orbel make resource` and `orbel make api` write the test of a new domain in
 `tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of
