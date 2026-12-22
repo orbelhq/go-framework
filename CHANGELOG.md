@@ -26,15 +26,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - The `routes` field of `orbel make resource -json` is the name of the function of the routes, `productRoutes`, which
-  the version lists, instead of its call, `productRoutes(r, app)`.
+  the version lists or calls, instead of its call, `productRoutes(r, app)`.
 - `orbel make resource` and `orbel make api` write a domain with its façade `internal/products/products.go` and four
   layers: `interfaces` (handlers, response, HTTP tests), `application` (service, params), `domain` (model) and
   `infrastructure` (table). The existing domains of a project keep working as they are.
-- They write the function of the routes, `productRoutes`, in `routes/<package>.go`, and add it to the list
-  `v<N>Routes` of the version, which `V<N>` runs: a version of 50 domains stays within the limits of `orbel check`. A
-  new version of `make api` gets the list, and `version new` copies and renames it. A version without the list gets
-  the call at the end of `V<N>`, as before. `make resource` refuses a model whose `routes/<package>.go` exists, before
-  it writes anything, and a model named as a version, `V2`.
+- They write the function of the routes, `productRoutes`, in `routes/<package>.go` (`routes/orderitems.go`, where 1.0
+  wrote `routes/order_items.go`, whose name could end in `_test` or `_linux`), and add it to the list `v<N>Routes` of
+  the version, which `V<N>` runs: a version of 50 domains stays within the limits of `orbel check`. A new version of
+  `make api` gets the list, and `version new` copies and renames it. A version without the list gets the call at the end
+  of `V<N>`, as before. `make resource` and `make api` refuse a domain whose `routes/<package>.go` exists, before they
+  write anything, and `make resource` a model named as a version, `V2`.
 - `orbel version new` writes the function of the new version and its list alone: it calls the functions of the
   domains, in their files, until it breaks one.
 - A JSON body has 128 KiB at most, 1 MB before: `413` beyond. A route that takes more says so with
@@ -69,6 +70,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a SQL table too (`IS NULL`): it found them on a JSON table, and none in a database.
 - Rows of the same value in a descending sort, `store.SortBy("-name")`, follow their ids on a JSON table too, as on a SQL
   table: it reversed them.
+- `orbel make api` and `orbel make resource` make every change of a domain before they write one: a version that
+  cannot take the domain, or a `routes/<package>.go` that exists, even as a link, leaves the project as it was. They
+  wrote the line of a new version in `routes/api.go`, and the domains before it, then stopped.
+- `orbel version new` leaves no `routes/v<N+1>.go` behind when `routes/api.go` has no `app.Version` line.
 - An array field of an input read from the query string or a multipart form takes each value of its repeated key,
   cast to the type of its elements, text, a signed integer, a float or a boolean: `?tags=a&tags=b` gives
   `["a", "b"]`, `?ids=1&ids=2` gives `[1, 2]` to an `[]int`, `?tags=` the empty array. It answered `422` whatever

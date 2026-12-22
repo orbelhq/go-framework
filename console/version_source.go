@@ -1,34 +1,45 @@
 package console
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // majorVersion is the last element of the path of a module from its version 2 on: example.com/clock/v2.
 var majorVersion = regexp.MustCompile(`/v\d+$`)
 
-// nextVersionSource is the code of version N+1: the function VN of routes/vN.go and its list of domains, renamed. The
+// nextVersionCode is the code of version N+1: the function VN of routes/vN.go and its list of domains, renamed. The
 // functions of the domains stay in their files, where the new version calls them until it breaks one: a package
 // declares a function once.
-func (p project) nextVersionSource(last int) (*goSource, error) {
-	source, err := p.readSource(fmt.Sprintf("routes/v%d.go", last))
+func (p project) nextVersionCode(last int) ([]byte, error) {
+	source, err := p.readSource(versionRoutesFile(last))
 	if err != nil {
 		return nil, err
 	}
 
-	return source, source.renameVersion(last)
+	return renamedCode(source, last)
+}
+
+// renamedCode is the code of the version renamed from last to the next.
+func renamedCode(source *goSource, last int) ([]byte, error) {
+	if err := source.renameVersion(last); err != nil {
+		return nil, err
+	}
+
+	return source.source()
 }
 
 // renameVersion keeps the function VN alone, renames it and every use of it VN+1, and in its documentation the words
 // VN, version N and /vN.
 func (s *goSource) renameVersion(last int) error {
-	function := s.function(fmt.Sprintf("V%d", last))
+	function := s.function(versionFunction(last))
 	if function == nil {
 		return fmt.Errorf("%s has no func V%d", s.name, last)
 	}
@@ -43,19 +54,19 @@ func (s *goSource) renameVersion(last int) error {
 
 // renameFunction renames the function VN and every use of it VN+1, and the words of its documentation.
 func (s *goSource) renameFunction(function *ast.FuncDecl, last int) {
-	s.renameAll(function.Name.Name, fmt.Sprintf("V%d", last+1))
+	s.renameAll(function.Name.Name, versionFunction(last+1))
 	s.renameDoc(function.Doc, last)
 }
 
 // renameList renames the list of the routes of the domains of version N, if any, and the words of its documentation.
 func (s *goSource) renameList(last int) {
-	spec := s.listSpec(domainList(last))
+	spec, decl := s.variable(domainList(last))
 	if spec == nil {
 		return
 	}
 
 	s.renameAll(domainList(last), domainList(last+1))
-	s.renameDoc(s.listDoc(spec), last)
+	s.renameDoc(cmp.Or(spec.Doc, decl.Doc), last)
 }
 
 // removeFunctionsBut removes the functions of the file and their documentation, except this one.
@@ -163,15 +174,25 @@ func (s *goSource) rename(node ast.Node, name, next string) bool {
 	return true
 }
 
-// renameDoc moves the version of the documentation from last to the next: V1, v1, version 1, /v1 and v1Routes.
+// renameDoc moves the version of the documentation from last to the next: V1, v1, /v1, version 1 and v1Routes.
 func (s *goSource) renameDoc(doc *ast.CommentGroup, last int) {
 	if doc == nil {
 		return
 	}
 
-	words := regexp.MustCompile(fmt.Sprintf(`(\bV|\bv|\bversion |/v)%d(Routes)?\b`, last))
+	words := regexp.MustCompile(fmt.Sprintf(`(\bV|\bv|\bversion |/v)%d\b(\.\d)?|\b%s\b`, last, domainList(last)))
+	rename := func(word string) string { return renamedWord(word, last) }
 
 	for _, comment := range doc.List {
-		s.replace(comment, words.ReplaceAllString(comment.Text, fmt.Sprintf("${1}%d${2}", last+1)))
+		s.replace(comment, words.ReplaceAllStringFunc(comment.Text, rename))
 	}
+}
+
+// renamedWord is the word with the next version, or as it is when it names a release, V1.2 or version 1.4.
+func renamedWord(word string, last int) string {
+	if strings.Contains(word, ".") {
+		return word
+	}
+
+	return strings.Replace(word, strconv.Itoa(last), strconv.Itoa(last+1), 1)
 }
