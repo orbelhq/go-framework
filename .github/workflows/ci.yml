@@ -32,8 +32,8 @@ jobs:
           go-version: ${{ matrix.go }}
 
       # The same targets as `make check` on a laptop; the tests include the strictlint gate (internal/strictlint).
-      - name: Style, vet and tests
-        run: make style vet test
+      - name: Style, vet, tests and platform
+        run: make style vet test platform
 
   servers:
     name: Database servers

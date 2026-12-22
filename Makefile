@@ -3,9 +3,9 @@
 BASE ?= origin/1.x
 GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
-.PHONY: check style vet guard lint modern vuln test cover hooks
+.PHONY: check style vet guard lint modern vuln test platform cover hooks
 
-check: style vet guard lint modern vuln test cover
+check: style vet guard lint modern vuln test platform cover
 
 style:
 	@test -z "$$(gofmt -l .)" || { gofmt -l .; exit 1; }
@@ -30,6 +30,10 @@ vuln:
 
 test:
 	go test -race ./...
+
+platform:
+	@GOARCH=386 go build ./store 2>&1 | grep -q 'strconv.IntSize - 64' \
+		|| { echo "The build must stop on a 32-bit platform"; exit 1; }
 
 cover:
 	go test -coverpkg=./... -coverprofile=coverage.out ./...

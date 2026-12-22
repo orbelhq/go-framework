@@ -10,6 +10,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A `Throttle` of `app.Use` counts a tool call of `POST /mcp` once: the call runs through the middlewares of
   `app.Use` again, in the context of the `/mcp` request that the Throttle already counted. A Throttle on the route
   of the tool still counts each call.
+- The build stops on a 32-bit platform (386, arm…), which Orbel never supported, instead of truncating an id or an
+  integer of a table past 2^31: a table keeps the integers of the database as an int of 64 bits.
 
 ## [1.0.0] - 2026-12-21
 

@@ -86,7 +86,7 @@ Every release is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Requirements
 
-Go 1.26.12 or later (the first 1.26 release without a known vulnerability of the standard library). No other dependency, except the driver of your database when you use one.
+Go 1.26.12 or later (the first 1.26 release without a known vulnerability of the standard library), on a 64-bit platform (amd64, arm64…): a table keeps the integers of the database as an int of 64 bits, so the build stops on a 32-bit one. No other dependency, except the driver of your database when you use one.
 
 ## Versions and Support
 
