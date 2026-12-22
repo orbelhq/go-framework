@@ -42,6 +42,8 @@ type rowTable interface {
 	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row; a delete that a
 	// foreign key refuses is ErrConflict.
 	Delete(ctx context.Context, id int) (bool, error)
+	// Unique tells whether no other row than id holds the value in the column: the unique rule.
+	Unique(ctx context.Context, column string, value any, id int) (bool, error)
 }
 
 // window is the part of the matching rows that Select returns: at most limit rows, after offset ones.
@@ -52,9 +54,10 @@ type window struct {
 
 // jsonTable is a table stored in a JSON file: enough to prototype without a database.
 type jsonTable struct {
-	dir  string
-	name string
-	lock *sync.Mutex
+	dir    string
+	name   string
+	lock   *sync.Mutex
+	unique uniqueColumns
 }
 
 // Find returns the row, or nil when it does not exist.
@@ -117,14 +120,15 @@ func (t jsonTable) locked(ctx context.Context) (map[int]record, error) {
 	return t.read(ctx)
 }
 
-// Insert stores a new row and returns it with its id.
+// Insert stores a new row and returns it with its id, or ErrConflict when another row holds one of its values that the
+// unique rule checks.
 func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
 	rows, err := t.read(ctx)
 
-	if err != nil {
+	if err := cmp.Or(err, t.conflictOf(rows, values, 0)); err != nil {
 		return nil, err
 	}
 
@@ -139,7 +143,8 @@ func nextID(rows map[int]record) int {
 	return slices.Max(append(slices.Collect(maps.Keys(rows)), 0)) + 1
 }
 
-// Update changes the given fields of a row and returns the row, or nil when it does not exist.
+// Update changes the given fields of a row and returns the row, or nil when it does not exist, or ErrConflict when
+// another row holds one of its values that the unique rule checks.
 func (t jsonTable) Update(ctx context.Context, id int, values record) (record, error) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
@@ -147,6 +152,15 @@ func (t jsonTable) Update(ctx context.Context, id int, values record) (record, e
 	rows, err := t.read(ctx)
 
 	if err != nil || rows[id] == nil {
+		return nil, err
+	}
+
+	return t.change(rows, id, values)
+}
+
+// change writes the values to the row of id, unless another row holds one of them that the unique rule checks.
+func (t jsonTable) change(rows map[int]record, id int, values record) (record, error) {
+	if err := t.conflictOf(rows, values, id); err != nil {
 		return nil, err
 	}
 

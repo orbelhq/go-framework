@@ -15,8 +15,8 @@ import (
 type Errors map[string][]string
 
 // Unique tells whether no other row than id holds the value in the column of the table, for unique=users. It reads
-// the storage before the handler writes: two requests at once can both pass, so give the column a UNIQUE constraint
-// in its migration.
+// the storage before the handler writes: two requests at once can both pass. A JSON table then refuses the later
+// write; on a SQL table, give the column a UNIQUE constraint in its migration.
 type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
 
 // Exists tells whether the table holds a row of that id, for exists=venues.

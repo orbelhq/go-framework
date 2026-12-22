@@ -13,6 +13,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A JSON table refuses a create or an update of a value that another row holds in a column that a `unique` rule
+  checks: two requests at once both passed the rule, and both rows were stored. The later write is
+  `store.ErrConflict` (409), as with a UNIQUE index of SQL. A column is known from the first check of its rule in the
+  process, so a write made before it, such as a seed, is not refused; nil and "" are never taken on a write, and the
+  value of a deleted row is free again.
 - A table keeps a whole number that an int cannot hold, such as a `uint64` beyond the largest int or a `*big.Int`,
   with its exact digits: it was written as a float64, so 18446744073709551615 became 18446744073709552000, or 2^63 + 1
   became 2^63 in a MySQL BIGINT UNSIGNED. A JSON table finds, filters and sorts it exactly. A SQL table writes its
