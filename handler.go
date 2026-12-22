@@ -55,10 +55,13 @@ func isAbort(value any) bool {
 	return ok && errors.Is(err, http.ErrAbortHandler)
 }
 
+// healthPath is the path of the health check.
+const healthPath = "/health"
+
 // builtins are the entry points of the framework by path, answered to GET and HEAD before the middlewares and the
 // routes: /health, and in debug /openapi.json and the /docs page with its files.
 func (a *App) builtins() map[string]http.HandlerFunc {
-	entries := map[string]http.HandlerFunc{"/health": a.serveHealth}
+	entries := map[string]http.HandlerFunc{healthPath: a.serveHealth}
 
 	if a.config.Debug {
 		maps.Copy(entries, a.debugEntries())
@@ -78,7 +81,19 @@ func (a *App) debugEntries() map[string]http.HandlerFunc {
 	return entries
 }
 
+// dispatch answers a request to a host of the API, and refuses another one.
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
+	if a.refusesHost(r) {
+		a.serveMisdirected(w, r)
+
+		return
+	}
+
+	a.serveHosted(w, r)
+}
+
+// serveHosted gives the request to an entry point of the framework, or to the routes.
+func (a *App) serveHosted(w http.ResponseWriter, r *http.Request) {
 	if entry, ok := a.entries[r.URL.Path]; ok && isReadMethod(r.Method) {
 		entry(w, r)
 

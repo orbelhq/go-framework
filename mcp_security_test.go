@@ -19,8 +19,17 @@ func TestTheMCPEndpointOnlyTakesJSONFromItsOwnOrigin(t *testing.T) {
 	want(t, client.Post("/mcp", ping, "Origin", "https://evil.example"), http.StatusForbidden,
 		body("detail", "MCP messages from another origin are refused."))
 	want(t, client.Post("/mcp", ping, "Origin", "null"), http.StatusForbidden)
-	want(t, client.Post("/mcp", ping, "Origin", "http://example.com"), http.StatusOK, body("result", orbel.JSON{}))
+	want(t, client.Post("/mcp", ping, "Origin", "http://localhost"), http.StatusOK, body("result", orbel.JSON{}))
 	want(t, client.Post("/mcp", ping, "Content-Type", "application/json; charset=utf-8"), http.StatusOK)
+}
+
+func TestAnOriginOfTheMCPEndpointIsAHostOfTheAPI(t *testing.T) {
+	origin := []string{"Host", "api.example.com:8443", "Origin", "https://api.example.com:8443"}
+
+	want(t, orbeltest.New(t, tools).Post("/mcp", ping, origin...), http.StatusForbidden)
+	want(t, orbeltest.New(t, hosted(tools)).Post("/mcp", ping, origin...), http.StatusOK)
+	want(t, orbeltest.New(t, hosted(tools)).Post("/mcp", ping, "Host", "api.example.com", "Origin", "http://localhost"),
+		http.StatusForbidden)
 }
 
 // guarded has a tool behind a middleware that refuses its path, one that requires a session and a large one.

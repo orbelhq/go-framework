@@ -10,6 +10,7 @@ package orbeltest
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -61,7 +62,8 @@ func Config(tb testing.TB) orbel.Config {
 	return cfg
 }
 
-// Get sends a GET request; headers come in pairs: api.Get("/users", "Accept-Version", "1").
+// Get sends a GET request to localhost, or to the host of a Host header; headers come in pairs:
+// api.Get("/users", "Accept-Version", "1").
 func (c *Client) Get(path string, headers ...string) *Response {
 	return c.Request(http.MethodGet, path, nil, headers...)
 }
@@ -172,8 +174,20 @@ func (c *Client) encode(body any) io.Reader {
 	return bytes.NewReader(encoded)
 }
 
-// send sends the request with the headers, given in pairs: an odd number fails the test.
+// send sends the request with the headers.
 func (c *Client) send(request *http.Request, headers []string) *Response {
+	c.tb.Helper()
+	c.setHeaders(request, headers)
+
+	recorder := httptest.NewRecorder()
+	c.app.ServeHTTP(recorder, request)
+
+	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), tb: c.tb}
+}
+
+// setHeaders gives the request the headers, in pairs: an odd number fails the test. Its host is the one of a Host
+// header, localhost without one.
+func (c *Client) setHeaders(request *http.Request, headers []string) {
 	c.tb.Helper()
 
 	if len(headers)%2 != 0 {
@@ -184,10 +198,9 @@ func (c *Client) send(request *http.Request, headers []string) *Response {
 		request.Header.Set(headers[i], headers[i+1])
 	}
 
-	recorder := httptest.NewRecorder()
-	c.app.ServeHTTP(recorder, request)
-
-	return &Response{Status: recorder.Code, Header: recorder.Header(), Body: recorder.Body.Bytes(), tb: c.tb}
+	// As net/http does, the host is a field of the request and not a header.
+	request.Host = cmp.Or(request.Header.Get("Host"), "localhost")
+	request.Header.Del("Host")
 }
 
 // Response is the answer of the API: compare its fields with what the test wants, and read its JSON with Decode.

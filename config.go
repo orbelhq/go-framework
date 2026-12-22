@@ -25,9 +25,12 @@ type Config struct {
 	Version string
 	// Environment is APP_ENV, "production" by default.
 	Environment string
-	// Debug shows /docs, /openapi.json and the message of internal errors (APP_DEBUG). LoadConfig never sets it
-	// with APP_ENV=production; a Config written by hand decides for itself.
+	// Debug shows /docs, /openapi.json and the message of internal errors (APP_DEBUG). LoadConfig sets it only when
+	// APP_ENV is local, development or testing; a Config written by hand decides for itself.
 	Debug bool
+	// Hosts are the names and addresses that clients call the API by, without a port (APP_HOSTS=api.example.com);
+	// localhost is always one. Empty, a request to any host is served out of debug.
+	Hosts []string
 	// Address is where Run listens (HOST and PORT), 127.0.0.1:8000 by default.
 	Address string
 	// StoragePath holds the JSON tables (STORAGE_PATH), storage/data by default.
@@ -86,6 +89,7 @@ func readConfig(env config.Env) (Config, error) {
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
 		Address: address, DatabaseURL: env.Get("DATABASE_URL", ""), StoragePath: env.Get("STORAGE_PATH", ""),
 		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
+		Hosts: listEntries(env.Get("APP_HOSTS", "")),
 	}
 	err = cfg.readChecked(env)
 
@@ -122,10 +126,14 @@ func (c *Config) readChecked(env config.Env) error {
 	return err
 }
 
-// readDebug reads APP_DEBUG, which a production server ignores.
+// debugEnvironments are the values of APP_ENV where APP_DEBUG counts: a server with another one, even misspelled,
+// never debugs.
+var debugEnvironments = []string{"local", "development", "testing"}
+
+// readDebug reads APP_DEBUG, which any other environment than those of a developer ignores.
 func (c *Config) readDebug(env config.Env) error {
 	debug, err := env.Bool("APP_DEBUG", false)
-	c.Debug = debug && cmp.Or(c.Environment, production) != production
+	c.Debug = debug && slices.Contains(debugEnvironments, c.Environment)
 
 	return err
 }
@@ -228,6 +236,7 @@ func (c Config) withRuntimeDefaults() Config {
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
+	c.Hosts = canonicalHosts(c.Hosts)
 	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
 
 	return c
@@ -239,7 +248,7 @@ func (c Config) check() error {
 		return fmt.Errorf("orbel: SessionLifetime must be 1 second or more, not %s", c.SessionLifetime)
 	}
 
-	return c.checkStorage()
+	return cmp.Or(c.checkHosts(), c.checkStorage())
 }
 
 // checkStorage tells whether a database storage has its database.

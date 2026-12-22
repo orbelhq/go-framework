@@ -3,6 +3,7 @@ package orbel_test
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -34,12 +35,12 @@ func TestLoadConfig(t *testing.T) {
 func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeEnv(t, "APP_NAME=Library\nPORT=9000\nSTORAGE_DRIVER=database\nDATABASE_URL=sqlite:db.sqlite\n"+
-		"TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\n")
+		"TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
 	t.Setenv("PORT", "9001")
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Address, cfg.StoreInDatabase, cfg.TrustedProxies}
-	want := []any{"Library", "127.0.0.1:9001", true,
+	got := []any{cfg.Name, cfg.Address, cfg.StoreInDatabase, cfg.Hosts, cfg.TrustedProxies}
+	want := []any{"Library", "127.0.0.1:9001", true, []string{"api.example.com", "192.0.2.1"},
 		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
 
 	if !reflect.DeepEqual(got, want) {
@@ -47,13 +48,28 @@ func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestLoadConfigNeverDebugsInProduction(t *testing.T) {
+func TestLoadConfigDebugsInTheEnvironmentsOfADeveloperOnly(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	// Local with APP_DEBUG, local without it, production with it.
-	got := []bool{debugs(t, "local", "true"), debugs(t, "local", ""), debugs(t, "production", "true")}
-	if !slices.Equal(got, []bool{true, false, false}) {
-		t.Errorf("Debug = %v, want only the local environment with APP_DEBUG", got)
+	want := map[string]bool{
+		"local": true, "development": true, "testing": true, "production": false, "staging": false, "Local": false, "": false,
+	}
+	got := map[string]bool{}
+
+	for environment := range want {
+		got[environment] = debugs(t, environment, "true")
+	}
+
+	if !maps.Equal(got, want) {
+		t.Errorf("Debug for each APP_ENV = %v, want %v", got, want)
+	}
+}
+
+func TestLoadConfigDoesNotDebugWithoutAppDebug(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	if debugs(t, "local", "") {
+		t.Error("Debug = true without APP_DEBUG")
 	}
 }
 
@@ -125,6 +141,25 @@ func TestConfigGivesACopyOfTheTrustedProxies(t *testing.T) {
 
 	if got := app.Config().TrustedProxies; got[0] != netip.MustParsePrefix("10.0.0.0/8") {
 		t.Errorf("TrustedProxies = %v, want the proxies given to New", got)
+	}
+}
+
+func TestConfigGivesACopyOfTheHosts(t *testing.T) {
+	hosts := []string{"API.example.com"}
+	app := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.Hosts = hosts }))
+	app.Config().Hosts[0] = "evil.example"
+
+	if got := app.Config().Hosts; got[0] != "api.example.com" || hosts[0] != "API.example.com" {
+		t.Errorf("Hosts = %v from %v, want the host given to New, left as it was", got, hosts)
+	}
+}
+
+func TestLoadConfigReportsAWrongHost(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	for _, host := range []string{"https://api.example.com", "api.example.com:8000", "*.example.com", "[::1]"} {
+		setting := wrongSetting{"APP_HOSTS", host, fmt.Sprintf("orbel: Hosts (APP_HOSTS) holds %q", host)}
+		t.Run(host, setting.refused)
 	}
 }
 

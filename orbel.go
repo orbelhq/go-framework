@@ -116,6 +116,7 @@ func (a *App) storeInDatabase() {
 func (a *App) Config() Config {
 	cfg := a.config
 	cfg.TrustedProxies = slices.Clone(cfg.TrustedProxies)
+	cfg.Hosts = slices.Clone(cfg.Hosts)
 
 	return cfg
 }

@@ -17,6 +17,24 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// newApp is the API of the configuration, which change modifies first.
+func newApp(t *testing.T, change func(cfg *Config)) *App {
+	t.Helper()
+
+	cfg := Config{
+		StoragePath: t.TempDir(), CachePath: t.TempDir(), UploadPath: t.TempDir(),
+		SessionLifetime: time.Hour, Logger: slog.New(slog.DiscardHandler),
+	}
+	change(&cfg)
+
+	app, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return app
+}
+
 // brokenListener fails to accept a connection, as a listener whose socket was closed under the server.
 type brokenListener struct{ net.Listener }
 

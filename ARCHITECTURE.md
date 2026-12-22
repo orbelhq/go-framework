@@ -3,11 +3,12 @@
 ## Request flow
 
 ```text
-App.Run on 127.0.0.1, in debug     → 421 for a Host that is not localhost (serve.go): no DNS rebinding
 net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged with the context of the request too (requestid.go), one log line per request at the debug level (accesslog.go), default headers
                                        (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health                    → 200 {"data": {"status": "ok"}}; the entry points are one table by path
-  2. GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
+  2. the Host of the request        → 421 unless it is this computer or one of APP_HOSTS (hosts.go): always in debug,
+                                       with APP_HOSTS only otherwise; no DNS rebinding
+     GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. Accept-Version: 1              → /users becomes /v1/users, and /v1/users/ is /v1/users (match.go): the
                                        middlewares read the path that the router matches
   4. middlewares of app.Use         → CORS (cors.go), Throttle (throttle.go), first one outermost
@@ -41,7 +42,7 @@ Any error                           → application/problem+json (response.go), 
 
 | Package | Files | What it does |
 | --- | --- | --- |
-| `orbel` | `orbel.go`, `config.go`, `serve.go`, `router.go`, `match.go`, `tree.go`, `request.go`, `handler.go`, `typed.go`, `input.go`, `bind.go`, `bind_scalar.go`, `upload.go`, `mcp.go`, `mcp_call.go`, `response.go`, `middleware.go`, `cors.go`, `requestid.go`, `accesslog.go`, `openapi.go`, `returns.go`, `jsonschema.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `headers.go`, `gzip.go`, `method.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input bound to its struct by reflection, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
+| `orbel` | `orbel.go`, `config.go`, `serve.go`, `hosts.go`, `router.go`, `match.go`, `tree.go`, `request.go`, `handler.go`, `typed.go`, `input.go`, `bind.go`, `bind_scalar.go`, `upload.go`, `mcp.go`, `mcp_call.go`, `response.go`, `middleware.go`, `cors.go`, `requestid.go`, `accesslog.go`, `openapi.go`, `returns.go`, `jsonschema.go`, `docs.go`, `deprecation.go`, `session.go`, `throttle.go`, `conditional.go`, `headers.go`, `gzip.go`, `method.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input bound to its struct by reflection, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |
