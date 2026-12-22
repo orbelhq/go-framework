@@ -5,6 +5,8 @@ Patch releases never need one.
 
 ## From 1.0 to 1.1
 
+Update the core in `go.mod` to `v1.1.0` (`go get github.com/orbelhq/go-framework@v1.1.0`), then:
+
 - `APP_DEBUG=true` counts only when `APP_ENV` is `local`, `development` or `testing`.
 - In debug, list in `APP_HOSTS` each name or address other than localhost that you call the API by:
   `APP_HOSTS=192.168.1.20,api.test`.

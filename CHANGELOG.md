@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
 ### Added
 
 - `APP_HOSTS` (`Config.Hosts`), such as `api.example.com,10.0.0.2`: a request to another host answers `421`, except
@@ -796,7 +798,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/orbelhq/go-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/orbelhq/go-framework/compare/v0.12.0...v1.0.0
 [0.12.0]: https://github.com/orbelhq/go-framework/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/orbelhq/go-framework/compare/v0.11.0...v0.11.1
