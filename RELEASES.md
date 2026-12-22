@@ -36,7 +36,8 @@ to the newer branches and `main` without a merge commit, so the history stays li
 | 1.x (released 2026-12-21) | Until 2028-06-21 | Until 2028-12-21 |
 | Each next major | 18 months | 2 years |
 
-The supported Go versions of a release are those tested in its CI matrix (1.26 and 1.27 today).
+The supported Go versions of a release are those tested in its CI matrix (1.26 and 1.27 today), on a 64-bit
+platform; a 32-bit one (386, arm…) does not build.
 
 ## Deprecations
 

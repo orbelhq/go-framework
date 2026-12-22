@@ -69,7 +69,10 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"PORT", "http", `orbel: PORT is a number from 0 to 65535, not "http"`},
 		{"PORT", "65536", `orbel: PORT is a number from 0 to 65535, not "65536"`},
 		{"SESSION_LIFETIME", "0", "orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
-		{"SESSION_LIFETIME", "9223372037", "SESSION_LIFETIME"},
+		{
+			"SESSION_LIFETIME", "9223372037",
+			"orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 9223372037",
+		},
 	} {
 		t.Run(setting.name+"="+setting.value, setting.refused)
 	}
@@ -162,7 +165,6 @@ type wrongSetting struct{ name, value, message string }
 func (setting wrongSetting) refused(t *testing.T) {
 	t.Setenv(setting.name, setting.value)
 
-	// Beyond 9223372036 seconds, a 32-bit int cannot even hold the value: only the variable is the same.
 	if _, err := orbel.LoadConfig(".env"); !strings.Contains(fmt.Sprint(err), setting.message) {
 		t.Errorf("LoadConfig() = %v, want %s", err, setting.message)
 	}

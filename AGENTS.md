@@ -14,9 +14,9 @@ Application code never lives here: it lives in a project started from the skelet
 | Format | `gofmt -w .` |
 | Install the git hooks (pre-commit: fast checks; pre-push: `make check`) | `make hooks` |
 
-`make check` runs `style vet guard lint modern vuln test cover`; CI runs the same targets. golangci-lint v2.16 must
-be installed. A task is finished only when `make check` passes; a step you could not run is reported as not run,
-with its cause, never as passed.
+`make check` runs `style vet guard lint modern vuln test platform cover`; CI runs the same targets. golangci-lint
+v2.16 must be installed. A task is finished only when `make check` passes; a step you could not run is reported
+as not run, with its cause, never as passed.
 
 ## Limits (blocking)
 

@@ -12,10 +12,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/orbelhq/go-framework/internal/atomicfile"
 )
+
+// A table keeps every integer of the database as an int, which needs 64 bits: on a 32-bit platform (386, arm…), this
+// constant is negative and the build stops here.
+const _ uint = strconv.IntSize - 64
 
 // record is one stored item, with its "id".
 type record = map[string]any
