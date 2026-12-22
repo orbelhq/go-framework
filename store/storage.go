@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
 	"sync"
 
 	"github.com/orbelhq/go-framework/internal/noun"
@@ -25,12 +24,13 @@ type tables interface {
 
 // jsonStorage holds a JSON file per table under one folder.
 type jsonStorage struct {
-	path string
-	lock *sync.Mutex
+	path   string
+	lock   *sync.Mutex
+	unique uniqueColumns
 }
 
 func (s jsonStorage) table(name string) rowTable {
-	return jsonTable{dir: s.path, name: name + ".json", lock: s.lock}
+	return jsonTable{dir: s.path, name: name + ".json", lock: s.lock, unique: s.unique}
 }
 
 // sqlStorage holds the tables of a database.
@@ -44,10 +44,11 @@ func (s sqlStorage) table(name string) rowTable {
 }
 
 // NewStorage returns the storage of the folder. Every table of a storage shares one lock, so concurrent requests
-// never lose a write. The lock is the one of a process: run a single process on JSON tables, and use the database
-// storage for several.
+// never lose a write, and a column that the unique rule checked keeps its values unique under that lock, as a UNIQUE
+// index: a write of a value that another row holds is ErrConflict. The lock is the one of a process: run a single
+// process on JSON tables, and use the database storage for several.
 func NewStorage(path string) *Storage {
-	return &Storage{tables: jsonStorage{path: path, lock: &sync.Mutex{}}}
+	return &Storage{tables: jsonStorage{path: path, lock: &sync.Mutex{}, unique: uniqueColumns{}}}
 }
 
 // NewSQLStorage returns the storage of a database: each table is the table of the same name, created by a
@@ -73,10 +74,8 @@ func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error
 	return row != nil, err
 }
 
-// Unique tells whether no other row than id holds the value in the column of the table: the unique rule. It reads
-// two rows at most and counts nothing.
+// Unique tells whether no other row than id holds the value in the column of the table: the unique rule. A JSON
+// table then keeps the column unique on each write; a SQL table needs a UNIQUE index for that.
 func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
-	rows, err := s.open(table).Select(ctx, query{where: record{column: value}}, window{limit: 2})
-
-	return !slices.ContainsFunc(rows, func(row record) bool { return row["id"] != id }), err
+	return s.open(table).Unique(ctx, column, value, id)
 }

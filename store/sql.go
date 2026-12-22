@@ -79,6 +79,14 @@ func (t sqlTable) Select(ctx context.Context, q query, part window) ([]record, e
 	return t.query(ctx, statement, append(args, part.limit, part.offset)...)
 }
 
+// Unique tells whether no other row than id holds the value in the column. It reads two rows at most and counts
+// nothing.
+func (t sqlTable) Unique(ctx context.Context, column string, value any, id int) (bool, error) {
+	rows, err := t.Select(ctx, query{where: record{column: value}}, window{limit: 2})
+
+	return !slices.ContainsFunc(rows, func(row record) bool { return row["id"] != id }), err
+}
+
 func (t sqlTable) Insert(ctx context.Context, values record) (record, error) {
 	columns, args, err := t.columnsOf(withoutID(values))
 
