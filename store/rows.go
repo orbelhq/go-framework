@@ -38,19 +38,10 @@ func matches(row, where record) bool {
 	equal := true
 
 	for field, value := range where {
-		equal = equal && reflect.DeepEqual(jsonValue(row[field]), jsonValue(value))
+		equal = equal && same(row[field], value)
 	}
 
 	return equal
-}
-
-// jsonValue is the value as it reads back from JSON, so that 3 equals 3.0.
-func jsonValue(value any) any {
-	if number, ok := value.(int); ok {
-		return float64(number)
-	}
-
-	return value
 }
 
 // sortRows sorts by the field, "-field" for descending, then by id.
@@ -63,7 +54,7 @@ func sortRows(rows []record, sort string) {
 
 // compareRows orders two rows by the field, then by id.
 func compareRows(a, b record, field string) int {
-	return cmp.Or(compare(jsonValue(a[field]), jsonValue(b[field])), compare(jsonValue(a["id"]), jsonValue(b["id"])))
+	return cmp.Or(compare(a[field], b[field]), compare(a["id"], b["id"]))
 }
 
 // direction is -1 for a descending sort, 1 otherwise.
@@ -84,15 +75,55 @@ func compare(a, b any) int {
 	return compareValues(a, b)
 }
 
+// compareValues orders two numbers, and the rest by their printed form.
 func compareValues(a, b any) int {
-	x, xNumber := a.(float64)
-	y, yNumber := b.(float64)
-
-	if xNumber && yNumber {
-		return cmp.Compare(x, y)
+	if order, ok := compareNumbers(a, b); ok {
+		return order
 	}
 
 	return cmp.Compare(fmt.Sprint(a), fmt.Sprint(b))
+}
+
+// compareNumbers orders two integers exactly and two other numbers as float64; false when one is not a number.
+func compareNumbers(a, b any) (int, bool) {
+	x, xWhole := a.(int)
+	y, yWhole := b.(int)
+
+	if xWhole && yWhole {
+		return cmp.Compare(x, y), true
+	}
+
+	p, q, ok := bothDecimal(a, b)
+
+	return cmp.Compare(p, q), ok
+}
+
+// same tells whether two values are equal, an integer equal to the decimal of the same value: 3 and 3.0.
+func same(a, b any) bool {
+	if order, ok := compareNumbers(a, b); ok {
+		return order == 0
+	}
+
+	return reflect.DeepEqual(a, b)
+}
+
+// bothDecimal is the two values as float64, when both are numbers.
+func bothDecimal(a, b any) (float64, float64, bool) {
+	x, xOK := decimalOf(a)
+	y, yOK := decimalOf(b)
+
+	return x, y, xOK && yOK
+}
+
+// decimalOf is the number as a float64.
+func decimalOf(value any) (float64, bool) {
+	if whole, ok := value.(int); ok {
+		return float64(whole), true
+	}
+
+	decimal, ok := value.(float64)
+
+	return decimal, ok
 }
 
 func rank(value any) int {

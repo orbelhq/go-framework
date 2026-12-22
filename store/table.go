@@ -207,8 +207,12 @@ func (t jsonTable) content() ([]byte, error) {
 func (t jsonTable) decode(content []byte) (map[int]record, error) {
 	rows := map[int]record{}
 
-	if err := json.Unmarshal(content, &rows); err != nil {
+	if err := decodeNumbers(content, &rows); err != nil {
 		return nil, fmt.Errorf("%s is not a JSON table: %w", filepath.Join(t.dir, t.name), err)
+	}
+
+	for _, row := range rows {
+		numbers(row)
 	}
 
 	return rows, nil
