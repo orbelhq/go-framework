@@ -1,33 +1,26 @@
 package console
 
 import (
+	"errors"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"path/filepath"
 )
 
-// writeAll writes the domain, its routes and its version, once every change is known to be possible.
+// writeAll writes the domain, then lists its routes in its version, once every change is known to be possible.
 func (p project) writeAll(d domain) ([]string, error) {
-	changes, err := p.versionWithDomain(d)
+	listing, err := p.versionWithDomain(d)
 	if err != nil {
 		return nil, err
 	}
 
-	return p.writeFiles(d, changes)
-}
-
-// writeFiles writes the domain, then its routes and the changes of its version, and tells the files it created.
-func (p project) writeFiles(d domain, changes []change) ([]string, error) {
 	files, err := p.writeDomain(d)
 	if err != nil {
 		return files, err
 	}
 
-	return append(files, d.routesFile()), p.writeRoutes(d, changes)
-}
-
-// routesFile is the file of the routes of the domain, named after its package: routes/orderitems.go.
-func (d domain) routesFile() string {
-	return filepath.Join("routes", d.Package+".go")
+	return files, p.root.WriteFile(listing.file, listing.code, sourceFile)
 }
 
 // testFile is the test of the domain, in a package of its own: tests/feature/orderitems/orderitems_test.go. The tests
@@ -36,52 +29,40 @@ func (d domain) testFile() string {
 	return filepath.Join("tests", "feature", d.Package, d.Package+"_test.go")
 }
 
-// versionWithDomain is the code of routes/api.go when the version is new, and of the version of the domain with the
-// routes of the domain, made before any file is written: the domain must be new, and the version must take it.
-func (p project) versionWithDomain(d domain) ([]change, error) {
-	if taken := p.taken(filepath.Join("internal", d.Package), d.routesFile(), d.testFile()); taken != "" {
-		return nil, fmt.Errorf("%s already exists", taken)
+// versionWithDomain is the file that lists the domains of the version, with the routes of the domain, made before any
+// file is written: the domain must be new, and the version must take it.
+func (p project) versionWithDomain(d domain) (change, error) {
+	if taken := p.taken(filepath.Join("internal", d.Package), d.testFile()); taken != "" {
+		return change{}, fmt.Errorf("%s already exists", taken)
 	}
 
-	return p.versionChanges(d)
+	return p.listing(d)
 }
 
-// versionChanges is the code of routes/api.go when the version is new, then of the version with the routes of the
-// domain.
-func (p project) versionChanges(d domain) ([]change, error) {
-	file := versionRoutesFile(d.Version)
-
-	source, registered, err := p.versionSource(file, d.Version)
+// listing is the file that lists the domains of the version, with the routes of the domain.
+func (p project) listing(d domain) (change, error) {
+	source, err := p.readSource(p.listingFile(d.Version))
 	if err != nil {
-		return nil, err
+		return change{}, err
 	}
 
-	code, err := registeredCode(source, d)
-	if err != nil {
-		return nil, err
-	}
-
-	return append(registered, change{file, code}), nil
-}
-
-// registeredCode is the code of the version with the routes of the domain added.
-func registeredCode(source *goSource, d domain) ([]byte, error) {
 	if err := source.register(d); err != nil {
-		return nil, err
+		return change{}, err
 	}
 
-	return source.source()
+	code, err := source.source()
+
+	return change{source.name, code}, err
 }
 
-// writeRoutes writes routes/api.go, the version that lists the routes of the domain, then their file: a failure
-// between two leaves a project that does not build, with the missing function named by the compiler, rather than a
-// version or routes that nothing serves.
-func (p project) writeRoutes(d domain, changes []change) error {
-	if err := p.writeChanges(changes); err != nil {
-		return err
+// listingFile is the file that lists the domains of the version: routes/api.go, or the file of the version,
+// routes/v1.go, in a project started before 1.2.
+func (p project) listingFile(version int) string {
+	if file := versionRoutesFile(version); p.exists(file) {
+		return file
 	}
 
-	return p.render(d, "routes", d.routesFile())
+	return apiFile
 }
 
 // writeChanges writes each file with its code, in order, up to the first that fails.
@@ -95,29 +76,97 @@ func (p project) writeChanges(changes []change) error {
 	return err
 }
 
-// register adds the routes of the domain to its version: a line at the end of the list v<N>Routes, or, in a file
-// written before the list, a call at the end of the function V<N>.
+// register imports the domain and adds its routes to its version: a line at the end of the list of the version, or a
+// new version.
 func (s *goSource) register(d domain) error {
-	if list := s.list(domainList(d.Version)); list != nil {
+	s.importDomain(d)
+
+	if list := s.versionList(d.Version); list != nil {
 		s.appendElement(list, d.Routes)
 
 		return nil
 	}
 
+	return s.registerWithoutList(d)
+}
+
+// registerWithoutList adds a version to routes/api.go with the routes of the domain, or, in the file of a version
+// written before the lists, a call at the end of the function V<N>.
+func (s *goSource) registerWithoutList(d domain) error {
+	if s.name == apiFile {
+		return s.addVersion(d.Version, "\n\t"+d.Routes+",\n")
+	}
+
 	return s.appendToFunction(versionFunction(d.Version), d.Routes+"(r, app)")
 }
 
-// domainList is the name of the list of the routes of the domains of the version: v1Routes.
+// addVersion adds app.Version(2, v2...) after the last version of routes/api.go, and the list v2 with these elements
+// after the list v1, or at the end of the file.
+func (s *goSource) addVersion(version int, elements string) error {
+	name := versionList(version)
+
+	if err := s.declareVersion(version, name+"..."); err != nil {
+		return err
+	}
+
+	s.insert(s.afterList(version-1), fmt.Sprintf("\n\n// %s is version %d of the API, served under /%s: the routes of "+
+		"each domain, one line each.\nvar %s = []func(r *orbel.Router, app *orbel.App){%s}",
+		name, version, name, name, elements))
+
+	return nil
+}
+
+// afterList is the end of the list of the version, or of the last declaration when the version has no list.
+func (s *goSource) afterList(version int) token.Pos {
+	if _, decl := s.variable(versionList(version)); decl != nil {
+		return decl.End()
+	}
+
+	return s.file.Decls[len(s.file.Decls)-1].End()
+}
+
+// declareVersion adds app.Version(n, routes) after the last version of routes/api.go.
+func (s *goSource) declareVersion(version int, routes string) error {
+	last, err := s.lastDeclared(version)
+	if err != nil {
+		return err
+	}
+
+	s.insert(last.End(), fmt.Sprintf("\n\tapp.Version(%d, %s)", version, routes))
+
+	return nil
+}
+
+// lastDeclared is the last app.Version(...) of routes/api.go, which must not declare this version already.
+func (s *goSource) lastDeclared(version int) (ast.Stmt, error) {
+	if len(s.appCalls("Version", version)) > 0 {
+		return nil, fmt.Errorf("routes/api.go declares version %d without the list %s", version, versionList(version))
+	}
+
+	versions := s.appCalls("Version", 0)
+	if len(versions) == 0 {
+		return nil, errors.New("routes/api.go has no app.Version(...) line")
+	}
+
+	return versions[len(versions)-1], nil
+}
+
+// versionList is the name of the list of the domains of the version in routes/api.go: v1.
+func versionList(version int) string {
+	return fmt.Sprintf("v%d", version)
+}
+
+// domainList is the name of the list of the domains of the version in its own file, before 1.2: v1Routes.
 func domainList(version int) string {
 	return fmt.Sprintf("v%dRoutes", version)
 }
 
-// versionRoutesFile is the file of the routes of the version: routes/v1.go.
+// versionRoutesFile is the file of the version in a project started before 1.2: routes/v1.go.
 func versionRoutesFile(version int) string {
 	return fmt.Sprintf("routes/v%d.go", version)
 }
 
-// versionFunction is the name of the function of the version: V1.
+// versionFunction is the name of the function of the version in its own file, before 1.2: V1.
 func versionFunction(version int) string {
 	return fmt.Sprintf("V%d", version)
 }

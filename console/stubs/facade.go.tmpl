@@ -3,6 +3,7 @@
 package {{.Package}}
 
 import (
+	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/store"
 
 	"{{.Module}}/internal/{{.Package}}/application"
@@ -20,21 +21,16 @@ type (
 	CreateParams = application.CreateParams
 	// UpdateParams are the fields of {{.A}} to change: only those set change.
 	UpdateParams = application.UpdateParams
-	// Handler answers the routes of the {{.Plural}}.
-	Handler = interfaces.Handler
 	// Response is the JSON of {{.A}}.
 	Response = interfaces.Response
 )
-
-// Example is {{.A}} as the API shows it, for the documentation of the routes.
-var Example = interfaces.Example
 
 // NewService is what another domain needs to use the {{.Plural}} of the storage.
 func NewService(storage *store.Storage) *Service {
 	return application.NewService(infrastructure.NewTable(storage))
 }
 
-// NewHandler answers the routes with the {{.Plural}} of the storage.
-func NewHandler(storage *store.Storage) *Handler {
-	return interfaces.NewHandler(NewService(storage))
+// Routes declares the routes of the {{.Plural}}: routes/api.go lists them in a version.
+func Routes(r *orbel.Router, app *orbel.App) {
+	interfaces.NewHandler(NewService(app.Storage())).Routes(r)
 }

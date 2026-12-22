@@ -1,9 +1,15 @@
 package console
 
 import (
+	"cmp"
 	"go/ast"
 	"slices"
 )
+
+// versionList is the list of the domains of the version, in routes/api.go or in its own file, or nil.
+func (s *goSource) versionList(version int) *ast.CompositeLit {
+	return cmp.Or(s.list(versionList(version)), s.list(domainList(version)))
+}
 
 // list is the slice literal of the package-level variable of that name, or nil: var v1Routes = []func(...){}.
 func (s *goSource) list(name string) *ast.CompositeLit {

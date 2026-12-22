@@ -51,14 +51,16 @@ func (d domain) Nullable() bool {
 type madeResource struct {
 	Files  []string `json:"files"`
 	Routes string   `json:"routes"`
-	path   string
-	table  string
+	// listing is the file that lists the routes in the version.
+	listing string
+	path    string
+	table   string
 }
 
 func (m madeResource) text() string {
 	return lines(
 		"Created: "+strings.Join(m.Files, ", "),
-		fmt.Sprintf("Added %s to version 1 in routes/v1.go: the routes are served under /v1/%s.", m.Routes, m.path),
+		fmt.Sprintf("Added %s to version 1 in %s: the routes are served under /v1/%s.", m.Routes, m.listing, m.path),
 		fmt.Sprintf("With STORAGE_DRIVER=database, create the table: orbel make migration create_%s.", m.table),
 	)
 }
@@ -75,7 +77,9 @@ func runMakeResource(_ context.Context, c *cli) (result, error) {
 		return nil, err
 	}
 
-	return madeResource{Files: files, Routes: d.Routes, path: d.Path, table: d.Table}, nil
+	listing := c.project.listingFile(d.Version)
+
+	return madeResource{Files: files, Routes: d.Routes, listing: listing, path: d.Path, table: d.Table}, nil
 }
 
 // domainOf reads make resource Product name:string price:float.
@@ -99,15 +103,8 @@ func newDomain(name string, fields []field) (domain, error) {
 		return domain{}, fmt.Errorf("give a model in PascalCase and its fields, not %q", name)
 	}
 
-	if versionName.MatchString(name) {
-		return domain{}, fmt.Errorf("%s is the name of a version of the API, not of a model", name)
-	}
-
 	return namedDomain(name, fields), nil
 }
-
-// versionName is the name of the function of a version, V1, whose list of domains v1Routes a model V1 would take.
-var versionName = regexp.MustCompile(`^V\d+$`)
 
 // isModel tells whether the name is in PascalCase and the model has fields.
 func isModel(name string, fields []field) bool {
@@ -119,12 +116,13 @@ func namedDomain(name string, fields []field) domain {
 	snake := strings.ToLower(camelBoundary.ReplaceAllString(name, "${1}_${2}"))
 	singular := strings.ReplaceAll(snake, "_", " ")
 	variable := strings.ToLower(name[:1]) + name[1:]
+	folder := strings.ReplaceAll(noun.Plural(snake), "_", "")
 
 	return domain{
-		Name: name, Package: strings.ReplaceAll(noun.Plural(snake), "_", ""), Table: noun.Plural(snake),
+		Name: name, Package: folder, Table: noun.Plural(snake),
 		Singular: singular, Plural: noun.Plural(singular), Path: strings.ReplaceAll(noun.Plural(snake), "_", "-"),
 		Variable: unreserved(variable), File: snake, A: article(singular) + " " + singular,
-		Routes: variable + "Routes", Fields: fields, Version: 1,
+		Routes: folder + ".Routes", Fields: fields, Version: 1,
 	}
 }
 
@@ -192,6 +190,7 @@ func domainTargets(d domain, dir string) []stubTarget {
 	return []stubTarget{
 		{"facade", filepath.Join(dir, d.Package+".go")},
 		{"handler", filepath.Join(dir, "interfaces", "handler.go")},
+		{"routes", filepath.Join(dir, "interfaces", "routes.go")},
 		{"response", filepath.Join(dir, "interfaces", "response.go")},
 		{"service", filepath.Join(dir, "application", "service.go")},
 		{"params", filepath.Join(dir, "application", "params.go")},

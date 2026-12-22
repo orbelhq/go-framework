@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // goSource is a Go file of the project, parsed so that each change lands at a node of its syntax tree, such as the
@@ -233,6 +234,39 @@ func (s *goSource) addImport(path string) {
 
 	at, before := s.importPlace()
 	s.insert(at, before+quoted)
+}
+
+// importDomain imports the façade of the domain, after the last import of the module of the project, or at the end of
+// the import ( ... ).
+func (s *goSource) importDomain(d domain) {
+	path := d.Module + "/internal/" + d.Package
+
+	block := s.importBlock()
+	if block == nil {
+		s.addImport(path)
+
+		return
+	}
+
+	s.insert(lastImport(block, d.Module+"/"), "\n\t"+strconv.Quote(path))
+}
+
+// lastImport is the end of the last import of the block whose path starts with the prefix, or the end of the block when
+// there is none.
+func lastImport(block *ast.GenDecl, prefix string) token.Pos {
+	imports := slices.DeleteFunc(slices.Clone(block.Specs), func(spec ast.Spec) bool { return !isImportOf(spec, prefix) })
+	if len(imports) == 0 {
+		return block.Rparen
+	}
+
+	return imports[len(imports)-1].End()
+}
+
+// isImportOf tells whether the spec imports a path that starts with the prefix.
+func isImportOf(spec ast.Spec, prefix string) bool {
+	imported, ok := spec.(*ast.ImportSpec)
+
+	return ok && strings.HasPrefix(imported.Path.Value, `"`+prefix)
 }
 
 // importPlace is where an import goes, and what comes before it.

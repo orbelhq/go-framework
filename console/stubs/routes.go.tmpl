@@ -1,27 +1,21 @@
-package routes
+package interfaces
 
-import (
-	orbel "github.com/orbelhq/go-framework"
+import orbel "github.com/orbelhq/go-framework"
 
-	"{{.Module}}/internal/{{.Package}}"
-)
-
-// {{.Routes}} declares the routes of the {{.Plural}}.
-func {{.Routes}}(r *orbel.Router, app *orbel.App) {
-	{{.Variable}} := {{.Package}}.NewHandler(app.Storage())
-
-	orbel.Get(r, "/{{.Path}}", {{.Variable}}.List).
+// Routes declares the routes of the {{.Plural}}.
+func (h *Handler) Routes(r *orbel.Router) {
+	orbel.Get(r, "/{{.Path}}", h.List).
 		Summary("List the {{.Plural}}").
-		Returns([]{{.Package}}.Response{ {{- .Package}}.Example})
-	orbel.Get(r, "/{{.Path}}/{id}", {{.Variable}}.Get).
+		Returns([]Response{Example})
+	orbel.Get(r, "/{{.Path}}/{id}", h.Get).
 		Summary("Show {{.A}}").
-		Returns({{.Package}}.Example)
-	orbel.Post(r, "/{{.Path}}", {{.Variable}}.Create).
+		Returns(Example)
+	orbel.Post(r, "/{{.Path}}", h.Create).
 		Summary("Create {{.A}}").
-		Returns({{.Package}}.Example)
-	orbel.Patch(r, "/{{.Path}}/{id}", {{.Variable}}.Update).
+		Returns(Example)
+	orbel.Patch(r, "/{{.Path}}/{id}", h.Update).
 		Summary("Change {{.A}}").
-		Returns({{.Package}}.Example)
-	orbel.Delete(r, "/{{.Path}}/{id}", {{.Variable}}.Delete).
+		Returns(Example)
+	orbel.Delete(r, "/{{.Path}}/{id}", h.Delete).
 		Summary("Delete {{.A}}")
 }

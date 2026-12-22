@@ -24,11 +24,15 @@ func listProject(t *testing.T) {
 	file(t, "routes/v1.go", listedV1)
 }
 
+// listedTags is listedV1 with the routes of the tags.
+var listedTags = strings.NewReplacer("package routes\n", "package routes\n\nimport \"app/internal/tags\"\n",
+	"\tuserRoutes,\n", "\tuserRoutes,\n\ttags.Routes,\n").Replace(listedV1)
+
 func TestMakeResourceAddsItsRoutesToTheListOfTheVersion(t *testing.T) {
 	listProject(t)
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
 	hasText(t, map[string][]string{"routes/v1.go": {
-		"^" + strings.Replace(listedV1, "\tuserRoutes,\n", "\tuserRoutes,\n\ttagRoutes,\n", 1) + "$",
+		"^" + listedTags + "$",
 	}})
 }
 
@@ -39,7 +43,7 @@ func TestVersionNewRenamesTheListOfTheDomains(t *testing.T) {
 	hasText(t, map[string][]string{
 		"routes/v2.go": {"^" + strings.NewReplacer("V1", "V2", "version 1", "version 2", "/v1", "/v2",
 			"v1Routes", "v2Routes").Replace(listedV1) + "$"},
-		"routes/v1.go": {"\tuserRoutes,\n\ttagRoutes,\n}\n$"},
+		"routes/v1.go": {"\tuserRoutes,\n\ttags.Routes,\n}\n$"},
 	})
 }
 
@@ -60,7 +64,7 @@ func TestFiftyDomainsKeepTheVersionsShort(t *testing.T) {
 func listsDomains(t *testing.T, version string, count int) {
 	t.Helper()
 
-	if code := read(t, version); strings.Count(code, "Routes,\n") != count || strings.Count(code, "\n") > count+20 {
+	if code := read(t, version); strings.Count(code, "Routes,\n") != count || strings.Count(code, "\n") > 3*count+20 {
 		t.Errorf("%s:\n%s", version, code)
 	}
 }
@@ -74,7 +78,7 @@ const loopedV1 = "package routes\n\nimport orbel \"github.com/orbelhq/go-framewo
 const routesType = "[]func(r *orbel.Router, app *orbel.App)"
 
 // called is the end of a V1 to which make resource added the call of the routes of the tags.
-const called = "\t}\n\ttagRoutes(r, app)\n}\n"
+const called = "\t}\n\ttags.Routes(r, app)\n}\n"
 
 // local is a list of a function, which is not the list of the version.
 const local = "var v1Routes " + routesType + "\n\nfunc local() {\n\tvar v1Routes = " + routesType +
@@ -83,17 +87,18 @@ const local = "var v1Routes " + routesType + "\n\nfunc local() {\n\tvar v1Routes
 // listings are declarations of the list, or of a variable that is not the list, and the end of routes/v1.go after
 // make resource Tag.
 var listings = map[string]string{
-	"var v1Routes = " + routesType + "{userRoutes}\n":                "userRoutes,\n\ttagRoutes,\n}\n$",
-	"var v1Routes = " + routesType + "{\n\tuserRoutes, fooRoutes}\n": "\tuserRoutes, fooRoutes,\n\ttagRoutes,\n}\n$",
+	"var v1Routes = " + routesType + "{userRoutes}\n":                "userRoutes,\n\ttags.Routes,\n}\n$",
+	"var v1Routes = " + routesType + "{\n\tuserRoutes, fooRoutes}\n": "\tuserRoutes, fooRoutes,\n\ttags.Routes,\n}\n$",
 	"var (\n\tv1Routes = " + routesType + "{\n\t\tuserRoutes,\n\t}\n\tother = 1\n)\n": "\t\tuserRoutes,\n" +
-		"\t\ttagRoutes,\n\t}\n\tother = 1\n)\n$",
-	"var v1Routes = " + routesType + "{userRoutes,}\n":                      "{userRoutes,\n\ttagRoutes,\n}\n$",
-	"var v1Routes = " + routesType + "{userRoutes /* a, b */}\n":            "{userRoutes, /* a, b */\n\ttagRoutes,\n}\n$",
-	"var v1Routes = " + routesType + "{userRoutes /* c */,}\n":              "{userRoutes, /* c */\n\ttagRoutes,\n}\n$",
+		"\t\ttags.Routes,\n\t}\n\tother = 1\n)\n$",
+	"var v1Routes = " + routesType + "{userRoutes,}\n": "{userRoutes,\n\ttags.Routes,\n}\n$",
+	"var v1Routes = " + routesType + "{userRoutes /* a, b */}\n": "{userRoutes, /* a, b */\n" +
+		"\ttags.Routes,\n}\n$",
+	"var v1Routes = " + routesType + "{userRoutes /* c */,}\n":              "{userRoutes, /* c */\n\ttags.Routes,\n}\n$",
 	"var v1Routes = map[string]func(){}\n":                                  called,
 	"var v1Routes = [1]func(r *orbel.Router, app *orbel.App){userRoutes}\n": called,
 	"var hook = func() {\n\tvar v1Routes = " + routesType + "{}\n\t_ = v1Routes\n}\n\nvar v1Routes = " + routesType +
-		"{userRoutes}\n": "\t_ = v1Routes\n}\n\nvar v1Routes = " + routesType + "{userRoutes,\n\ttagRoutes,\n}\n$",
+		"{userRoutes}\n": "\t_ = v1Routes\n}\n\nvar v1Routes = " + routesType + "{userRoutes,\n\ttags.Routes,\n}\n$",
 	"var v1Routes, other = " + routesType + "{userRoutes}, 1\n": called,
 	"var v1Routes " + routesType + "\n":                         called,
 	"var other, v1Routes = 1, " + routesType + "{userRoutes}\n": called,
@@ -146,7 +151,7 @@ func TestVersionNewWritesNothingWithoutTheVersionsOfTheProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "routes/api.go", "package routes\n")
-	expect(t, []string{"version", "new"}, nil, 1, "routes/api.go has no app.Version(...) line")
+	expect(t, []string{"version", "new"}, nil, 1, "routes/api.go has no list v1")
 
 	if _, err := os.Stat("routes/v2.go"); err == nil {
 		t.Error("version new wrote routes/v2.go without registering it")
@@ -173,43 +178,6 @@ func TestVersionNewRegistersTheVersionBeforeItsFile(t *testing.T) {
 	hasText(t, map[string][]string{"routes/api.go": {"app.Version(2, V2)"}})
 }
 
-func TestMakeAPIRegistersTheVersionBeforeItsFile(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", document)
-
-	link(t, "missing/v2.go", "routes/v2.go")
-	expect(t, []string{"make", "api"}, nil, 1, "openat routes/v2.go: no such file")
-	hasText(t, map[string][]string{"routes/api.go": {"app.Version(2, V2)"}})
-
-	if _, err := os.Stat("routes/orders.go"); err == nil {
-		t.Error("make api wrote routes/orders.go before its version")
-	}
-}
-
-func TestMakeResourceRefusesALinkInPlaceOfItsRoutes(t *testing.T) {
-	listProject(t)
-
-	link(t, "missing.go", "routes/tags.go")
-	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "routes/tags.go already exists")
-
-	if _, err := os.Stat("internal/tags"); err == nil {
-		t.Error("make resource wrote internal/tags before it refused routes/tags.go")
-	}
-}
-
-func TestMakeAPIWritesNothingWhenTheRoutesOfADomainExist(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", document)
-	file(t, "routes/orders.go", "package routes\n")
-	expect(t, []string{"make", "api"}, nil, 1, "routes/orders.go already exists")
-
-	if _, err := os.Stat("internal/products"); err == nil {
-		t.Error("make api wrote internal/products before it refused routes/orders.go")
-	}
-}
-
 func TestVersionNewRenamesAListDeclaredSecond(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
@@ -226,23 +194,11 @@ func TestVersionNewRenamesAListThatIsNoLiteral(t *testing.T) {
 	hasText(t, map[string][]string{"routes/v2.go": {"range v2Routes {", "\nvar v2Routes = routesOf()\n$"}})
 }
 
-func TestAModelCannotTakeTheNameOfAVersion(t *testing.T) {
-	listProject(t)
-	expect(t, []string{"make", "resource", "V2", "name:string"}, nil, 2, "V2 is the name of a version of the API")
-	expect(t, []string{"make", "resource", "V10", "name:string"}, nil, 2, "V10 is the name of a version of the API")
-	expect(t, []string{"make", "resource", "V2Route", "name:string"}, nil, 0)
-	expect(t, []string{"make", "resource", "TV2", "name:string"}, nil, 0)
-}
-
 func TestMakeResourceWritesNoRoutesForAVersionItCannotChange(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
 	file(t, "routes/v1.go", "package routes\n")
 	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "routes/v1.go has no func V1")
-
-	if _, err := os.Stat("routes/tags.go"); err == nil {
-		t.Error("make resource wrote routes/tags.go for a version it could not change")
-	}
 
 	if _, err := os.Stat("internal/tags"); err == nil {
 		t.Error("make resource wrote internal/tags for a version it could not change")

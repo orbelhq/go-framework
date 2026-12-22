@@ -12,6 +12,29 @@ Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework
 `internal/<package>/interfaces/` there, in the package `<package>_test`, with `users.Response` and
 `users.CreateParams` of the façade in place of the names of the layers.
 
+They write the endpoints of a new domain in `internal/<package>/interfaces/routes.go`, and add `<package>.Routes` to
+its version. A project with `routes/v1.go` keeps it. To have `routes/api.go` as the only file of routes:
+
+- Move the function of each domain, `userRoutes`, to its interface layer, as the method `Routes` of its `Handler`, and
+  give the façade `internal/users/users.go` the function that the version calls:
+
+  ```go
+  // Routes declares the routes of the users: routes/api.go lists them in a version.
+  func Routes(r *orbel.Router, app *orbel.App) {
+  	interfaces.NewHandler(NewService(app.Storage())).Routes(r)
+  }
+  ```
+- List the domains of each version in `routes/api.go`, write `app.Version(1, v1...)`, and delete `routes/v1.go`:
+
+  ```go
+  // v1 is version 1 of the API, served under /v1: the routes of each domain, one line each.
+  var v1 = []func(r *orbel.Router, app *orbel.App){
+  	users.Routes,
+  }
+  ```
+
+A script that reads `routes` in `orbel make resource -json` gets `products.Routes`, not `productRoutes`.
+
 ## From 1.0 to 1.1
 
 Update the core in `go.mod` to `v1.1.0` (`go get github.com/orbelhq/go-framework@v1.1.0`), then:

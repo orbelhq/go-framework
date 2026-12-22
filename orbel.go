@@ -149,17 +149,26 @@ func (a *App) Sessions() *Sessions {
 	return a.sessions
 }
 
-// Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
+// Version declares the routes of version n, served under /v{n}, with a function for each domain:
+// app.Version(1, users.Routes, products.Routes). Each function has a router of its own, whose Use holds for it only.
 //
 // It panics on a version below 1 or declared twice.
-func (a *App) Version(n int, routes func(r *Router, app *App)) {
+func (a *App) Version(n int, routes ...func(r *Router, app *App)) {
 	if n < 1 || a.versions[n] {
 		panic(fmt.Sprintf("orbel: version %d is below 1 or declared twice", n))
 	}
 
 	a.mustDeclare("a version is declared")
 	a.versions[n] = true
-	routes(&Router{version: n, app: a}, a)
+
+	a.declare(n, routes)
+}
+
+// declare runs each function of the routes of version n.
+func (a *App) declare(n int, routes []func(r *Router, app *App)) {
+	for _, declareRoutes := range routes {
+		declareRoutes(&Router{version: n, app: a}, a)
+	}
 }
 
 // AddSeeds adds the seeds that orbel db seed runs: app.AddSeeds(users.Seed).
