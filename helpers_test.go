@@ -59,6 +59,17 @@ func header(name, value string) check {
 	}
 }
 
+// values checks every value of a header, in order.
+func values(name string, want ...string) check {
+	return func(t *testing.T, res *orbeltest.Response) {
+		t.Helper()
+
+		if got := res.Header.Values(name); !slices.Equal(got, want) {
+			t.Errorf("header %s = %q, want %q", name, got, want)
+		}
+	}
+}
+
 // jsonPath is the value at a dotted path of the JSON body, nil when the path is missing.
 func jsonPath(t *testing.T, res *orbeltest.Response, path string) any {
 	t.Helper()
