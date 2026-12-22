@@ -62,9 +62,11 @@ func (f Format) Rule() string {
 // checked on each request without parsing anything.
 type Field struct {
 	// Name is the name of the field in JSON.
-	Name   string
-	Kind   Kind
-	Format Format
+	Name string
+	Kind Kind
+	// Elements is the kind of the elements of an array, Any when its Go type does not tell it.
+	Elements Kind
+	Format   Format
 	// Required refuses a missing or empty value; Nullable takes null; Lowercase stores the text in lowercase.
 	Required, Nullable, Lowercase bool
 	// Min and Max bound the length of a text, the value of a number, the count of an array or the KB of a file.

@@ -36,8 +36,18 @@ func (f Field) Schema() map[string]any {
 	maps.Copy(schema, f.formatSchema())
 	maps.Copy(schema, f.enumSchema())
 	maps.Copy(schema, f.boundSchema(kind))
+	maps.Copy(schema, f.elementsSchema())
 
 	return schema
+}
+
+// elementsSchema is the schema of the elements of an array, of no type when its Go type does not tell it.
+func (f Field) elementsSchema() map[string]any {
+	if f.Kind != Array {
+		return nil
+	}
+
+	return map[string]any{"items": Field{Kind: f.Elements}.Schema()}
 }
 
 // typeSchema is the type of the field, with null when it is nullable. A field of no kind takes any value: its
