@@ -57,7 +57,7 @@ type window struct {
 // whole file, so a table that large belongs in the database.
 const maxFileBytes = 8 << 20
 
-// jsonTable is a table stored in a JSON file: enough to prototype without a database.
+// jsonTable is a table stored in a JSON file: enough to start without a database.
 type jsonTable struct {
 	dir    string
 	name   string
