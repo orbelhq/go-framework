@@ -56,6 +56,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `Run` cancels the requests that are left when they outlast the 10 seconds of a shutdown, or when the server fails,
+  closes their connections and waits until their handlers return before it closes the database: the handlers went on
+  while the database was closed under them.
 - `orbel check` runs golangci-lint with the rules of the framework, given on its standard input, and no longer reads
   the `.golangci.yml` of the project: a limit, a linter or an option changed there (a decoy key, `depguard`,
   `forbidigo` or `gosec` removed, `new-from-rev`, `tests: false`) let code over the limits pass. The file of the
