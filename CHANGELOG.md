@@ -26,12 +26,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
   its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
   `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.
+- SQLite enforces the foreign keys of a database opened by `database.Open`, as PostgreSQL and MySQL do: deleting a row
+  that another row needs answers `409`. `sqlite:shop.sqlite?_pragma=foreign_keys(0)` turns them off.
+- `database.Migrate` runs on one connection of the database. On SQLite with the foreign keys on, they are off while the
+  files run, so that a file can rebuild a table as SQLite documents it, without deleting the child rows through `ON
+  DELETE CASCADE`; `ON DELETE` and `ON UPDATE` actions do not run in a migration file either. A file after which more
+  rows have no parent row than before it fails, names the first such rows of the database, which may be older than the
+  file, and is rolled back. The check counts those rows: it misses a file that repairs one row and breaks another, and
+  a `REFERENCES` left to a dropped table that has no child row. The keys are on again when the
+  run ends, or the connection is closed.
 
 ### Fixed
 
 - An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
   `New` opens for any `DATABASE_URL` had no limit. `database.Open` alone keeps the pool of `database/sql`.
 - `New` stops with an error when the database does not answer within 10 seconds, where it could wait without end.
+- A `_pragma` in a SQLite `DATABASE_URL` no longer drops the wait of 5 seconds for the lock of another writer.
 
 ## [1.1.0] - 2026-12-22
 

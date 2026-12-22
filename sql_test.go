@@ -91,3 +91,27 @@ func TestTheSQLStorageChangesThenDeletesAUser(t *testing.T) {
 	want(t, client.Delete("/v1/users/1"), http.StatusNotFound)
 	want(t, client.Patch("/v1/users/1", orbel.JSON{"name": "Nobody"}), http.StatusNotFound)
 }
+
+func TestTheSQLStorageRefusesToDeleteAUserThatARowNeeds(t *testing.T) {
+	client := sqlUsers(t)
+	executeSQL(t, "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id));"+
+		"INSERT INTO posts (user_id) VALUES (1);")
+
+	want(t, client.Delete("/v1/users/1"), http.StatusConflict)
+	want(t, client.Delete("/v1/users/2"), http.StatusNoContent)
+}
+
+// executeSQL runs the script on the database of DATABASE_URL, which enforces its foreign keys by default.
+func executeSQL(t *testing.T, script string) {
+	t.Helper()
+
+	db, _, err := database.Open(t.Context(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.ExecContext(t.Context(), script)
+	if err := errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+}

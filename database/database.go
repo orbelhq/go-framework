@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -100,16 +101,37 @@ func source(address *url.URL, dialect Dialect, statements bool) string {
 	return sqliteSource(address)
 }
 
-// sqliteSource is the file of the database, waiting up to 5 seconds for the lock of another writer rather than
-// failing at once with SQLITE_BUSY: concurrent requests write one after the other.
-func sqliteSource(address *url.URL) string {
-	query := address.RawQuery
+// sqliteDefaults are the pragmas of a SQLite connection unless DATABASE_URL sets them: wait up to 5 seconds for the
+// lock of another writer rather than fail at once with SQLITE_BUSY, and enforce the foreign keys, which SQLite
+// leaves off. sqlite:shop.sqlite?_pragma=foreign_keys(0) turns them off.
+var sqliteDefaults = []string{"busy_timeout(5000)", "foreign_keys(1)"}
 
-	if !address.Query().Has("_pragma") {
-		query = strings.TrimPrefix(query+"&_pragma=busy_timeout(5000)", "&")
+// sqliteSource is the file of the database, with the pragmas of DATABASE_URL and the defaults it does not set.
+func sqliteSource(address *url.URL) string {
+	query, set := address.RawQuery, address.Query()["_pragma"]
+
+	for _, pragma := range sqliteDefaults {
+		query = withPragma(query, set, pragma)
 	}
 
 	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + query
+}
+
+// withPragma adds the pragma to the query, unless the pragmas of the URL already set it.
+func withPragma(query string, set []string, pragma string) string {
+	if slices.ContainsFunc(set, func(given string) bool { return pragmaName(given) == pragmaName(pragma) }) {
+		return query
+	}
+
+	return strings.TrimPrefix(query+"&_pragma="+pragma, "&")
+}
+
+// pragmaName is the name of a pragma of the URL, foreign_keys of foreign_keys(1) or of FOREIGN_KEYS = 1.
+func pragmaName(pragma string) string {
+	name, _, _ := strings.Cut(pragma, "(")
+	name, _, _ = strings.Cut(name, "=")
+
+	return strings.ToLower(strings.TrimSpace(name))
 }
 
 // mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.
