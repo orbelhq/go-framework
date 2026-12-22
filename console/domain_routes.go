@@ -22,11 +22,7 @@ func (p project) writeFiles(d domain, changes []change) ([]string, error) {
 		err = p.writeRoutes(d, changes)
 	}
 
-	if err != nil {
-		return nil, err
-	}
-
-	return append(files, d.routesFile()), nil
+	return append(files, d.routesFile()), err
 }
 
 // routesFile is the file of the routes of the domain, named after its package: routes/orderitems.go.
