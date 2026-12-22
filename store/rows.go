@@ -46,17 +46,15 @@ func matches(row, where record) bool {
 	return equal
 }
 
-// sortRows sorts by the field, "-field" for descending, then by id.
+// sortRows sorts by the field, "-field" for descending; rows of the same value follow their ids, in both directions,
+// as in a SQL table.
 func sortRows(rows []record, sort string) {
 	field, descending := strings.CutPrefix(sort, "-")
 	sign := direction(descending)
 
-	slices.SortStableFunc(rows, func(a, b record) int { return sign * compareRows(a, b, field) })
-}
-
-// compareRows orders two rows by the field, then by id.
-func compareRows(a, b record, field string) int {
-	return cmp.Or(compare(a[field], b[field]), compare(a["id"], b["id"]))
+	slices.SortStableFunc(rows, func(a, b record) int {
+		return cmp.Or(sign*compare(a[field], b[field]), compare(a["id"], b["id"]))
+	})
 }
 
 // direction is -1 for a descending sort, 1 otherwise.

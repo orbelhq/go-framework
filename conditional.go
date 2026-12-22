@@ -157,7 +157,7 @@ func representationTag(tag string, gzipped bool) string {
 // not exist. A write that carries either header runs its handler alone among the conditional writes of its resource
 // in the process, its path without the version and with ids without leading zeros, so that two writes sent with one
 // ETag never both pass. A write without these headers, a write through the path of another resource and a write of
-// another instance of the API are not serialised with it.
+// another instance of the API, unless Config.WriteLocker shares the locks, are not serialised with it.
 func (r *Request) CheckPrecondition(current any) error {
 	ifMatch, ifNoneMatch := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 

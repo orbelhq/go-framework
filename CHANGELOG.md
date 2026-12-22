@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   project whose folders do not have these names sees no change.
 - `SessionTaker` is a `SessionStore` with `Take(ctx, key)`, which removes a key and tells whether it was there, such as
   the `DEL` of Redis. `cache.Cache` has it.
+- `Config.WriteLocker` holds the locks of the writes that carry `If-Match` or `If-None-Match`, such as the advisory
+  locks of PostgreSQL: with a `WriteLocker` on a store that the instances of the API share, two writes sent at once
+  with the same `ETag` never both pass, on whichever instances. Without it, the locks are in the memory of each one.
 
 ### Changed
 
@@ -62,6 +65,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A nil value in the filter of `Paginate` or `First`, such as a nil `ParentID *int`, finds the rows without a value on
+  a SQL table too (`IS NULL`): it found them on a JSON table, and none in a database.
+- Rows of the same value in a descending sort, `store.SortBy("-name")`, follow their ids on a JSON table too, as on a SQL
+  table: it reversed them.
 - An array field of an input read from the query string or a multipart form takes each value of its repeated key,
   cast to the type of its elements, text, a signed integer, a float or a boolean: `?tags=a&tags=b` gives
   `["a", "b"]`, `?ids=1&ids=2` gives `[1, 2]` to an `[]int`, `?tags=` the empty array. It answered `422` whatever

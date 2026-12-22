@@ -32,7 +32,7 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
   8. validate it with route rules   → 422 with every failing field
   9. call the handler               → (result, error); a write handler checks If-Match and If-None-Match against
                                        the resource it read with r.CheckPrecondition (412, conditional.go),
-                                       alone among the conditional writes of the resource (write_lock.go)
+                                       alone among the conditional writes of the resource (write_lock.go, `Config.WriteLocker`)
  10. write the result (response.go) → a *Response as it says (orbel.Created: 201 + Location; a Set-Cookie makes
                                        it no-store), 204 for nil, 200 otherwise, in {"data": ...}; a value that
                                        JSON cannot encode is a logged 500; a 200 to a GET has an ETag and answers
