@@ -32,7 +32,7 @@ func TestAMemoryCounterForgetsTheWindowsThatEnded(t *testing.T) {
 	_, _ = counter.Hit(t.Context(), "ada", time.Hour)
 	counter.current--
 
-	if count, _ := counter.Hit(t.Context(), "grace", time.Hour); count != 1 || len(counter.counts) != 1 {
-		t.Errorf("count = %d, counts = %v, want only the new window", count, counter.counts)
+	if count, _ := counter.Hit(t.Context(), "grace", time.Hour); count != 1 || len(counter.clients) != 1 {
+		t.Errorf("count = %d, counts = %v, want only the new window", count, counter.clients)
 	}
 }
