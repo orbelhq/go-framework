@@ -58,6 +58,9 @@ type Config struct {
 	// SessionStore keeps the sessions; nil keeps them in the cache of the API, files of CachePath. A store that
 	// several instances share should also be a SessionTaker, so that a token is rotated once among them.
 	SessionStore SessionStore
+	// WriteLocker holds the locks of the writes that carry If-Match or If-None-Match; nil holds them in the memory of
+	// the process, which several instances do not share.
+	WriteLocker WriteLocker
 }
 
 // String is the configuration for a person or a log, without the address of the database, which holds its password. A

@@ -203,7 +203,7 @@ func respond(w http.ResponseWriter, request *Request) error {
 
 // call calls the handler of the route; a conditional write holds the lock of its resource for the whole call.
 func call(request *Request) (any, error) {
-	release, err := request.route.app.writes.hold(request)
+	release, err := request.route.app.holdResource(request)
 	if err != nil {
 		return nil, err
 	}

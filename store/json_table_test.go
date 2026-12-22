@@ -84,7 +84,7 @@ func TestAJSONTableSortsByTheFieldThenTheID(t *testing.T) {
 	table := store.NewStorage(t.TempDir()).Table("books")
 	insert(t, table, store.Row{"title": "b", "rank": 5}, store.Row{"title": "a", "rank": "x"}, store.Row{"title": "a"})
 
-	want := map[string][]int{"title": {2, 3, 1}, "-title": {1, 3, 2}, "rank": {3, 1, 2}}
+	want := map[string][]int{"title": {2, 3, 1}, "-title": {1, 2, 3}, "rank": {3, 1, 2}}
 	got := map[string][]int{}
 
 	for sort := range want {

@@ -19,7 +19,8 @@ type query struct {
 type Option func(q *query)
 
 // SortBy sorts the models by a field of the model, by its json name: "name", or "-name" for descending. The id
-// breaks ties. The models are sorted by id without it.
+// breaks ties, in both directions. The models are sorted by id without it. The rows without a value come before the
+// others, after them for descending; on PostgreSQL it is the reverse, the order that its indexes serve.
 func SortBy(field string) Option {
 	return func(q *query) { q.sort = field }
 }

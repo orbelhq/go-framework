@@ -46,7 +46,7 @@ type App struct {
 	chainBuilt    atomic.Bool
 	access        http.Handler
 	throttles     map[string]*limiter
-	writes        writeLocks
+	writes        WriteLocker
 	versions      map[int]bool
 }
 
@@ -77,7 +77,7 @@ func assemble(cfg Config) *App {
 	app := &App{
 		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
 		throttles: map[string]*limiter{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
-		writes: writeLocks{held: map[string]*writeLock{}},
+		writes: cmp.Or[WriteLocker](cfg.WriteLocker, newWriteLocks()),
 	}
 	app.sessions = &Sessions{
 		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),

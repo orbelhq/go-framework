@@ -8,12 +8,21 @@ import (
 	"sync"
 )
 
-// writeLocks serialises, in this process, the conditional writes of each resource: a PUT, PATCH, DELETE or POST
-// that carries If-Match or If-None-Match runs its handler alone among those of the same resource, its path without
-// the version and with ids without leading zeros, so that two conditional writes of one resource never both pass
-// CheckPrecondition. A write without If-Match or If-None-Match, a write through the path of another resource and a
-// write of another instance are not serialised with it. A lock lives while a
-// request holds or waits for it: the map holds the resources being written, not every resource ever written.
+// WriteLocker serialises the conditional writes of each resource: a PUT, PATCH, DELETE or POST that carries If-Match or
+// If-None-Match runs its handler alone among those of the same resource, so that two of them never both pass
+// CheckPrecondition. The default holds the locks in the memory of the process, which is enough for one instance of the
+// API; for several instances, set Config.WriteLocker to locks on a store they share, such as the advisory locks of
+// PostgreSQL. A write without If-Match or If-None-Match and a write through the path of another resource take no lock.
+type WriteLocker interface {
+	// Lock waits for the lock of key, the path of a resource without its version, such as /users/1, and returns the
+	// function that releases it, called once. When ctx ends first, it returns the error of ctx; any error is logged and
+	// answered as a 500, and the handler is not called. The key holds text of the client: hash it or pass it as a
+	// parameter, never write it in a statement.
+	Lock(ctx context.Context, key string) (release func(), err error)
+}
+
+// writeLocks is the WriteLocker in the memory of the process. A lock lives while a request holds or waits for it: the
+// map holds the resources being written, not every resource ever written.
 type writeLocks struct {
 	mutex sync.Mutex
 	held  map[string]*writeLock
@@ -26,19 +35,22 @@ type writeLock struct {
 	users int
 }
 
-// hold waits for the turn of the resource of a conditional write and returns its release; it returns a no-op for
-// any other request. A request whose context ends while it waits gets the error of its context, which is logged and
-// answered as a 500 like any error of a handler, and its handler is not called.
-func (l *writeLocks) hold(r *Request) (func(), error) {
+func newWriteLocks() *writeLocks {
+	return &writeLocks{held: map[string]*writeLock{}}
+}
+
+// holdResource waits for the lock of the resource of a conditional write and returns its release; it returns a no-op
+// for any other request.
+func (a *App) holdResource(r *Request) (func(), error) {
 	if !isConditionalWrite(r.Request) {
 		return func() {}, nil
 	}
 
-	return l.take(r.Context(), r.route.resourceKey(r.Request))
+	return a.writes.Lock(r.Context(), r.route.resourceKey(r.Request))
 }
 
-// take waits for the turn of the resource of key, unless the context ends first.
-func (l *writeLocks) take(ctx context.Context, key string) (func(), error) {
+// Lock waits for the turn of the resource of key, unless the context ends first.
+func (l *writeLocks) Lock(ctx context.Context, key string) (func(), error) {
 	lock := l.join(key)
 
 	select {

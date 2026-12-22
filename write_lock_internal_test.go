@@ -53,11 +53,29 @@ func TestTheResourceOfAWriteIsTheSameForEveryVersionAndWritingOfItsIDs(t *testin
 	}
 }
 
+// lockingApp is an app that locks the resources of its writes, and its locks.
+func lockingApp() (*App, *writeLocks) {
+	locks := newWriteLocks()
+
+	return &App{writes: locks}, locks
+}
+
+// lockingWrite is a conditional write of an app of its own, and the locks of that app.
+func lockingWrite(t *testing.T) (*Request, *writeLocks) {
+	t.Helper()
+
+	app, locks := lockingApp()
+	request := conditionalWrite(t.Context(), http.MethodPatch, "1")
+	request.route.app = app
+
+	return request, locks
+}
+
 func TestTheLockOfAResourceIsForgottenWhenNoRequestUsesIt(t *testing.T) {
-	locks := writeLocks{held: map[string]*writeLock{}}
+	locks := newWriteLocks()
 	first, second := locks.join("/users/1"), locks.join("/users/1")
-	kept := useAndRelease(&locks, first)
-	left := useAndRelease(&locks, second)
+	kept := useAndRelease(locks, first)
+	left := useAndRelease(locks, second)
 
 	if got := [][]string{kept, left}; first != second || !reflect.DeepEqual(got, [][]string{{"/users/1"}, {}}) {
 		t.Errorf("same lock %t, resources held after each leave = %v, want one lock, then none", first == second, got)
@@ -91,11 +109,11 @@ func conditionalWrite(ctx context.Context, method, id string) *Request {
 }
 
 func TestAConditionalWriteIsServedOnceTheOneBeforeItReleasesItsResource(t *testing.T) {
-	locks := writeLocks{held: map[string]*writeLock{}}
-	release, _ := locks.hold(conditionalWrite(t.Context(), http.MethodPatch, "1"))
+	app, locks := lockingApp()
+	release, _ := app.holdResource(conditionalWrite(t.Context(), http.MethodPatch, "1"))
 	served := make(chan error)
 
-	go func() { served <- holdAndRelease(&locks, conditionalWrite(t.Context(), http.MethodPatch, "1")) }()
+	go func() { served <- holdAndRelease(app, conditionalWrite(t.Context(), http.MethodPatch, "1")) }()
 
 	release()
 
@@ -105,8 +123,8 @@ func TestAConditionalWriteIsServedOnceTheOneBeforeItReleasesItsResource(t *testi
 }
 
 // holdAndRelease holds the resource of the request, then releases it.
-func holdAndRelease(locks *writeLocks, request *Request) error {
-	release, err := locks.hold(request)
+func holdAndRelease(app *App, request *Request) error {
+	release, err := app.holdResource(request)
 	if err == nil {
 		release()
 	}
@@ -115,10 +133,10 @@ func holdAndRelease(locks *writeLocks, request *Request) error {
 }
 
 func TestAConditionalWriteWhoseClientLeftWhileItWaitedIsNotServed(t *testing.T) {
-	locks := writeLocks{held: map[string]*writeLock{}}
-	release, _ := locks.hold(conditionalWrite(t.Context(), http.MethodPatch, "1"))
+	app, locks := lockingApp()
+	release, _ := app.holdResource(conditionalWrite(t.Context(), http.MethodPatch, "1"))
 
-	_, err := locks.hold(conditionalWrite(canceled(t), http.MethodDelete, "01"))
+	_, err := app.holdResource(conditionalWrite(canceled(t), http.MethodDelete, "01"))
 	release()
 
 	if !errors.Is(err, context.Canceled) || len(locks.held) != 0 {
@@ -141,8 +159,8 @@ func TestTheHandlerOfAConditionalWriteWhoseClientLeftIsNotCalled(t *testing.T) {
 func heldApp(t *testing.T) *App {
 	t.Helper()
 
-	app := &App{writes: writeLocks{held: map[string]*writeLock{}}}
-	release, _ := app.writes.hold(conditionalWrite(t.Context(), http.MethodPatch, "1"))
+	app := &App{writes: newWriteLocks()}
+	release, _ := app.holdResource(conditionalWrite(t.Context(), http.MethodPatch, "1"))
 	t.Cleanup(release)
 
 	return app
@@ -159,12 +177,11 @@ func canceled(t *testing.T) context.Context {
 }
 
 func TestAPanicInTheHandlerOfAConditionalWriteReleasesItsResource(t *testing.T) {
-	request := conditionalWrite(t.Context(), http.MethodPatch, "1")
-	request.route.app = &App{writes: writeLocks{held: map[string]*writeLock{}}}
+	request, locks := lockingWrite(t)
 	request.route.handler = func(*Request) (any, error) { panic("handler") }
 
-	if recovered := panicOf(request); recovered != "handler" || len(request.route.app.writes.held) != 0 {
-		t.Errorf("panic %v with %v held, want the panic of the handler and no lock", recovered, request.route.app.writes.held)
+	if recovered := panicOf(request); recovered != "handler" || len(locks.held) != 0 {
+		t.Errorf("panic %v with %v held, want the panic of the handler and no lock", recovered, locks.held)
 	}
 }
 
@@ -178,9 +195,9 @@ func panicOf(request *Request) (recovered any) {
 }
 
 func TestTheConditionalWritesOfTwoResourcesRunAtOnce(t *testing.T) {
-	locks := writeLocks{held: map[string]*writeLock{}}
-	_, first := locks.hold(conditionalWrite(t.Context(), http.MethodPatch, "1"))
-	_, second := locks.hold(conditionalWrite(t.Context(), http.MethodPut, "2"))
+	app, locks := lockingApp()
+	_, first := app.holdResource(conditionalWrite(t.Context(), http.MethodPatch, "1"))
+	_, second := app.holdResource(conditionalWrite(t.Context(), http.MethodPut, "2"))
 
 	got := []any{first, second, slices.Sorted(maps.Keys(locks.held))}
 	if want := []any{nil, nil, []string{"/users/1", "/users/2"}}; !reflect.DeepEqual(got, want) {
@@ -191,9 +208,8 @@ func TestTheConditionalWritesOfTwoResourcesRunAtOnce(t *testing.T) {
 func TestAConditionalWriteHoldsItsResourceWhileItsHandlerRuns(t *testing.T) {
 	var held int
 
-	request := conditionalWrite(t.Context(), http.MethodPatch, "1")
-	request.route.app = &App{writes: writeLocks{held: map[string]*writeLock{}}}
-	request.route.handler = func(r *Request) (any, error) { held = len(r.route.app.writes.held); return nil, nil }
+	request, locks := lockingWrite(t)
+	request.route.handler = func(*Request) (any, error) { held = len(locks.held); return nil, nil }
 
 	if _, err := call(request); err != nil || held != 1 {
 		t.Errorf("call = %v with %d resources held during the handler, want no error and 1", err, held)

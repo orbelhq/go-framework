@@ -181,14 +181,39 @@ func (t sqlTable) query(ctx context.Context, statement string, args ...any) ([]r
 	return scanRows(rows)
 }
 
-// conditions is the WHERE of the query: every field must equal its value.
+// conditions is the WHERE of the query: every field must equal its value, and a field whose value is nil be NULL,
+// which = never matches.
 func (t sqlTable) conditions(where record) (string, []any, error) {
 	columns, args, err := t.columnsOf(where)
 	if err != nil || len(columns) == 0 {
 		return "", nil, err
 	}
 
-	return " WHERE " + strings.Join(columns, " = ? AND ") + " = ?", args, nil
+	return " WHERE " + strings.Join(comparisons(columns, args), " AND "), slices.DeleteFunc(args, isNil), nil
+}
+
+// comparisons is the SQL that compares each column with its value.
+func comparisons(columns []string, args []any) []string {
+	compared := make([]string, len(columns))
+
+	for i, column := range columns {
+		compared[i] = column + comparison(args[i])
+	}
+
+	return compared
+}
+
+// comparison is the SQL that compares a column with the value, given apart unless it is nil.
+func comparison(value any) string {
+	if isNil(value) {
+		return " IS NULL"
+	}
+
+	return " = ?"
+}
+
+func isNil(value any) bool {
+	return value == nil
 }
 
 func (t sqlTable) orderBy(sort string) (string, error) {
