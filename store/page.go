@@ -32,11 +32,19 @@ type Meta struct {
 	LastPage int `json:"last_page"`
 }
 
-// Meta returns the position of the page in the list.
+// Meta returns the position of the page in the list. A page without a size, such as one built by hand, has no
+// pages to count: its last page is 1.
 func (p Page[T]) Meta() Meta {
-	last := max(1, (p.Total+p.Request.Size-1)/p.Request.Size)
+	return Meta{Page: p.Request.Number, PerPage: p.Request.Size, Total: p.Total, LastPage: p.Request.lastPage(p.Total)}
+}
 
-	return Meta{Page: p.Request.Number, PerPage: p.Request.Size, Total: p.Total, LastPage: last}
+// lastPage is the number of pages of a list of total items, at least 1.
+func (p PageRequest) lastPage(total int) int {
+	if p.Size < 1 {
+		return 1
+	}
+
+	return max(1, (total-1)/p.Size+1)
 }
 
 // Contents returns the items as any: the "data" of the response, beside its "meta".

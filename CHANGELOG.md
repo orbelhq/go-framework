@@ -7,6 +7,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `store.Page.Meta` of a page without a size, such as `store.Page[T]{}` built by hand, gives a last page of 1
+  instead of panicking on a division by zero, which answered 500.
 - A `Throttle` declared again with the same name and limits, as in the routes of a domain that two versions share
   after `orbel version new`, is the same Throttle, with one count per client, instead of a panic at start. A name
   declared again with other limits still panics. A request that runs more than once through the same Throttle, on
