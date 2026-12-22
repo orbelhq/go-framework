@@ -7,6 +7,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A middleware that panics when its chain is built, at the first request, panics again at each request, which
+  answers 500: the requests after the first one no longer skip the middlewares outside it, such as a guard of
+  `app.Use` or of `Route.Use`. After such a failure, `app.Use`, `Route.Use` and the declaration of a route or a
+  version panic, as they do after the first request.
 - The files that the commands write in the project (`make api`, `make resource`, `make migration`, `version new`,
   `ai install`, `openapi -output`) are created with the modes 0666 and 0777 less the umask, as an editor creates them, instead of
   0600 and 0750 that hid them from the other users of the machine and from a container that runs as another user.
