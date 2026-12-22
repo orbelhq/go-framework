@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/orbelhq/go-framework/database"
@@ -39,6 +41,38 @@ func TestTheMigrationsApplyOnce(t *testing.T) {
 	if got := []any{len(first), firstErr, len(second), secondErr}; !reflect.DeepEqual(got, []any{1, nil, 0, nil}) {
 		t.Errorf("applied, error, then applied, error = %v, want 0001 applied once", got)
 	}
+}
+
+func TestFourRunsAtOnceApplyEachFileOnce(t *testing.T) {
+	_, dialect := server(t)
+	dir := migrations(t, map[string]string{
+		"0001_create_products.sql": createProducts[dialect.Name()],
+		"0002_create_reviews.sql":  createReviews[dialect.Name()],
+	})
+
+	applied, err := migrateAtOnce(t, dir, 4)
+	if want := []string{"0001_create_products.sql", "0002_create_reviews.sql"}; !slices.Equal(applied, want) ||
+		err != nil {
+		t.Errorf("the runs applied %v, with %v, want each file once and no error", applied, err)
+	}
+}
+
+// migrateAtOnce runs MigrateURL on DATABASE_URL that many times at once, and gives the names that they applied, in
+// name order, and their errors.
+func migrateAtOnce(t *testing.T, dir string, count int) ([]string, error) {
+	t.Helper()
+
+	runs := make([][]string, count)
+	errs := make([]error, count)
+
+	var group sync.WaitGroup
+	for i := range runs {
+		group.Go(func() { runs[i], errs[i] = database.MigrateURL(t.Context(), os.Getenv("DATABASE_URL"), dir) })
+	}
+
+	group.Wait()
+
+	return slices.Sorted(slices.Values(slices.Concat(runs...))), errors.Join(errs...)
 }
 
 func TestAFailingMigrationIsNotRecorded(t *testing.T) {

@@ -197,7 +197,14 @@ func threeFiles(t *testing.T) string {
 func hooked(t *testing.T, hook func(query string) (string, error)) *sql.DB {
 	t.Helper()
 
-	db := sql.OpenDB(hookedDatabase{base: open(t).Driver(), name: filepath.Join(t.TempDir(), "app.sqlite"), hook: hook})
+	return hookedAt(t, filepath.Join(t.TempDir(), "app.sqlite"), hook)
+}
+
+// hookedAt is hooked, on the database file at the path.
+func hookedAt(t *testing.T, path string, hook func(query string) (string, error)) *sql.DB {
+	t.Helper()
+
+	db := sql.OpenDB(hookedDatabase{base: open(t).Driver(), name: path, hook: hook})
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 
