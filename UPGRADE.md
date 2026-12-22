@@ -22,8 +22,7 @@ Patch releases never need one.
   in C or assembly.
 - `orbel make resource` and `orbel make api` write the routes of a domain in `routes/<package>.go`, and add them to
   the list `v1Routes` of `routes/v1.go`, or call them at the end of `V1` while the file has no list. Past 8 domains,
-  `V1` breaks the lint limits: give `routes/v1.go` the list once, and move the routes functions it holds to the files
-  of their domains:
+  `V1` breaks the lint limits: give `routes/v1.go` the list once, and move the calls of `V1` into it:
 
   ```go
   // V1 is version 1 of the API: every route is served under /v1.

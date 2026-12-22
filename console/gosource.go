@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/format"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"slices"
 	"strconv"
@@ -113,90 +114,44 @@ func findDecl[T ast.Decl](decls []ast.Decl, matches func(T) bool) T {
 
 // appendLine adds the text on a line of its own before the closing brace.
 func (s *goSource) appendLine(rbrace token.Pos, text string) {
-	brace := s.offset(rbrace)
-	line := "\t" + text + "\n"
-
-	if !bytes.HasSuffix(bytes.TrimRight(s.code[:brace], " \t"), []byte("\n")) {
-		line = "\n" + line
-	}
-
-	s.insert(rbrace, line)
+	s.insert(rbrace, s.lineBefore(rbrace, text))
 }
 
-// appendElement adds the element on a line of its own at the end of the list, and the comma that a last element on
-// the line of the closing brace lacks: {userRoutes} gives {userRoutes,\n\ttagRoutes,\n}.
+// lineBefore is the text on a line of its own, to insert before the closing brace.
+func (s *goSource) lineBefore(rbrace token.Pos, text string) string {
+	if bytes.HasSuffix(bytes.TrimRight(s.code[:s.offset(rbrace)], " \t"), []byte("\n")) {
+		return "\t" + text + "\n"
+	}
+
+	return "\n\t" + text + "\n"
+}
+
+// appendElement adds the element on a line of its own at the end of the list, after the comma that its last element
+// lacks: {userRoutes} gives {userRoutes,\n\ttagRoutes,\n}.
 func (s *goSource) appendElement(list *ast.CompositeLit, element string) {
-	s.appendLine(list.Rbrace, element+",")
+	line := s.lineBefore(list.Rbrace, element+",")
 
-	if s.endsOnBraceLine(list) {
-		s.insert(list.Elts[len(list.Elts)-1].End(), ",")
-	}
-}
-
-// endsOnBraceLine tells whether the last element of the list is on the line of its closing brace.
-func (s *goSource) endsOnBraceLine(list *ast.CompositeLit) bool {
-	return len(list.Elts) > 0 &&
-		s.files.Position(list.Elts[len(list.Elts)-1].End()).Line == s.files.Position(list.Rbrace).Line
-}
-
-// list is the composite literal of the package-level variable of that name, or nil: var v1Routes = []func(...){}.
-func (s *goSource) list(name string) *ast.CompositeLit {
-	spec := s.listSpec(name)
-	if spec == nil {
-		return nil
+	if s.lacksComma(list) {
+		line = "," + line
 	}
 
-	list, _ := spec.Values[0].(*ast.CompositeLit)
-
-	return list
+	s.insert(list.Rbrace, line)
 }
 
-// listSpec is the declaration of the package-level variable of that name whose value is a composite literal, alone
-// or in a var ( ... ) block, or nil.
-func (s *goSource) listSpec(name string) *ast.ValueSpec {
-	var found *ast.ValueSpec
-
-	ast.Inspect(s.file, func(node ast.Node) bool {
-		found = cmp.Or(found, listSpecOf(node, name))
-		_, inFunction := node.(*ast.FuncDecl)
-
-		return found == nil && !inFunction
-	})
-
-	return found
-}
-
-// listDoc is the documentation of the list: its own in a var ( ... ) block, that of its declaration otherwise.
-func (s *goSource) listDoc(spec *ast.ValueSpec) *ast.CommentGroup {
-	decl := findDecl(s.file.Decls, func(decl *ast.GenDecl) bool { return slices.Contains(decl.Specs, ast.Spec(spec)) })
-
-	return cmp.Or(spec.Doc, decl.Doc)
-}
-
-// listSpecOf is the node when it declares the list of that name, or nil.
-func listSpecOf(node ast.Node, name string) *ast.ValueSpec {
-	value, _ := node.(*ast.ValueSpec)
-	if value == nil || !namesOne(value, name) {
-		return nil
-	}
-
-	return value
-}
-
-// namesOne tells whether the spec gives one composite literal, and so to one variable, of that name.
-func namesOne(value *ast.ValueSpec, name string) bool {
-	return value.Names[0].Name == name && isLiteral(value.Values)
-}
-
-// isLiteral tells whether the values are one composite literal.
-func isLiteral(values []ast.Expr) bool {
-	if len(values) != 1 {
+// lacksComma tells whether the last element of the list has no comma after it: comments do not count.
+func (s *goSource) lacksComma(list *ast.CompositeLit) bool {
+	if len(list.Elts) == 0 {
 		return false
 	}
 
-	_, ok := values[0].(*ast.CompositeLit)
+	after := s.code[s.offset(list.Elts[len(list.Elts)-1].End()):s.offset(list.Rbrace)]
 
-	return ok
+	var tokens scanner.Scanner
+
+	tokens.Init(token.NewFileSet().AddFile(s.name, -1, len(after)), after, nil, 0)
+	_, next, _ := tokens.Scan()
+
+	return next != token.COMMA
 }
 
 // appendToFunction adds the statement at the end of the body of the function of that name.

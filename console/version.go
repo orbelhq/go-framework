@@ -93,39 +93,41 @@ func (p project) isRegular(file string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// copyVersion writes routes/vN+1.go with the function VN of routes/vN.go and its list vNRoutes, renamed VN+1 and
-// vN+1Routes, and registers it in routes/api.go.
+// copyVersion registers version N+1 in routes/api.go, then writes routes/vN+1.go with the function VN of routes/vN.go
+// and its list vNRoutes, renamed VN+1 and vN+1Routes; both are made before either is written.
 func (p project) copyVersion(last int) (string, error) {
-	source, err := p.nextVersionSource(last)
+	code, err := p.nextVersionCode(last)
 	if err != nil {
 		return "", err
 	}
 
-	file := fmt.Sprintf("routes/v%d.go", last+1)
-
-	if err := p.writeSource(file, source); err != nil {
+	api, err := p.registeredVersion(last + 1)
+	if err != nil {
 		return "", err
 	}
 
-	return file, p.registerVersion(last + 1)
+	file := versionRoutesFile(last + 1)
+
+	return file, p.writeChanges([]change{{apiFile, api}, {file, code}})
 }
 
-// registerVersion adds app.Version(n, Vn) to routes/api.go, after the last version.
-func (p project) registerVersion(version int) error {
+// registeredVersion is the code of routes/api.go with app.Version(n, Vn) added after the last version.
+func (p project) registeredVersion(version int) ([]byte, error) {
 	source, err := p.readSource(apiFile)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	versions := source.appCalls("Version", 0)
 
 	if len(versions) == 0 {
-		return errors.New("routes/api.go has no app.Version(...) line")
+		return nil, errors.New("routes/api.go has no app.Version(...) line")
 	}
 
-	source.insert(versions[len(versions)-1].End(), fmt.Sprintf("\n\tapp.Version(%d, V%d)", version, version))
+	source.insert(versions[len(versions)-1].End(),
+		fmt.Sprintf("\n\tapp.Version(%d, %s)", version, versionFunction(version)))
 
-	return p.writeSource(apiFile, source)
+	return source.source()
 }
 
 // readSource reads and parses a Go file of the project.

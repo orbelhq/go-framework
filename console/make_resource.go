@@ -154,31 +154,16 @@ func (p project) create(d domain) ([]string, error) {
 	}
 
 	d.Module = module
-	files, err := p.writeDomain(d)
-	if err != nil {
-		return files, err
-	}
 
-	return append(files, d.routesFile()), p.addRoutes(d)
-}
-
-// routesFile is the file of the routes of the domain: routes/products.go, named as its package, which never ends
-// in a suffix such as _test or _linux that Go reads.
-func (d domain) routesFile() string {
-	return filepath.Join("routes", d.Package+".go")
+	return p.writeAll(d)
 }
 
 // layers are the folders of a domain, always present: internal/products/interfaces...
 var layers = []string{"interfaces", "application", "domain", "infrastructure"}
 
-// writeDomain writes the façade of the domain in its folder of internal/, and its four layers in their folders. The
-// folder and the file of its routes must not exist yet.
+// writeDomain writes the façade of the domain in its folder of internal/, and its four layers in their folders.
 func (p project) writeDomain(d domain) ([]string, error) {
 	dir := filepath.Join("internal", d.Package)
-
-	if taken := p.taken(dir, d.routesFile()); taken != "" {
-		return nil, fmt.Errorf("%s already exists", taken)
-	}
 
 	if err := p.makeLayers(dir); err != nil {
 		return nil, err

@@ -81,13 +81,8 @@ func TestMakeResourceNamesOnlyTheWrongField(t *testing.T) {
 
 func TestMakeResourceNamesAVariableAfterAKeyword(t *testing.T) {
 	t.Chdir(t.TempDir())
-	file(t, "go.mod", "module app\n")
-
-	out, code := run(t, []string{"make", "resource", "-json", "Type", "name:string"}, nil)
-	if code != 1 || !strings.Contains(out, "routes/api.go: no such file") {
-		t.Errorf("without routes/ = %d %s", code, out)
-	}
-
+	project(t)
+	expect(t, []string{"make", "resource", "Type", "name:string"}, nil, 0)
 	hasText(t, map[string][]string{"internal/types/interfaces/handler.go": {"record, err := h.service.Find(r.Context()"}})
 }
 

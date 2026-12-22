@@ -127,6 +127,20 @@ func TestMakeAPINeedsADocument(t *testing.T) {
 	expect(t, []string{"make", "api", "openapi.yaml"}, nil, 2, "is not an OpenAPI document in JSON")
 }
 
+func TestMakeAPIRegistersNoVersionWhenItCannotWriteItsDomain(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project(t)
+	file(t, "openapi.json", `{"openapi": "3.1.0", "paths": {"/v2/orders": {"post": {"requestBody": {"content": {
+		"application/json": {"schema": {"properties": {"email": {"type": "string"}}}}}}}}}}`)
+	file(t, "internal", "")
+	api := read(t, "routes/api.go")
+	expect(t, []string{"make", "api"}, nil, 1, "internal")
+
+	if read(t, "routes/api.go") != api {
+		t.Errorf("make api changed routes/api.go:\n%s", read(t, "routes/api.go"))
+	}
+}
+
 func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
 	t.Chdir(t.TempDir())
 	project(t)
@@ -134,6 +148,7 @@ func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
 	file(t, "routes/api.go", "package routes\n")
 	file(t, "routes/v1.go", "package routes\n")
 	expect(t, []string{"make", "api"}, nil, 1, "routes/v1.go has no func V1")
+	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n}\n")
 	expect(t, []string{"make", "api"}, nil, 1, "routes/api.go has no app.Version(...) line")
 }
 

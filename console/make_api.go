@@ -1,7 +1,6 @@
 package console
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -53,7 +52,8 @@ type operation struct {
 }
 
 // runMakeAPI is design first: each POST /v1/products of an OpenAPI document with a JSON body becomes the domain
-// internal/products and its routes in V1, with the rules of the body. An existing domain is left as it is.
+// internal/products and its routes in routes/products.go, listed by V1, with the rules of the body. An existing domain
+// is left as it is; nothing is written when a new domain cannot be.
 func runMakeAPI(_ context.Context, c *cli) (result, error) {
 	file := c.argument(0, "openapi.json")
 	domains, err := c.project.readDomains(file)
@@ -143,13 +143,35 @@ func (p project) readDocument(file string) (document, error) {
 func (p project) writeDomains(domains []domain) (madeAPI, error) {
 	made := madeAPI{Created: []string{}, Skipped: []string{}}
 
-	var err error
+	err := p.refusal(domains)
 
 	for i := 0; i < len(domains) && err == nil; i++ {
 		err = p.addDomain(&made, domains[i])
 	}
 
 	return made, err
+}
+
+// refusal is the first reason not to write a domain that is not in internal/ yet, found before any is written.
+func (p project) refusal(domains []domain) error {
+	var err error
+
+	for i := 0; i < len(domains) && err == nil; i++ {
+		err = p.domainRefusal(domains[i])
+	}
+
+	return err
+}
+
+// domainRefusal is the reason not to write the domain, or nil when it can be written or exists already.
+func (p project) domainRefusal(d domain) error {
+	if p.exists(filepath.Join("internal", d.Package)) {
+		return nil
+	}
+
+	_, err := p.versionWithDomain(d)
+
+	return err
 }
 
 // addDomain writes the domain, or skips it when its package exists.
@@ -169,9 +191,9 @@ func (p project) addDomain(made *madeAPI, d domain) error {
 	return nil
 }
 
-// exists tells whether the file or folder is in the project.
+// exists tells whether the file, folder or link is in the project.
 func (p project) exists(file string) bool {
-	_, err := p.root.Stat(file)
+	_, err := p.root.Lstat(file)
 
 	return err == nil
 }
@@ -184,91 +206,40 @@ func listOr(names []string, empty string) string {
 	return strings.Join(names, ", ")
 }
 
-// addRoutes writes the function of the routes of the domain in its own file of routes/, and adds it to its version in
-// routes/v<N>.go. A new version is created, with its line in routes/api.go.
-func (p project) addRoutes(d domain) error {
-	file := fmt.Sprintf("routes/v%d.go", d.Version)
-
-	source, err := p.versionSource(file, d.Version)
+// versionSource is the parsed code of the routes of the version, new when the file does not exist yet, and the
+// change to routes/api.go that registers a new version.
+func (p project) versionSource(file string, version int) (*goSource, []change, error) {
+	code, registered, err := p.versionCode(file, version)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
-	code, err := registeredCode(source, d)
-	if err != nil {
-		return err
-	}
+	source, err := parseGo(file, code)
 
-	return p.writeRoutes(d, file, code)
+	return source, registered, err
 }
 
-// writeRoutes writes the file of the routes of the domain, then the code of the version that lists them.
-func (p project) writeRoutes(d domain, file string, code []byte) error {
-	err := p.render(d, "routes", d.routesFile())
-	if err == nil {
-		err = p.root.WriteFile(file, code, sourceFile)
-	}
-
-	return err
-}
-
-// registeredCode is the code of the version with the routes of the domain added, made before any file is written.
-func registeredCode(source *goSource, d domain) ([]byte, error) {
-	if err := source.register(d); err != nil {
-		return nil, err
-	}
-
-	return source.source()
-}
-
-// register adds the routes of the domain to its version: a line at the end of the list v<N>Routes, or, in a file
-// written before the list, a call at the end of the function V<N>.
-func (s *goSource) register(d domain) error {
-	if list := s.list(domainList(d.Version)); list != nil {
-		s.appendElement(list, d.Routes)
-
-		return nil
-	}
-
-	return s.appendToFunction(fmt.Sprintf("V%d", d.Version), d.Routes+"(r, app)")
-}
-
-// domainList is the name of the list of the routes of the domains of the version: v1Routes.
-func domainList(version int) string {
-	return fmt.Sprintf("v%dRoutes", version)
-}
-
-// versionSource is the parsed code of the routes of the version.
-func (p project) versionSource(file string, version int) (*goSource, error) {
-	code, err := p.versionCode(file, version)
-	if err != nil {
-		return nil, err
-	}
-
-	return parseGo(file, code)
-}
-
-// versionCode is the code of the routes of the version, new when the file does not exist yet.
-func (p project) versionCode(file string, version int) ([]byte, error) {
+// versionCode is the code of the routes of the version, new when the file does not exist yet, and the change to
+// routes/api.go that registers a new version.
+func (p project) versionCode(file string, version int) ([]byte, []change, error) {
 	code, err := p.root.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return p.newVersion(version)
 	}
 
-	return code, err
+	return code, nil, err
 }
 
-// newVersion is the code of a new version, which it registers in routes/api.go after the last version.
-func (p project) newVersion(version int) ([]byte, error) {
-	if err := p.registerVersion(version); err != nil {
-		return nil, err
+// newVersion is the code of a new version, and the change to routes/api.go that registers it after the last version.
+func (p project) newVersion(version int) ([]byte, []change, error) {
+	api, err := p.registeredVersion(version)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	var code bytes.Buffer
+	code, err := fill(domain{Version: version}, "version")
 
-	err := stubs.ExecuteTemplate(&code, "version.go.tmpl", version)
-
-	return code.Bytes(), err
+	return code, []change{{apiFile, api}}, err
 }
 
 // writeSource writes the code of the source, changed and formatted, at the path of the project.
