@@ -160,3 +160,15 @@ func TestOpenChecksThatTheDatabaseAnswers(t *testing.T) {
 		t.Errorf("Open(%s) = %v, want the error of the database", databaseURL, err)
 	}
 }
+
+func TestAWrongURLNeverShowsItsPassword(t *testing.T) {
+	urls := []string{"postgres://ada:pa%55zz%@db/shop", "mysql://ada:pa%55zz@db:33a/shop", "postgres://ada:55zz/x@db/shop"}
+
+	shown := slices.DeleteFunc(urls, func(databaseURL string) bool {
+		return !strings.Contains(openError(t, databaseURL), "55zz")
+	})
+
+	if len(shown) > 0 {
+		t.Errorf("the error of %q shows the password", shown)
+	}
+}

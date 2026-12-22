@@ -3,6 +3,7 @@ package orbel
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -18,6 +19,42 @@ func requestID(r *http.Request) string {
 	id, _ := r.Context().Value(requestIDKey{}).(string)
 
 	return id
+}
+
+// requestLogHandler adds the request_id to each record logged with the context of a request, those of the
+// application included: logger.InfoContext(r.Context(), ...).
+type requestLogHandler struct {
+	slog.Handler
+}
+
+// withRequestIDs is the logger whose records carry the id of their request; a logger that has it already is
+// returned as it is.
+func withRequestIDs(logger *slog.Logger) *slog.Logger {
+	if _, ok := logger.Handler().(requestLogHandler); ok {
+		return logger
+	}
+
+	return slog.New(requestLogHandler{logger.Handler()})
+}
+
+// Handle implements slog.Handler.
+func (h requestLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	if id, ok := ctx.Value(requestIDKey{}).(string); ok {
+		record = record.Clone()
+		record.AddAttrs(slog.String("request_id", id))
+	}
+
+	return h.Handler.Handle(ctx, record)
+}
+
+// WithAttrs implements slog.Handler: a logger made with With keeps the request ids.
+func (h requestLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return requestLogHandler{h.Handler.WithAttrs(attrs)}
+}
+
+// WithGroup implements slog.Handler: a logger made with WithGroup keeps the request ids, inside its group.
+func (h requestLogHandler) WithGroup(name string) slog.Handler {
+	return requestLogHandler{h.Handler.WithGroup(name)}
 }
 
 // withRequestID gives the request its id: the X-Request-Id header of the client when it is valid, a new random id

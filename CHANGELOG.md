@@ -5,6 +5,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A record that your code logs with the context of the request, `logger.InfoContext(r.Context(), ...)`, carries its
+  `request_id`, as those of Orbel do: the `X-Request-Id` of a response finds all its lines. A `Config.Logger` of your
+  own gets it too.
+
 ### Fixed
 
 - A table reads the text of a number into a number field: a DECIMAL or NUMERIC column, which the drivers of
@@ -27,6 +33,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   them, instead of 0600 and 0750 that hid them from the other users of the machine and from a container that runs
   as another user.
   `database.NewMigration` creates its file and folders the same way.
+- A `DATABASE_URL` that is not a URL, such as one whose password holds a `%`, no longer shows its password in the
+  error that stops the start.
+- Every error of 500 or more is logged: a `problem.New(503, "...")` without a cause was not.
 - A `Throttle` of `app.Use` counts a tool call of `POST /mcp` once: the call runs through the middlewares of
   `app.Use` again, in the context of the `/mcp` request that the Throttle already counted. A Throttle on the route
   of the tool still counts each call.

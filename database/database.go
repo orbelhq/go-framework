@@ -52,11 +52,15 @@ func open(ctx context.Context, databaseURL string, statements bool) (*sql.DB, Di
 	return db, dialect, nil
 }
 
+// errNotURL leaves out the error of net/url, which quotes the URL and its password.
+var errNotURL = errors.New("orbel: DATABASE_URL is not a URL: check its port, " +
+	"and percent-encode the special characters of its password, such as %25 for %")
+
 // parseURL reads DATABASE_URL and the dialect of its scheme.
 func parseURL(databaseURL string) (*url.URL, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
-		return nil, nil, fmt.Errorf("orbel: DATABASE_URL is not a URL: %w", err)
+		return nil, nil, errNotURL
 	}
 
 	dialect, ok := schemes[address.Scheme]
