@@ -1,0 +1,176 @@
+# Upgrade guide
+
+Each version that requires a change in your code has a section here, newest first.
+Patch releases never need one.
+
+## From 1.0 to 1.1
+
+Update the core in `go.mod` to `v1.1.0` (`go get github.com/orbelhq/go-framework@v1.1.0`), then:
+
+- `APP_DEBUG=true` counts only when `APP_ENV` is `local`, `development` or `testing`.
+- In debug, list in `APP_HOSTS` each name or address other than localhost that you call the API by:
+  `APP_HOSTS=192.168.1.20,api.test`.
+- Give `MaxBody(1 << 20)` to each route that takes a JSON body of more than 128 KiB.
+- Move a table whose file in `storage/data` nears 8 MiB to a database, with a migration and `STORAGE_DRIVER=database`:
+  a create or an update beyond answers `507`.
+- For several instances of the API on one database, set `Config.WriteLocker` to locks that they share, such as the
+  advisory locks of PostgreSQL, so that `If-Match` holds between them.
+- An API whose own pages call `/mcp` from a browser needs its host in `APP_HOSTS`.
+- `orbel check` holds the lint rules itself and no longer reads your `.golangci.yml`: keep it for your editor, as a
+  copy of `console/golangci.yml` of the core, or delete it. Fix what `orbel check` now lists in tests and under
+  `// nolint`, `//gosec:disable` or `//line` comments. Generate code that holds the limits, or keep it in a module of
+  its own that the project requires as a published version; move the code of a file with a build constraint, of
+  `testdata/`, `vendor/` or a folder replaced in `go.mod`, into the packages of the project, and write in Go the code
+  in C or assembly.
+- `orbel make resource` and `orbel make api` write the routes of a domain in `routes/<package>.go`, and add them to
+  the list `v1Routes` of `routes/v1.go`, or call them at the end of `V1` while the file has no list. Past 8 domains,
+  `V1` breaks the lint limits: give `routes/v1.go` the list once, and move the calls of `V1` into it:
+
+  ```go
+  // V1 is version 1 of the API: every route is served under /v1.
+  func V1(r *orbel.Router, app *orbel.App) {
+  	for _, domainRoutes := range v1Routes {
+  		domainRoutes(r, app)
+  	}
+  }
+
+  // v1Routes are the routes of each domain of version 1, one line per domain.
+  var v1Routes = []func(r *orbel.Router, app *orbel.App){
+  	userRoutes,
+  }
+  ```
+- A script that reads `routes` in `orbel make resource -json` gets `productRoutes`, not `productRoutes(r, app)`.
+
+## From 0.12 to 1.0
+
+Update the core in `go.mod` to `v1.0.0` (`go get github.com/orbelhq/go-framework@v1.0.0`). Nothing else changes.
+
+## From 0.11 to 0.12
+
+Update the core in `go.mod` to `v0.12.0` (`go get github.com/orbelhq/go-framework@v0.12.0`), then:
+
+- The package `data` is `store`: import `github.com/orbelhq/go-framework/store`. `data.Store[T]` and
+  `data.NewStore[T]` are `store.Table[T]` and `store.NewTable[T]`; the other names keep theirs
+  (`store.Page`, `store.Storage`, `store.MapPage`, `store.SortBy`, `store.ErrConflict`, ...).
+- `problem.Newf` is gone: write `problem.New(404, fmt.Sprintf("User %d does not exist.", id))`.
+- `orbel.CORS()` is `orbel.CORS("*")`; `orbel.CORS("https://app.example.com")` is unchanged.
+- `r.ID()` panics on a route without `{id}`: on `/users/{user_id}`, read `r.Int("user_id")`.
+- `orbel make resource` writes a domain in two packages, `internal/products` (model, params, `Service`) and
+  `internal/products/productsapi` (handlers, `Response`, test). A domain made before keeps its layout: move its
+  handler and response to the API package and call a `Service` to follow the new one.
+- `orbel check` has a `strict` step: fix each block nested twice, constructor of more than 2 parameters, vague
+  name and linter directive it lists. It reads `.golangci.yml` too: copy the one of the skeleton `orbelhq/go`,
+  which enables `cyclop`, `dupl`, `funlen` and `lll` with the limits of AGENTS.md (complexity 3, a duplicated block
+  of 150 tokens, 8 statements and 20 lines per function, 120 characters per line, every issue listed) without
+  exclusion or `disable` key, then fix what golangci-lint finds.
+- Declare every route and middleware before the API serves: `Route.Use`, `app.Version` and a route added after the
+  first request panic.
+- `Page.Items` is `Page.Entries`, and `orbel.Response.Data` is `orbel.Response.Body`. `Created(location, body)` is
+  unchanged.
+- `routes.API` takes the configuration: `func API(cfg orbel.Config) (*orbel.App, error)` calls `orbel.New(cfg)`.
+  `cmd/api` reads it with `cfg, err := orbel.LoadConfig(".env")`, then `app, err := routes.API(cfg)`;
+  `console.Run(routes.API, os.Args[1:])` and `orbeltest.New(t, routes.API)` stay as they are.
+- `app.Storage`, `app.Cache`, `app.Sessions`, `app.DB` and `app.Dialect` are methods:
+  `users.NewHandler(app.Storage())`, `app.Sessions().Start(...)`. `app.Log`, `app.Debug` and `app.Name` are
+  `app.Config().Logger`, `app.Config().Debug` and `app.Config().Name`; `app.Env` is gone: read a setting of the
+  project with `config.Load(".env")`. `app.Seeds(...)` is `app.AddSeeds(...)`.
+- `orbel.New()` takes the configuration: `orbel.New(cfg)`; `orbel.New(orbel.Config{})` gives every setting its
+  default. `app.Routes()` gives an iterator: `for route := range app.Routes()`, and
+  `slices.Collect(app.Routes())` for a slice.
+- No setting is read after `New`: a test that called `t.Setenv("UPLOAD_PATH", ...)`, `HOST`, `PORT` or
+  `APP_VERSION` once the API was built sets `cfg.UploadPath`, `cfg.Address` or `cfg.Version` in its builder.
+- `SESSION_LIFETIME` of 0 or less or of more than 9223372036 seconds, a `PORT` that is not a number from 0 to
+  65535, and `STORAGE_DRIVER=database` without `DATABASE_URL` are errors of `orbel.LoadConfig`.
+- A test that changed `app.Log`, `app.Debug` or `app.RateCounter` after `New` sets `cfg.Logger`, `cfg.Debug` or
+  `cfg.RateCounter` before it, in the builder given to `orbeltest.New`.
+- `STORAGE_DRIVER` is `json` or `database`; any other value is an error.
+- The session cookie is now `__Host-orbel_session`, and `orbel_session` is no longer read: browsers sign in again
+  once. A client that reads or sets the cookie by name takes the new one.
+- `data.Nullable[T]` is `nullable.Value[T]`: import `github.com/orbelhq/go-framework/nullable` in the params of
+  each resource that has one (`make resource` writes it so).
+- A client that sends a whole number with a fraction to an integer field (`36.0`) gets a `422`: send `36`.
+- `database.Open` and `database.OpenForMigrations` take a context first: `database.Open(ctx, url)`. They ping the
+  database, so a test or a program that opens one that is down gets the error at once.
+- Two routes of the same method whose paths match the same requests, such as `/users/{id}` and `/users/{user_id}`,
+  and a malformed parameter such as `{id` now panic when the API starts: remove the second route or fix the path.
+- `validation` and `mcp` moved under `internal/`: a project that imported them uses the `validate` tags of its
+  input struct and `Route.MCP()` instead.
+- `Route.Describe()` returns a `Description` (`Summary`, `Handler`, `Rules`) instead of three values.
+- `data.Table`, `data.Row` and `Storage.Table` are no longer exported: use `store.NewTable[T]`.
+- `r.Session().Data["user_id"]` becomes a struct read with `r.Session().Decode(&account)`; `Sessions.Start` takes
+  that struct.
+- `app.Sessions.End(ctx, r.Session().Token)` becomes `app.Sessions().End(ctx, r.Session())`.
+- A `POST` handler that creates a resource returns `orbel.Created(r.Location(user.ID), NewResponse(user))`;
+  a plain value answers `200`. `make resource` writes it so.
+- `r.SetCookie(cookie)` becomes a result: `return (&orbel.Response{Data: token}).WithCookie(cookie), nil`, or
+  `new(orbel.Response).WithCookie(app.Sessions().ExpiredCookie())` on logout (`204`).
+- `session.Token` is a method: `session.Token()`. `session.CSRF()` is `session.CSRFToken()`,
+  `orbel.SessionCookie` is `orbel.SessionCookieName`, and `Sessions.Cookie(nil)` is `Sessions.ExpiredCookie()`.
+- In `data`: `data.Paginated[T]` is `data.Page[T]`, whose `Page` field is `Request`; the page asked,
+  `data.Page`, is `data.PageRequest` (`r.Page()` returns it); `data.DefaultSize` and `data.MaxSize` are
+  `data.DefaultPageSize` and `data.MaxPageSize`; `store.Get(ctx, id)` is `store.Find(ctx, id)`.
+- Routes are declared by typed handlers: `orbel.Get(r, "/users/{id}", user.Get)` replaces
+  `r.Get("/users/{id}", user.Get)`, and likewise `orbel.Post`, `Put`, `Patch` and `Delete`. A handler takes its
+  validated input and returns its output: `func (h *Handler) Create(r *orbel.Request, params CreateParams)
+  (*orbel.Response, error)`. `.Input(...)` and `orbel.Input[T](r)` are gone: the type of `params` gives the
+  rules. A handler without input takes `orbel.None` (`func (h *Handler) Get(r *orbel.Request, _ orbel.None)
+  (Response, error)`), and one that answers 204 returns `orbel.None{}`; a nil pointer also answers 204.
+- `.Paginated()` is gone: a handler that returns a `data.Page[T]` answers a page, reads `?page=` and `?per_page=`
+  and documents them; any other route leaves them to its input. `Returns(example)` only gives the example: the
+  schema of the response comes from the output type of the handler, or from the example for `any` and
+  `*orbel.Response`.
+- `orbel.Handler` is gone: a handler is an `orbel.HandlerFunc[In, Out]`. Regenerate a resource with
+  `orbel make resource` to see the new handler and routes.
+- A `PATCH`, `PUT` or `DELETE` that must honour `If-Match` reads the resource and calls
+  `r.CheckPrecondition(NewResponse(user))` before it changes it (see the handler of `make resource`).
+- `users.Paginate(ctx, r.Page(), map[string]any{"name": name, "sort": sort})` becomes
+  `users.Paginate(ctx, r.Page(), UserFilter{Name: name}, data.SortBy(sort))`, with a filter struct whose json tags
+  are fields of the model (`omitempty` to leave a field out); `First` takes the same filter. A filter or a sort on
+  a field the model does not have is now an error.
+- `database.Open` returns a `database.Dialect` instead of a string, and `database.Migrate`,
+  `data.NewSQLStorage` and `app.Dialect()` use it: `data.NewSQLStorage(db, "sqlite")` becomes
+  `data.NewSQLStorage(db, database.SQLite)`; read its name with `app.Dialect().Name()`.
+- `err.Headers = map[string]string{"Retry-After": "30"}` on a `problem.Error` becomes
+  `problem.New(503, "...").WithHeader("Retry-After", "30")`; `err.Extensions = ...` can become
+  `.WithExtension(name, value)`. `err.Body()` is `err.Document()`; `problem.Title` is gone.
+- `cache.Remember(ctx, c, key, ttl, func() (T, error) {...})` takes `func(ctx context.Context) (T, error)`.
+- The request log needs `LOG_LEVEL=debug` (the skeleton's `.env.example` sets it); `APP_DEBUG` no longer turns it
+  on.
+- `app.Deprecate(n, ...)` comes after `app.Version(n, ...)`, as `orbel version deprecate` writes it; a sunset
+  before the deprecation date panics.
+- A test that gave `orbeltest` an odd number of header strings fails: give each header its value.
+- `app.Throttle` takes a name first: `app.Use(app.Throttle("api", 60, time.Minute))`,
+  `.Use(app.Throttle("login", 5, time.Minute))`. Give each throttle its own snake_case name; its window is a whole
+  number of seconds.
+- `Throttle` counts in memory: each instance of the API counts on its own. Behind a load balancer, set
+  `Config.RateCounter` to a counter on a store the instances share. Its keys hold the IP address of each client, or
+  its /64 network, in clear: keep that store as private as the logs of the API.
+- The commands are words: `make:resource` is `make resource`, `migrate:status` is `migrate status`, `db:seed`
+  is `db seed`, and the others alike. Flags go before the arguments: `orbel make resource -json Product name:string`.
+- `database.Create` is now `database.NewMigration`.
+- A seed returns its error: `func Seed(ctx context.Context, seed *data.Seeder) error` ends with
+  `return seed.Table(ctx, "users", 20, ...)`; `Seeder.Err` is gone.
+- `app.Run()` takes the context that stops it: `cmd/api` writes
+  `ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)`, `defer stop()`, then
+  `app.Run(ctx)`.
+- `orbel check` runs the tests with `-race`: the machine needs cgo and a C compiler (`gcc` or `clang`).
+- `orbel up`, `orbel logs` and `orbel down` take no arguments: `orbel logs -f api` becomes
+  `docker compose logs --follow api`.
+- `config.Env.Bool(name, fallback)` returns an error for a value that is not a boolean.
+- A script that reads the errors of `orbel` on the standard output reads them on the standard error; with
+  `-json` it reads the key `error` of the JSON object. The messages start in lower case.
+- `console.New`, `console.Console` and `console.Runner` are no longer exported: `console.Run` is the command.
+- The console reads and writes inside the project folder only: the document of `orbel make api` and the file of
+  `orbel openapi -output` are paths in the project, such as `docs/openapi.json`; an absolute path or a path with
+  `..` is refused. Copy a document from elsewhere into the project first.
+- A JSON table whose file holds a key that is not an id (`{"note": null}`) is an error, `is not a JSON table`,
+  instead of a table that skips that key. Remove such keys from `storage/data/*.json`.
+- `LoadConfig` reports the first wrong setting of `.env` only: fix it, then start again to see the next one. The errors
+  of `config.Env` start with `config:` instead of `orbel:`.
+- The ETag of every response changes once (its JSON escapes `<`, `>` and `&` and ends without a newline): a client
+  that kept an ETag gets one `412` on `If-Match`, then reads the resource again.
+- `orbel make` and `orbel version` need the `go.mod` of the project instead of taking the module `app`.
+- `Run` logs the message `serving` with the attributes `name` and `address`: a filter on `Serving` reads them.
+- The core runs on Linux and macOS; Windows is not supported (develop in WSL or in Docker).
+- A table of a model ending in `y` after a consonant, or in `s`, `x`, `z`, `ch` or `sh`, takes the English plural:
+  `Category` is `categories`, not `categorys`. Rename such a table in a migration.

@@ -31,14 +31,59 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
-      - name: Code style
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      # The same targets as `make check` on a laptop; the tests include the strictlint gate (internal/strictlint).
+      - name: Style, vet, tests and platform
+        run: make style vet test platform
 
+  servers:
+    name: Database servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: orbel
+          POSTGRES_USER: orbel
+          POSTGRES_PASSWORD: orbel
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: orbel
+          MYSQL_USER: orbel
+          MYSQL_PASSWORD: orbel
+          MYSQL_ROOT_PASSWORD: orbel
+        ports: ['3306:3306']
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: servers
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: servers/go.sum
+
+      # SQLite runs in every other job; these tests reach a real server. The drivers live in the module servers/,
+      # out of the go.mod of the core.
       - name: Vet
         run: go vet ./...
 
-      - name: Tests
-        run: go test -race ./...
+      - name: PostgreSQL
+        run: go test -count=1 -race ./...
+        env:
+          DATABASE_URL: postgres://orbel:orbel@127.0.0.1:5432/orbel?sslmode=disable
+
+      - name: MySQL
+        run: go test -count=1 -race ./...
+        env:
+          DATABASE_URL: mysql://orbel:orbel@127.0.0.1:3306/orbel
 
   lint:
     name: Lint
@@ -48,15 +93,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.27'
 
-      # Size, complexity, duplication, line length and gosec rules: see .golangci.yml.
       - uses: golangci/golangci-lint-action@8f25b365ccfb0031033010d663245469e2b1e7f7 # v10.0.0
         with:
           version: v2.16.0
+          install-only: true
+
+      # The limits of AGENTS.md on both modules (the root and servers/).
+      - name: Lint
+        run: make lint
+
+      # No linter directive, no exclusion, no loosened limit, no new skip.
+      - name: Guard
+        env:
+          BASE: origin/${{ github.base_ref || github.ref_name }}
+        run: make guard
+
+      - name: The code uses the current forms of Go
+        run: make modern
 
   coverage:
     name: Coverage
@@ -71,12 +130,9 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Statement coverage is 90 % at least
-        run: |
-          go test -coverpkg=./... -coverprofile=coverage.out ./...
-          total=$(go tool cover -func=coverage.out | awk '/^total:/ { sub("%", "", $3); print $3 }')
-          echo "Coverage: $total %, 90 % at least"
-          awk -v total="$total" 'BEGIN { exit (total < 90) }'
+      # A block counts as run when the test of any package runs it; the job lists every block that none runs.
+      - name: Every statement is covered
+        run: make cover
 
   security:
     name: Security
@@ -91,7 +147,15 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: No known vulnerability in the code, the dependencies or Go
+      - name: No known vulnerability in the code, the dependencies, Go or the database drivers of servers/
+        run: make vuln
+
+      # The oldest Go that go.mod allows must have no known vulnerability either.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: No known vulnerability with the oldest Go of go.mod
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
   single-commit:

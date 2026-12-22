@@ -2,33 +2,30 @@ package console_test
 
 import (
 	"os"
-	"strings"
 	"testing"
 )
 
 func TestAIInstallCopiesTheSkills(t *testing.T) {
 	t.Chdir(t.TempDir())
+	expect(t, []string{"ai", "install"}, nil, 1, "^no .ai/skills folder in the project: ")
+	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
+	expect(t, []string{"ai", "install"}, nil, 0, "^Installed 2 skill files")
+	expectOutput(t, []string{"ai", "install", "-json"}, 0,
+		`{"files":[".claude/skills/orbel-endpoint/SKILL.md",".agents/skills/orbel-endpoint/SKILL.md"]}`+"\n")
 
-	if out, code := run(t, []string{"ai:install"}, nil); code != 1 || out != "no .ai/skills folder in the project\n" {
-		t.Errorf("without skills = %d %s", code, out)
+	if content := read(t, ".agents/skills/orbel-endpoint/SKILL.md"); content != "# Endpoint\n" {
+		t.Errorf("skill copied = %q", content)
 	}
+}
 
-	if err := os.MkdirAll(".ai/skills/orbel-endpoint", 0o750); err != nil {
+func TestAIInstallReportsASkillItCannotRead(t *testing.T) {
+	t.Chdir(t.TempDir())
+	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
+
+	// A link that leaves the skills folder: the folder refuses to read through it.
+	if err := os.Symlink("../../../go.mod", ".ai/skills/orbel-endpoint/notes.md"); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(".ai/skills/orbel-endpoint/SKILL.md", []byte("# Endpoint\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if out, code := run(t, []string{"ai:install"}, nil); code != 0 || !strings.HasPrefix(out, "Installed 2 skill files") {
-		t.Errorf("ai:install = %d %s", code, out)
-	}
-
-	out, _ := run(t, []string{"ai:install", "--json"}, nil)
-	want := `{"files":[".claude/skills/orbel-endpoint/SKILL.md",".agents/skills/orbel-endpoint/SKILL.md"]}` + "\n"
-
-	if content, err := os.ReadFile(".agents/skills/orbel-endpoint/SKILL.md"); out != want || err != nil || string(content) != "# Endpoint\n" {
-		t.Errorf("ai:install --json = %s, %q, %v", out, content, err)
-	}
+	expect(t, []string{"ai", "install"}, nil, 1, "notes.md")
 }

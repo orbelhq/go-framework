@@ -5,150 +5,147 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/orbelhq/go-framework/cache"
 )
 
+// missing is what read gives for a key that is not stored.
+func missing[T any]() []any {
+	var zero T
+
+	return []any{zero, false, nil}
+}
+
 func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 	store := cache.New(t.TempDir() + "/cache")
+	empty := read[string](t.Context(), store, "user:1")
+	set(t, store, "user:1", "Ada", 0)
+	stored := read[string](t.Context(), store, "user:1")
+	deleted, gone := store.Delete(t.Context(), "user:1"), read[string](t.Context(), store, "user:1")
 
-	var name string
-
-	if found, err := store.Get(t.Context(), "user:1", &name); found || err != nil {
-		t.Fatalf("Get on an empty cache = %v, %v", found, err)
+	got, want := []any{empty, stored, deleted, gone, store.Delete(t.Context(), "user:1")},
+		[]any{missing[string](), []any{"Ada", true, nil}, nil, missing[string](), nil}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("empty, stored, deleted, gone, deleted again = %v, want %v", got, want)
 	}
+}
 
-	if err := store.Set(t.Context(), "user:1", "Ada", 0); err != nil {
-		t.Fatal(err)
+func TestAValueIsTakenOnce(t *testing.T) {
+	store := cache.New(t.TempDir() + "/cache")
+	beforeAnyValue, folderErr := store.Take(t.Context(), "user:1")
+	set(t, store, "user:1", "Ada", 0)
+	first, firstErr := store.Take(t.Context(), "user:1")
+	second, secondErr := store.Take(t.Context(), "user:1")
+	got := []any{beforeAnyValue, folderErr, first, firstErr, second, secondErr}
+
+	if want := []any{false, nil, true, nil, false, nil}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Take without a folder, of a value, again = %v, want %v", got, want)
 	}
+}
 
-	if found, err := store.Get(t.Context(), "user:1", &name); !found || err != nil || name != "Ada" {
-		t.Errorf("Get = %v, %v, %q, want Ada", found, err, name)
+func TestAnExpiredValueIsNotTaken(t *testing.T) {
+	store := cache.New(t.TempDir())
+	set(t, store, "user:1", "Ada", time.Nanosecond)
+	time.Sleep(time.Millisecond)
+
+	if taken, err := store.Take(t.Context(), "user:1"); taken || err != nil {
+		t.Errorf("Take of an expired value = %v, %v, want false, nil", taken, err)
 	}
+}
 
-	if err := store.Delete(t.Context(), "user:1"); err != nil {
-		t.Fatal(err)
-	}
+func TestAnUnreadableValueIsNotTaken(t *testing.T) {
+	dir := t.TempDir()
+	hash := sha256.Sum256([]byte("user:1"))
 
-	if found, _ := store.Get(t.Context(), "user:1", &name); found {
-		t.Error("the key is still there after Delete")
-	}
+	// A folder in place of the file of the key.
+	folderErr := os.Mkdir(filepath.Join(dir, hex.EncodeToString(hash[:])+".json"), 0o700)
+	taken, err := cache.New(dir).Take(t.Context(), "user:1")
 
-	if err := store.Delete(t.Context(), "user:1"); err != nil {
-		t.Errorf("Delete of a missing key = %v", err)
+	if got := []any{folderErr, taken, err != nil}; !reflect.DeepEqual(got, []any{nil, false, true}) {
+		t.Errorf("Mkdir, Take, Take failed = %v, want nil, false, true", got)
 	}
 }
 
 func TestAValueExpires(t *testing.T) {
 	store := cache.New(t.TempDir())
+	set(t, store, "count", 3, time.Nanosecond)
+	expire()
 
-	var count int
-
-	if err := store.Set(t.Context(), "count", 3, time.Nanosecond); err != nil {
-		t.Fatal(err)
-	}
-
-	time.Sleep(time.Millisecond)
-
-	if found, err := store.Get(t.Context(), "count", &count); found || err != nil {
-		t.Errorf("Get of an expired key = %v, %v", found, err)
+	if got := read[int](t.Context(), store, "count"); !reflect.DeepEqual(got, missing[int]()) {
+		t.Errorf("Get of an expired key = %v", got)
 	}
 }
 
+// counter computes 42 and counts its calls.
+type counter struct {
+	calls int
+}
+
+func (c *counter) compute(context.Context) (int, error) {
+	c.calls++
+
+	return 42, nil
+}
+
 func TestRememberComputesOnce(t *testing.T) {
-	store := cache.New(t.TempDir())
-	calls := 0
-	compute := func() (int, error) {
-		calls++
+	store, answer := cache.New(t.TempDir()), &counter{}
+	first, firstErr := cache.Remember(t.Context(), store, "answer", time.Minute, answer.compute)
+	second, secondErr := cache.Remember(t.Context(), store, "answer", time.Minute, answer.compute)
 
-		return 42, nil
+	got := []any{first, firstErr, second, secondErr, answer.calls}
+	if want := []any{42, nil, 42, nil, 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("first, error, second, error, computations = %v, want %v", got, want)
 	}
+}
 
-	for range 2 {
-		if value, err := cache.Remember(t.Context(), store, "answer", time.Minute, compute); value != 42 || err != nil {
-			t.Errorf("Remember = %d, %v", value, err)
-		}
-	}
-
-	if calls != 1 {
-		t.Errorf("compute ran %d times, want 1", calls)
-	}
-
+func TestRememberReturnsTheErrorOfTheComputation(t *testing.T) {
 	failure := errors.New("down")
+	failing := func(context.Context) (int, error) { return 0, failure }
 
-	if _, err := cache.Remember(t.Context(), store, "other", time.Minute, func() (int, error) { return 0, failure }); err != failure {
+	_, err := cache.Remember(t.Context(), cache.New(t.TempDir()), "other", time.Minute, failing)
+	if !errors.Is(err, failure) {
 		t.Errorf("Remember error = %v, want %v", err, failure)
 	}
 }
 
 func TestClearRemovesEveryKey(t *testing.T) {
-	dir := t.TempDir()
-	store := cache.New(dir)
+	store, dir := newCache(t)
+	set(t, store, "a", "a", 0)
+	set(t, store, "b", "b", 0)
+	writeFile(t, dir, "openapi.json", "{}")
 
-	for _, key := range []string{"a", "b"} {
-		if err := store.Set(t.Context(), key, key, 0); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	other := filepath.Join(dir, "openapi.json")
-
-	if err := os.WriteFile(other, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.Clear(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-
-	if files, _ := os.ReadDir(dir); len(files) != 1 || files[0].Name() != "openapi.json" {
-		t.Errorf("Clear left %v, want only openapi.json", files)
+	got := []any{store.Clear(t.Context()), fileNames(t, dir)}
+	if !reflect.DeepEqual(got, []any{nil, []string{"openapi.json"}}) {
+		t.Errorf("Clear = %v, want only openapi.json left", got)
 	}
 }
 
 func TestAnUnreadableEntryIsAnError(t *testing.T) {
 	store := cache.New(t.TempDir())
+	function := store.Set(t.Context(), "bad", func() {}, 0)
+	set(t, store, "number", 1, 0)
 
-	if err := store.Set(t.Context(), "bad", func() {}, 0); err == nil {
-		t.Error("Set stored a function")
-	}
-
-	if err := store.Set(t.Context(), "number", 1, 0); err != nil {
-		t.Fatal(err)
-	}
-
-	var text string
-
-	if _, err := store.Get(t.Context(), "number", &text); err == nil {
-		t.Error("Get read a number into a string")
+	if asText := read[string](t.Context(), store, "number"); function == nil || asText[2] == nil {
+		t.Errorf("Set of a function = %v, Get of a number into a string = %v, want both refused", function, asText)
 	}
 }
 
 func TestADamagedEntryIsMissingUntilItIsReplaced(t *testing.T) {
-	dir := t.TempDir()
-	store := cache.New(dir)
-	sum := sha256.Sum256([]byte("count"))
+	store, dir := newCache(t)
+	writeFile(t, dir, entryFile("count"), "{garbage")
+	damaged := read[int](t.Context(), store, "count")
+	set(t, store, "count", 1, 0)
 
-	if err := os.WriteFile(filepath.Join(dir, hex.EncodeToString(sum[:])+".json"), []byte("{garbage"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	var count int
-
-	if found, err := store.Get(t.Context(), "count", &count); found || err != nil {
-		t.Fatalf("Get of a damaged entry = %v, %v, want missing", found, err)
-	}
-
-	if err := store.Set(t.Context(), "count", 1, 0); err != nil {
-		t.Fatal(err)
-	}
-
-	if found, err := store.Get(t.Context(), "count", &count); !found || err != nil || count != 1 {
-		t.Errorf("Get after Set = %v, %v, %d, want 1", found, err, count)
+	got := []any{damaged, read[int](t.Context(), store, "count")}
+	if want := []any{missing[int](), []any{1, true, nil}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("damaged, replaced = %v, want %v", got, want)
 	}
 }
 
@@ -157,19 +154,66 @@ func TestACanceledContextStopsTheCache(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	var value int
+	errs := []error{
+		store.Set(ctx, "key", 1, 0), store.Delete(ctx, "key"), store.Clear(ctx), store.Prune(ctx),
+		getError(ctx, store, "key"),
+	}
+	if wrong := slices.DeleteFunc(errs, isCanceled); len(wrong) > 0 {
+		t.Errorf("Set, Delete, Clear, Prune and Get answered %v, want context.Canceled", wrong)
+	}
+}
 
-	for name, err := range map[string]error{
-		"Set":    store.Set(ctx, "key", 1, 0),
-		"Delete": store.Delete(ctx, "key"),
-		"Clear":  store.Clear(ctx),
-	} {
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("%s = %v, want context.Canceled", name, err)
-		}
+// getError is the error of Get.
+func getError(ctx context.Context, store *cache.Cache, key string) error {
+	_, err := store.Get(ctx, key, new(int))
+
+	return err
+}
+
+// isCanceled tells whether the error comes from a canceled context.
+func isCanceled(err error) bool {
+	return errors.Is(err, context.Canceled)
+}
+
+func TestAValueThatJSONCannotEncodeIsNotStored(t *testing.T) {
+	store := cache.New(t.TempDir())
+
+	if err := store.Set(t.Context(), "ratio", math.Inf(1), time.Hour); err == nil {
+		t.Error("Set stored +Inf")
+	}
+}
+
+func TestGetStopsWhenTheFolderIsAFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "cache", "")
+
+	if got := read[string](t.Context(), cache.New(filepath.Join(dir, "cache")), "key"); got[1] == true || got[2] == nil {
+		t.Errorf("Get = %v, want the error of the folder", got)
+	}
+}
+
+func TestAnEntryThatIsAFolderIsAnError(t *testing.T) {
+	store, dir := newCache(t)
+
+	if err := os.MkdirAll(filepath.Join(dir, entryFile("folder"), "kept"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 
-	if _, err := store.Get(ctx, "key", &value); !errors.Is(err, context.Canceled) {
-		t.Errorf("Get = %v, want context.Canceled", err)
+	got := []any{getError(t.Context(), store, "folder") != nil, store.Clear(t.Context()) != nil}
+	if !reflect.DeepEqual(got, []any{true, true}) {
+		t.Errorf("Get and Clear of an entry that is a folder failed: %v, want both", got)
+	}
+}
+
+func TestGetLeavesAnExpiredEntryToPrune(t *testing.T) {
+	store, dir := newCache(t)
+	set(t, store, "count", 3, time.Nanosecond)
+	expire()
+
+	expired, kept := read[int](t.Context(), store, "count"), len(fileNames(t, dir))
+	pruned, left := store.Prune(t.Context()), len(fileNames(t, dir))
+
+	if got, want := []any{expired, kept, pruned, left}, []any{missing[int](), 1, nil, 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Get, files after Get, Prune, files after Prune = %v, want %v", got, want)
 	}
 }

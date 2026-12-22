@@ -3,15 +3,10 @@ package orbel
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
-	"regexp"
-	"time"
+	"strings"
 )
-
-// safeID is a request id a client may give: up to 64 letters, digits, dots, underscores or dashes.
-var safeID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 type requestIDKey struct{}
 
@@ -26,13 +21,49 @@ func requestID(r *http.Request) string {
 	return id
 }
 
-// withRequestID gives the request its id: the X-Request-Id header of the client when it is safe, a new random id
+// requestLogHandler adds the request_id to each record logged with the context of a request, those of the
+// application included: logger.InfoContext(r.Context(), ...).
+type requestLogHandler struct {
+	slog.Handler
+}
+
+// withRequestIDs is the logger whose records carry the id of their request; a logger that has it already is
+// returned as it is.
+func withRequestIDs(logger *slog.Logger) *slog.Logger {
+	if _, ok := logger.Handler().(requestLogHandler); ok {
+		return logger
+	}
+
+	return slog.New(requestLogHandler{logger.Handler()})
+}
+
+// Handle implements slog.Handler.
+func (h requestLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	if id, ok := ctx.Value(requestIDKey{}).(string); ok {
+		record = record.Clone()
+		record.AddAttrs(slog.String("request_id", id))
+	}
+
+	return h.Handler.Handle(ctx, record)
+}
+
+// WithAttrs implements slog.Handler: a logger made with With keeps the request ids.
+func (h requestLogHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return requestLogHandler{h.Handler.WithAttrs(attrs)}
+}
+
+// WithGroup implements slog.Handler: a logger made with WithGroup keeps the request ids, inside its group.
+func (h requestLogHandler) WithGroup(name string) slog.Handler {
+	return requestLogHandler{h.Handler.WithGroup(name)}
+}
+
+// withRequestID gives the request its id: the X-Request-Id header of the client when it is valid, a new random id
 // otherwise. Every response carries it.
 func withRequestID(w http.ResponseWriter, r *http.Request) *http.Request {
 	id := r.Header.Get("X-Request-Id")
 
-	if !safeID.MatchString(id) {
-		id = hex.EncodeToString(randomBytes(8))
+	if !isValidRequestID(id) {
+		id = rand.Text()
 	}
 
 	w.Header().Set("X-Request-Id", id)
@@ -40,42 +71,11 @@ func withRequestID(w http.ResponseWriter, r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
 }
 
-// statusWriter remembers the status of the response, for the request log.
-type statusWriter struct {
-	http.ResponseWriter
+// requestIDAlphabet are the bytes of a request id that a client may give.
+const requestIDAlphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
 
-	status int
-}
-
-func (w *statusWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *statusWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
-
-// logRequest writes one line per request in debug, with its method, path, status, duration and id. The query
-// string is left out, as it can hold secrets.
-func (a *App) logRequest(w http.ResponseWriter, r *http.Request, serve http.HandlerFunc) {
-	if !a.Debug {
-		serve(w, r)
-
-		return
-	}
-
-	start := time.Now()
-	recorder := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-	serve(recorder, r)
-	a.Log.Info("request", slog.String("method", r.Method), slog.String("path", r.URL.Path),
-		slog.Int("status", recorder.status), slog.Duration("duration", time.Since(start).Round(time.Microsecond)),
-		slog.String("request_id", requestID(r)))
-}
-
-func randomBytes(n int) []byte {
-	bytes := make([]byte, n)
-	_, _ = rand.Read(bytes)
-
-	return bytes
+// isValidRequestID tells whether a client may give the request id: up to 64 letters, digits, dots, underscores or
+// dashes, so that it can go into a log line or a header as it is.
+func isValidRequestID(id string) bool {
+	return id != "" && len(id) <= 64 && strings.Trim(id, requestIDAlphabet) == ""
 }

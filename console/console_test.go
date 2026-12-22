@@ -2,31 +2,29 @@ package console_test
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
-	"strings"
+	"reflect"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework"
 	"github.com/orbelhq/go-framework/console"
+	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func show(*orbel.Request) (any, error) { return nil, nil }
+func show(*orbel.Request, query) (any, error) { return nil, nil }
 
 // query is the input of the route of the tests.
 type query struct {
 	Name string `json:"name"`
 }
 
-func app() (*orbel.App, error) {
-	app, err := orbel.New()
-
+func app(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
 	if err != nil {
 		return nil, err
 	}
 
 	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		r.Get("/users/{id}", show).Summary("Show a user").Input(query{})
+		orbel.Get(r, "/users/{id}", show).Summary("Show a user")
 	})
 
 	return app, nil
@@ -35,119 +33,107 @@ func app() (*orbel.App, error) {
 func run(t *testing.T, args []string, runner console.Runner) (string, int) {
 	t.Helper()
 
+	return runOn(t, built(t, app), args, runner)
+}
+
+// runOn runs the command on the API.
+func runOn(t *testing.T, api *orbel.App, args []string, runner console.Runner) (string, int) {
+	t.Helper()
+
 	var out bytes.Buffer
 
-	code := console.New(built(t, app), args, &out, runner).Run(t.Context())
+	code := console.New(api, args).WithOutput(&out).WithRunner(runner).Run(t.Context())
 
 	return out.String(), code
 }
 
 func TestRoutesListsTheRoutes(t *testing.T) {
-	out, code := run(t, []string{"routes", "--json"}, nil)
+	out, code := run(t, []string{"routes", "-json"}, nil)
 
 	var result struct {
 		Routes []map[string]any `json:"routes"`
 	}
 
-	if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 {
-		t.Fatalf("output = %s", out)
-	}
+	decode(t, out, &result)
 
 	route := result.Routes[0]
-
-	if route["path"] != "/v1/users/{id}" || route["handler"] != "console_test.show" || route["summary"] != "Show a user" {
-		t.Errorf("route = %v", route)
+	if got := []any{code, route["path"], route["handler"], route["summary"]}; !reflect.DeepEqual(got,
+		[]any{0, "/v1/users/{id}", "console_test.show", "Show a user"}) {
+		t.Errorf("code, path, handler, summary = %v", got)
 	}
 
-	if text, _ := run(t, []string{"routes"}, nil); !strings.Contains(text, "GET     /v1/users/{id}") {
-		t.Errorf("table = %s", text)
-	}
-}
-
-func TestCheckRunsEveryStep(t *testing.T) {
-	var ran []string
-
-	runner := func(_ context.Context, name string, args ...string) (string, int) {
-		ran = append(ran, name+" "+strings.Join(args, " "))
-
-		if name == "gofmt" {
-			return "main.go\n", 0
-		}
-
-		return "", 0
-	}
-
-	out, code := run(t, []string{"check", "--json"}, runner)
-
-	if code != 1 || len(ran) != 4 || !strings.Contains(out, `"passed":false`) {
-		t.Errorf("code = %d, ran = %v, output = %s", code, ran, out)
-	}
-
-	out, code = run(t, []string{"check"}, func(context.Context, string, ...string) (string, int) { return "", 0 })
-
-	if code != 0 || !strings.Contains(out, "✓ tests") {
-		t.Errorf("code = %d, output = %s", code, out)
-	}
+	expect(t, []string{"routes"}, nil, 0, "GET     /v1/users/{id}")
 }
 
 func TestListAndUnknownCommands(t *testing.T) {
-	if out, code := run(t, nil, nil); code != 0 || !strings.Contains(out, "routes") {
-		t.Errorf("list = %s", out)
-	}
-
-	out, code := run(t, []string{"list", "--json"}, nil)
-
-	if code != 0 || !strings.HasPrefix(out, `{"commands":[{"description":`) || !strings.Contains(out, `"version":"`) {
-		t.Errorf("list --json = %s", out)
-	}
-
-	if _, code := run(t, []string{"nope"}, nil); code != 2 {
-		t.Errorf("code = %d, want 2", code)
-	}
+	expect(t, nil, nil, 0, "routes")
+	expect(t, []string{"list", "-json"}, nil, 0, `^{"version":"`, `"commands":[{"name":`)
+	expect(t, []string{"nope"}, nil, 2)
 }
 
-func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
+func TestOpenAPIPrintsTheDocument(t *testing.T) {
 	out, code := run(t, []string{"openapi"}, nil)
 
 	var document map[string]any
 
-	if err := json.Unmarshal([]byte(out), &document); err != nil || code != 0 || document["openapi"] != "3.1.0" {
-		t.Fatalf("output = %s", out)
-	}
+	decode(t, out, &document)
 
-	file := t.TempDir() + "/openapi.json"
-
-	if out, code := run(t, []string{"openapi", "--output=" + file, "--json"}, nil); code != 0 ||
-		strings.TrimSpace(out) != `{"written":"`+file+`"}` {
-		t.Errorf("output = %s, code = %d", out, code)
+	if code != 0 || document["openapi"] != "3.1.0" {
+		t.Errorf("openapi = %d %s", code, out)
 	}
+}
 
-	if out, code := run(t, []string{"openapi", "--output=" + t.TempDir() + "/missing/openapi.json"}, nil); code != 1 {
-		t.Errorf("output = %s, code = %d, want 1", out, code)
-	}
+func TestOpenAPIWritesTheDocument(t *testing.T) {
+	t.Chdir(t.TempDir())
+	expectOutput(t, []string{"openapi", "-output=openapi.json", "-json"}, 0, `{"written":"openapi.json"}`+"\n")
+	expectOutput(t, []string{"openapi", "-output=openapi.json"}, 0, "Written: openapi.json\n")
+	expect(t, []string{"openapi", "-output=missing/openapi.json"}, nil, 1)
+	expect(t, []string{"openapi", "-output=../openapi.json"}, nil, 1)
 }
 
 func TestCacheClearEmptiesTheCache(t *testing.T) {
-	t.Setenv("CACHE_PATH", t.TempDir())
-
-	if out, code := run(t, []string{"cache:clear", "--json"}, nil); code != 0 || strings.TrimSpace(out) != `{"cleared":true}` {
-		t.Errorf("output = %s, code = %d", out, code)
-	}
-
-	if out, _ := run(t, []string{"cache:clear"}, nil); strings.TrimSpace(out) != "Cache cleared." {
-		t.Errorf("output = %s", out)
-	}
+	expectOutput(t, []string{"cache", "clear", "-json"}, 0, `{"cleared":true}`+"\n")
+	expectOutput(t, []string{"cache", "clear"}, 0, "Cache cleared.\n")
 }
 
 // built is the API of a builder, for a test, which stops on an error.
-func built(tb testing.TB, build func() (*orbel.App, error)) *orbel.App {
+func built(tb testing.TB, build func(cfg orbel.Config) (*orbel.App, error)) *orbel.App {
 	tb.Helper()
 
-	app, err := build()
-
+	app, err := build(orbeltest.Config(tb))
 	if err != nil {
 		tb.Fatal(err)
 	}
 
 	return app
+}
+
+func TestACommandShowsItsFlagsWithH(t *testing.T) {
+	expect(t, []string{"openapi", "-h"}, nil, 0, "-output", "-json")
+}
+
+// streams runs the command and returns what it wrote to the output and to the error output.
+func streams(t *testing.T, args []string) (stdout, stderr string, code int) {
+	t.Helper()
+
+	var out, errs bytes.Buffer
+
+	console := console.New(built(t, app), args).WithOutput(&out)
+	console.SetErrors(&errs)
+	code = console.Run(t.Context())
+
+	return out.String(), errs.String(), code
+}
+
+func TestAnErrorGoesToTheErrorOutput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	expectError(t, []string{"migrate"}, 1, "^no database")
+	expectError(t, []string{"nope"}, 2, `unknown command "nope"`)
+	expectError(t, []string{"openapi", "-nope"}, 2, "flag provided but not defined")
+}
+
+func TestWithJSONAnErrorIsAJSONObject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	expectJSONError(t, "migrate -json", 1)
+	expectJSONError(t, "make migration -json", 2)
 }

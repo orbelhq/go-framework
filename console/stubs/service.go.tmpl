@@ -1,0 +1,46 @@
+// Package application is the use cases of the {{.Plural}}. It knows nothing of HTTP.
+package application
+
+import (
+	"context"
+
+	"github.com/orbelhq/go-framework/store"
+
+	"{{.Module}}/internal/{{.Package}}/domain"
+)
+
+// Service holds the use cases of the {{.Plural}}, one per method.
+// An unknown id is a *store.NotFoundError, which the API answers with 404.
+type Service struct {
+	table *store.Table[domain.{{.Name}}]
+}
+
+// NewService reads and changes the {{.Plural}} of the table.
+func NewService(table *store.Table[domain.{{.Name}}]) *Service {
+	return &Service{table: table}
+}
+
+// List is a page of the {{.Plural}}.
+func (s *Service) List(ctx context.Context, page store.PageRequest) (store.Page[domain.{{.Name}}], error) {
+	return s.table.Paginate(ctx, page, nil)
+}
+
+// Find is the {{.Singular}} of the id.
+func (s *Service) Find(ctx context.Context, id int) (domain.{{.Name}}, error) {
+	return s.table.Find(ctx, id)
+}
+
+// Create stores {{.A}} made of the params.
+func (s *Service) Create(ctx context.Context, params CreateParams) (domain.{{.Name}}, error) {
+	return s.table.Create(ctx, params)
+}
+
+// Update changes the fields of the {{.Singular}} that the params hold.
+func (s *Service) Update(ctx context.Context, id int, params UpdateParams) (domain.{{.Name}}, error) {
+	return s.table.Update(ctx, id, params)
+}
+
+// Delete deletes the {{.Singular}} of the id.
+func (s *Service) Delete(ctx context.Context, id int) error {
+	return s.table.Delete(ctx, id)
+}

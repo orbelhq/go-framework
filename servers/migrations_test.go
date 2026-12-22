@@ -1,0 +1,69 @@
+package servers_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/orbelhq/go-framework/database"
+)
+
+// migrations writes the files in a new folder, and gives the folder.
+func migrations(t *testing.T, files map[string]string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	var errs []error
+	for name, content := range files {
+		errs = append(errs, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
+
+	return dir
+}
+
+func TestTheMigrationsApplyOnce(t *testing.T) {
+	db, dialect := server(t)
+	dir := migrations(t, map[string]string{"0001_create_items.sql": createProducts[dialect.Name()]})
+	first, firstErr := database.Migrate(t.Context(), db, dialect, dir)
+	second, secondErr := database.Migrate(t.Context(), db, dialect, dir)
+
+	if got := []any{len(first), firstErr, len(second), secondErr}; !reflect.DeepEqual(got, []any{1, nil, 0, nil}) {
+		t.Errorf("applied, error, then applied, error = %v, want 0001 applied once", got)
+	}
+}
+
+func TestAFailingMigrationIsNotRecorded(t *testing.T) {
+	db, dialect := server(t)
+	dir := migrations(t, map[string]string{
+		"0001_create_items.sql": createProducts[dialect.Name()],
+		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
+	})
+	_, migrateErr := database.Migrate(t.Context(), db, dialect, dir)
+	status, statusErr := database.Status(t.Context(), db, dir)
+
+	// MySQL commits a CREATE at once, even in a transaction: the error says so. 0001 is applied, 0002 pending.
+	committed := strings.Contains(fmt.Sprint(migrateErr), "MySQL committed")
+	got := []any{migrateErr != nil, committed, statusErr, applied(status)}
+	if want := []any{true, dialect == database.MySQL, nil, []bool{true, false}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("failed, MySQL committed, Status error, applied = %v, want %v (%v)", got, want, migrateErr)
+	}
+}
+
+// applied tells for each migration whether it is applied.
+func applied(status []database.Migration) []bool {
+	done := make([]bool, 0, len(status))
+	for _, migration := range status {
+		done = append(done, migration.AppliedAt != "")
+	}
+
+	return done
+}

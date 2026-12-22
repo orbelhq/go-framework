@@ -1,78 +1,106 @@
 package console
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"maps"
+	"os/exec"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
-	"text/tabwriter"
 
 	orbel "github.com/orbelhq/go-framework"
 )
 
-func runAbout(_ context.Context, c *Console) int {
-	about := map[string]any{
-		"orbel": orbel.Version, "go": runtime.Version(), "environment": c.app.Env.Get("APP_ENV", "production"),
-		"debug": c.app.Debug, "database": cmp.Or(c.app.Dialect, "none"), "routes": len(c.app.Routes()),
-	}
-
-	if c.json {
-		return c.print(about)
-	}
-
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-
-	for _, name := range []string{"orbel", "go", "environment", "debug", "database", "routes"} {
-		value := about[name]
-
-		if debug, ok := value.(bool); ok {
-			value = map[bool]string{true: "yes", false: "no"}[debug]
-		}
-
-		fmt.Fprintf(table, "%s\t%v\n", name, value)
-	}
-
-	_ = table.Flush()
-
-	return 0
+// about is the result of orbel about.
+type about struct {
+	Orbel       string `json:"orbel"`
+	Go          string `json:"go"`
+	Environment string `json:"environment"`
+	Debug       bool   `json:"debug"`
+	Database    string `json:"database"`
+	Routes      int    `json:"routes"`
 }
 
-func runSeed(ctx context.Context, c *Console) int {
+func (a about) text() string {
+	debug := "no"
+
+	if a.Debug {
+		debug = "yes"
+	}
+
+	return table([][]string{
+		{"orbel", a.Orbel}, {"go", a.Go}, {"environment", a.Environment}, {"debug", debug},
+		{"database", a.Database}, {"routes", strconv.Itoa(a.Routes)},
+	})
+}
+
+func runAbout(_ context.Context, c *cli) (result, error) {
+	return about{
+		Orbel: orbel.Version, Go: runtime.Version(), Environment: c.app.Config().Environment,
+		Debug: c.app.Config().Debug, Database: databaseName(c.app),
+		Routes: len(slices.Collect(c.app.Routes())),
+	}, nil
+}
+
+// seeded is the result of orbel db seed: the rows of each table.
+type seeded struct {
+	Seeded map[string]int `json:"seeded"`
+}
+
+func (s seeded) text() string {
+	if len(s.Seeded) == 0 {
+		return lines("Nothing to seed: add a seed with app.AddSeeds(...) in routes/api.go.")
+	}
+
+	var counts []string
+
+	for _, table := range slices.Sorted(maps.Keys(s.Seeded)) {
+		counts = append(counts, fmt.Sprintf("%s: %d rows", table, s.Seeded[table]))
+	}
+
+	return lines("Seeded " + strings.Join(counts, ", "))
+}
+
+func runSeed(ctx context.Context, c *cli) (result, error) {
 	counts, err := c.app.Seed(ctx)
-
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string]map[string]int{"seeded": counts})
-	}
-
-	var lines []string
-
-	for _, table := range slices.Sorted(maps.Keys(counts)) {
-		lines = append(lines, fmt.Sprintf("%s: %d rows", table, counts[table]))
-	}
-
-	if len(lines) == 0 {
-		c.line("Nothing to seed: add a seed with app.Seeds(...) in routes/api.go.")
-
-		return 0
-	}
-
-	c.line("Seeded %s", strings.Join(lines, ", "))
-
-	return 0
+	return seeded{Seeded: counts}, nil
 }
 
-// compose runs docker compose with the action and the other arguments: orbel logs -f api.
-func compose(action string) func(ctx context.Context, c *Console) int {
-	return func(ctx context.Context, c *Console) int {
-		return c.stream(ctx, "docker", append([]string{"compose", action}, c.args[1:]...)...)
+// The Docker commands run docker compose on the compose.yaml of the project; any other use of the services goes
+// through docker compose itself.
+func runUp(ctx context.Context, c *cli) (result, error) {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "up", "--build", "--detach", "--wait"))
+}
+
+func runDown(ctx context.Context, c *cli) (result, error) {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "down"))
+}
+
+func runLogs(ctx context.Context, c *cli) (result, error) {
+	return c.stream(exec.CommandContext(ctx, "docker", "compose", "logs", "--follow"))
+}
+
+// databaseName is the dialect of the database of the API, or none without one.
+func databaseName(app *orbel.App) string {
+	if dialect := app.Dialect(); dialect != nil {
+		return dialect.Name()
 	}
+
+	return "none"
+}
+
+// taken is the first of the files that the project has already, "" when it has none.
+func (p project) taken(files ...string) string {
+	index := slices.IndexFunc(files, p.exists)
+	if index < 0 {
+		return ""
+	}
+
+	return files[index]
 }

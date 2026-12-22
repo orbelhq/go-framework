@@ -3,8 +3,7 @@ package console
 import (
 	"cmp"
 	"context"
-	"fmt"
-	"text/tabwriter"
+	"errors"
 
 	"github.com/orbelhq/go-framework/database"
 )
@@ -12,89 +11,92 @@ import (
 // migrations is the folder of the .sql migrations of a project.
 const migrations = "database/migrations"
 
-func runMigrate(ctx context.Context, c *Console) int {
-	if c.app.DB == nil {
-		return c.noDatabase()
+// migrated is the result of orbel migrate: the migrations applied, before the one that failed if any.
+type migrated struct {
+	Applied []string `json:"applied"`
+}
+
+func (m migrated) text() string {
+	if len(m.Applied) == 0 {
+		return lines("Nothing to migrate.")
 	}
 
-	applied, err := database.Migrate(ctx, c.app.DB, c.app.Dialect, migrations)
+	applied := make([]string, len(m.Applied))
 
-	if c.json && err == nil {
-		return c.print(map[string][]string{"applied": applied})
+	for i, name := range m.Applied {
+		applied[i] = "Applied: " + name
 	}
 
-	for _, name := range applied {
-		c.line("Applied: %s", name)
+	return lines(applied...)
+}
+
+func runMigrate(ctx context.Context, c *cli) (result, error) {
+	if c.app.DB() == nil {
+		return nil, errNoDatabase
 	}
 
+	return migratedOf(database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations))
+}
+
+// migratedOf is the result of the migrations applied, and the error of the one that failed: the error alone when
+// none was applied.
+func migratedOf(applied []string, err error) (result, error) {
+	if err != nil && len(applied) == 0 {
+		return nil, err
+	}
+
+	return migrated{Applied: applied}, err
+}
+
+// migrationStatus is the result of orbel migrate status.
+type migrationStatus struct {
+	Migrations []database.Migration `json:"migrations"`
+}
+
+func (m migrationStatus) text() string {
+	rows := [][]string{{"MIGRATION", "APPLIED AT"}}
+
+	for _, migration := range m.Migrations {
+		rows = append(rows, []string{migration.Name, cmp.Or(migration.AppliedAt, "pending")})
+	}
+
+	return table(rows)
+}
+
+func runMigrateStatus(ctx context.Context, c *cli) (result, error) {
+	if c.app.DB() == nil {
+		return nil, errNoDatabase
+	}
+
+	status, err := database.Status(ctx, c.app.DB(), migrations)
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if len(applied) == 0 {
-		c.line("Nothing to migrate.")
-	}
-
-	return 0
+	return migrationStatus{Migrations: status}, nil
 }
 
-func runMigrateStatus(ctx context.Context, c *Console) int {
-	if c.app.DB == nil {
-		return c.noDatabase()
+// created is the result of a command that creates one file.
+type created struct {
+	Created string `json:"created"`
+}
+
+func (c created) text() string {
+	return lines("Created: " + c.Created)
+}
+
+func runMakeMigration(_ context.Context, c *cli) (result, error) {
+	if len(c.args) == 0 {
+		return nil, usage("usage: orbel make migration <name>, such as create_posts")
 	}
 
-	status, err := database.Status(ctx, c.app.DB, migrations)
-
+	file, err := database.NewMigration(migrations, c.args[0])
 	if err != nil {
-		c.line("%v", err)
-
-		return 1
+		return nil, err
 	}
 
-	if c.json {
-		return c.print(map[string][]database.Migration{"migrations": status})
-	}
-
-	table := tabwriter.NewWriter(c.out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(table, "MIGRATION\tAPPLIED AT")
-
-	for _, migration := range status {
-		fmt.Fprintf(table, "%s\t%s\n", migration.Name, cmp.Or(migration.AppliedAt, "pending"))
-	}
-
-	_ = table.Flush()
-
-	return 0
+	return created{Created: file}, nil
 }
 
-func runMakeMigration(_ context.Context, c *Console) int {
-	if len(c.args) < 2 {
-		c.line("Usage: orbel make:migration <name>, such as create_posts")
-
-		return 2
-	}
-
-	file, err := database.Create(migrations, c.args[1])
-
-	if err != nil {
-		c.line("%v", err)
-
-		return 1
-	}
-
-	if c.json {
-		return c.print(map[string]string{"created": file})
-	}
-
-	c.line("Created: %s", file)
-
-	return 0
-}
-
-func (c *Console) noDatabase() int {
-	c.line("No database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite.")
-
-	return 1
-}
+// errNoDatabase is the error of a command that needs DATABASE_URL.
+var errNoDatabase = errors.New("no database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite")

@@ -6,28 +6,22 @@ import (
 	"{{.Module}}/internal/{{.Package}}"
 )
 
-// {{.Routes}} declares the routes of {{.Plural}} in a version: {{.Routes}}(r, app) in V{{.Version}}.
+// {{.Routes}} declares the routes of the {{.Plural}}.
 func {{.Routes}}(r *orbel.Router, app *orbel.App) {
-	{{.Variable}} := {{.Package}}.NewHandler(app.Storage)
+	{{.Variable}} := {{.Package}}.NewHandler(app.Storage())
 
-	r.Get("/{{.Path}}", {{.Variable}}.List).
+	orbel.Get(r, "/{{.Path}}", {{.Variable}}.List).
 		Summary("List the {{.Plural}}").
 		Returns([]{{.Package}}.Response{ {{- .Package}}.Example})
-
-	r.Get("/{{.Path}}/{id}", {{.Variable}}.Get).
+	orbel.Get(r, "/{{.Path}}/{id}", {{.Variable}}.Get).
 		Summary("Show {{.A}}").
 		Returns({{.Package}}.Example)
-
-	r.Post("/{{.Path}}", {{.Variable}}.Create).
+	orbel.Post(r, "/{{.Path}}", {{.Variable}}.Create).
 		Summary("Create {{.A}}").
-		Input({{.Package}}.CreateParams{}).
 		Returns({{.Package}}.Example)
-
-	r.Patch("/{{.Path}}/{id}", {{.Variable}}.Update).
+	orbel.Patch(r, "/{{.Path}}/{id}", {{.Variable}}.Update).
 		Summary("Change {{.A}}").
-		Input({{.Package}}.UpdateParams{}).
 		Returns({{.Package}}.Example)
-
-	r.Delete("/{{.Path}}/{id}", {{.Variable}}.Delete).
+	orbel.Delete(r, "/{{.Path}}/{id}", {{.Variable}}.Delete).
 		Summary("Delete {{.A}}")
 }
