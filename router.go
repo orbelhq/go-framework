@@ -42,8 +42,7 @@ type Route struct {
 	segments        []segment
 	parameters      []parameter
 	middlewares     []Middleware
-	build           sync.Once
-	chain           http.Handler
+	chain           func() http.Handler
 }
 
 // Group declares routes under a prefix, with the middlewares of the router and those the group adds with Use:
@@ -73,6 +72,7 @@ func (r *Router) add(method, path string, serve handler) *Route {
 	}
 	route.segments = compilePath(route.Path)
 	route.parameters = parametersOf(route.segments)
+	route.chain = sync.OnceValue(route.wrap)
 	r.app.addRoute(route)
 
 	return route

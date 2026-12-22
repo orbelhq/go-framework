@@ -40,12 +40,13 @@ type App struct {
 	middlewares []Middleware
 	deprecated  map[int]deprecation
 	seeds       []func(ctx context.Context, seed *store.Seeder) error
-	chain       http.Handler
-	buildChain  sync.Once
-	chainBuilt  atomic.Bool
-	access      http.Handler
-	throttles   map[string]bool
-	versions    map[int]bool
+	// routesHandler is the router inside the middlewares of app.Use, built at its first call. A middleware that
+	// panics when it is built panics again at each request, which answers 500: no request skips a middleware.
+	routesHandler func() http.Handler
+	chainBuilt    atomic.Bool
+	access        http.Handler
+	throttles     map[string]bool
+	versions      map[int]bool
 }
 
 // New returns the API of the configuration, each empty field given its default: it opens the database of
@@ -80,6 +81,7 @@ func assemble(cfg Config) *App {
 		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),
 		lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
 	}
+	app.routesHandler = sync.OnceValue(app.wrapRoutes)
 	app.entries = app.builtins()
 	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
 

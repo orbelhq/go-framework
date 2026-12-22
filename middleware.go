@@ -26,19 +26,16 @@ func (a *App) mustDeclare(what string) {
 	}
 }
 
-// routesHandler is the router inside the middlewares of app.Use, built at its first call.
-func (a *App) routesHandler() http.Handler {
-	a.buildChain.Do(a.wrapRoutes)
+// wrapRoutes builds the router inside the middlewares of app.Use. It closes the declarations even when a middleware
+// panics, so that one added after a failed build panics instead of never running.
+func (a *App) wrapRoutes() http.Handler {
+	defer a.chainBuilt.Store(true)
 
-	return a.chain
-}
-
-func (a *App) wrapRoutes() {
-	a.chain = http.HandlerFunc(a.serveRoute)
+	var chain http.Handler = http.HandlerFunc(a.serveRoute)
 
 	for _, middleware := range slices.Backward(a.middlewares) {
-		a.chain = middleware(a.chain)
+		chain = middleware(chain)
 	}
 
-	a.chainBuilt.Store(true)
+	return chain
 }

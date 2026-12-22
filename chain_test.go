@@ -42,3 +42,65 @@ func TestUseAfterTheFirstRequestPanics(t *testing.T) {
 
 	client.App().Use(counted(new(int)))
 }
+
+// forbidden is a middleware that refuses every request.
+func forbidden(http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+}
+
+// failsOnce is a middleware that panics the first time it is built.
+func failsOnce() orbel.Middleware {
+	failed := false
+
+	return func(next http.Handler) http.Handler {
+		if !failed {
+			failed = true
+
+			panic("the middleware cannot be built")
+		}
+
+		return next
+	}
+}
+
+// guardedRoute is the API of a route behind forbidden then a middleware that fails once, on the route.
+func guardedRoute(cfg orbel.Config) (*orbel.App, error) {
+	return versioned(func(r *orbel.Router, _ *orbel.App) {
+		orbel.Get(r, "/secret", func(*orbel.Request, orbel.None) (string, error) { return "secret", nil }).
+			Use(forbidden, failsOnce())
+	})(cfg)
+}
+
+func TestAMiddlewareThatFailsToBeBuiltIsNeverSkipped(t *testing.T) {
+	for _, guarded := range []guardedPath{
+		{name: "app.Use", build: withMiddlewares(forbidden, failsOnce()), path: "/v1/users"},
+		{name: "Route.Use", build: guardedRoute, path: "/v1/secret"},
+	} {
+		t.Run(guarded.name, guarded.alwaysFails)
+	}
+}
+
+// guardedPath is an API whose path is behind forbidden then a middleware that fails once.
+type guardedPath struct {
+	name  string
+	build func(cfg orbel.Config) (*orbel.App, error)
+	path  string
+}
+
+// alwaysFails checks that each request to the guarded path answers 500, the first one and the next ones.
+func (g guardedPath) alwaysFails(t *testing.T) {
+	client := orbeltest.New(t, g.build)
+
+	for range 3 {
+		want(t, client.Get(g.path), http.StatusInternalServerError)
+	}
+}
+
+func TestUseAfterAChainThatFailedToBeBuiltPanics(t *testing.T) {
+	client := orbeltest.New(t, withMiddlewares(failsOnce()))
+	want(t, client.Get("/v1/users"), http.StatusInternalServerError)
+
+	panics(t, func() { client.App().Use(counted(new(int))) })
+}

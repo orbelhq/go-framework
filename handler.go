@@ -114,7 +114,7 @@ func (a *App) serveMatched(w http.ResponseWriter, r *http.Request) {
 	}
 
 	route.setPathValues(r, parts)
-	route.served(a).ServeHTTP(w, r)
+	route.chain().ServeHTTP(w, r)
 }
 
 // answerUnmatched answers a request that no route matches: 404 on an unknown path, 204 with Allow to OPTIONS on a
@@ -143,22 +143,25 @@ func methodNotAllowed(method, path string, allow []string) *problem.Error {
 	return problem.New(http.StatusMethodNotAllowed, detail).WithHeader("Allow", strings.Join(allow, ", "))
 }
 
-// served is the route inside its own middlewares, built once, at its first request: a middleware is called once,
-// as the standard func(http.Handler) http.Handler expects, and keeps its state from one request to the next.
-func (route *Route) served(a *App) http.Handler {
-	route.build.Do(func() {
-		route.chain = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if err := a.serve(w, r, route); err != nil {
-				a.writeError(w, r, err)
-			}
-		})
+// wrap builds the route inside its own middlewares. Route.chain calls it once, at the first request of the route: a
+// middleware is called once, as the standard func(http.Handler) http.Handler expects, and keeps its state from one
+// request to the next. One that panics then panics again at each request, which answers 500: no request skips a
+// middleware.
+func (route *Route) wrap() http.Handler {
+	var chain http.Handler = http.HandlerFunc(route.serveHTTP)
 
-		for _, middleware := range slices.Backward(route.middlewares) {
-			route.chain = middleware(route.chain)
-		}
-	})
+	for _, middleware := range slices.Backward(route.middlewares) {
+		chain = middleware(chain)
+	}
 
-	return route.chain
+	return chain
+}
+
+// serveHTTP serves the request with the handler of the route, inside its middlewares.
+func (route *Route) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if err := route.app.serve(w, r, route); err != nil {
+		route.app.writeError(w, r, err)
+	}
 }
 
 // serve validates the input, calls the handler and writes its result.
