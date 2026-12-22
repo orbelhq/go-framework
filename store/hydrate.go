@@ -8,6 +8,7 @@ import (
 	"io"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/orbelhq/go-framework/internal/jsonconv"
 )
@@ -144,7 +145,9 @@ func numbers(row record) record {
 	return row
 }
 
-// number turns a JSON number into an int when it is whole, a float64 otherwise, the types the tables store.
+// number turns a JSON number into an int when it is whole, a float64 otherwise, the types the tables store. A whole
+// number that an int cannot hold, such as a uint64 beyond the largest int or a big.Int, keeps its exact digits; so
+// does a float64 of such a whole value, as the digits of its shortest form, which compare exactly with those digits.
 func number(value any) any {
 	text, ok := value.(json.Number)
 
@@ -152,8 +155,17 @@ func number(value any) any {
 		return value
 	}
 
+	return numberOf(text)
+}
+
+// numberOf is the int, the exact digits or the float64 of the JSON number.
+func numberOf(text json.Number) any {
 	if whole, err := text.Int64(); err == nil {
 		return int(whole)
+	}
+
+	if !strings.ContainsAny(text.String(), ".eE") {
+		return text
 	}
 
 	decimal, _ := text.Float64()

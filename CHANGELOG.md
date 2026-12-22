@@ -7,6 +7,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A table keeps a whole number that an int cannot hold, such as a `uint64` beyond the largest int or a `*big.Int`,
+  with its exact digits: it was written as a float64, so 18446744073709551615 became 18446744073709552000, or 2^63 + 1
+  became 2^63 in a MySQL BIGINT UNSIGNED. A JSON table finds, filters and sorts it exactly. A SQL table writes its
+  digits, which a NUMERIC column, a MySQL BIGINT UNSIGNED or a TEXT column of SQLite or MySQL keeps; a signed BIGINT
+  of PostgreSQL, or of MySQL in strict mode, refuses it with an error instead of a wrong value. SQLite keeps no integer
+  beyond int64: an INTEGER or NUMERIC column rounds it to a REAL, silently for most values, so store it in a TEXT
+  column there. A float64 field of a whole value beyond an int is kept as the digits of its shortest form, such as
+  9223372036854776000 for 2^63, which a filter matches with a float64 and not with the exact integer.
 - `store.Page.Meta` of a page without a size, such as `store.Page[T]{}` built by hand, gives a last page of 1
   instead of panicking on a division by zero, which answered 500.
 - A `Throttle` declared again with the same name and limits, as in the routes of a domain that two versions share
