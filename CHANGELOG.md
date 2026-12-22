@@ -59,6 +59,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `Run` cancels the requests that are left when they outlast the 10 seconds of a shutdown, or when the server fails,
   closes their connections and waits until their handlers return before it closes the database: the handlers went on
   while the database was closed under them.
+- A header of a `Response` replaces the header of the same name that the API or a middleware set, except `Vary`,
+  `Set-Cookie`, `Link` and `Access-Control-Expose-Headers`, which list values and get its values too: the response
+  sent both values, `Cache-Control: no-cache, max-age=60` or two `Access-Control-Allow-Origin`. A header without a
+  value changes nothing. Its `Cache-Control` keeps the `no-store` and the `private` that the API or a middleware set,
+  as lines before its own, so that a signed-in response stays private; a qualified `private="X"` does not count. A
+  problem follows the same rules. A response that sets a cookie, or whose middleware does, is `no-store`. The `ETag`
+  stays the one of the body, and the `Content-Type` of the response decides its gzip. A `304` carries the headers of
+  the response, as the `200` would, without `Content-Type` or `Content-Language` (RFC 9110 §15.4.5): it lost them.
 - `orbel check` runs golangci-lint with the rules of the framework, given on its standard input, and no longer reads
   the `.golangci.yml` of the project: a limit, a linter or an option changed there (a decoy key, `depguard`,
   `forbidigo` or `gosec` removed, `new-from-rev`, `tests: false`) let code over the limits pass. The file of the

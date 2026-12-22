@@ -25,7 +25,11 @@ type paginated interface {
 type Response struct {
 	// Status is the status of the answer: 200 by default, 204 without Body.
 	Status int
-	// Header holds the headers of the answer, added to those of the API.
+	// Header holds the headers of the answer: each replaces the header of the same name that the API set, such as
+	// Cache-Control or Content-Type, except Vary, Set-Cookie, Link and Access-Control-Expose-Headers, which list
+	// values and get its values too. A header without a value changes nothing.
+	// Cache-Control keeps the no-store and private that the API or a middleware set; a response that sets a cookie
+	// is no-store.
 	Header http.Header
 	// Body is the value of {"data": ...}, a store.Page for a page.
 	Body any
@@ -63,18 +67,10 @@ func responseOf(result any) *Response {
 	return &Response{Body: result}
 }
 
-// writeHeader adds the headers of the response and writes the status.
-func (r *Response) writeHeader(w http.ResponseWriter, status int) {
-	for name, values := range r.Header {
-		key := http.CanonicalHeaderKey(name)
-		w.Header()[key] = append(w.Header()[key], values...)
-	}
-
-	if len(r.Header.Values("Set-Cookie")) > 0 {
-		w.Header().Set("Cache-Control", "no-store")
-	}
-
-	w.WriteHeader(cmp.Or(r.Status, status))
+// writeBodiless adds the headers of a response without a body and writes its status, 204 by default.
+func (r *Response) writeBodiless(w http.ResponseWriter) {
+	mergeHeaders(w.Header(), r.Header)
+	w.WriteHeader(cmp.Or(r.Status, http.StatusNoContent))
 }
 
 // envelope is the body of a successful response: {"data": ...}, with "meta" for a page.
@@ -116,10 +112,7 @@ func (a *App) writeEncoded(w http.ResponseWriter, r *http.Request, status int, c
 // 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	known := a.problemOf(r, err)
-
-	for name, values := range known.Header {
-		w.Header()[http.CanonicalHeaderKey(name)] = values
-	}
+	mergeHeaders(w.Header(), known.Header)
 
 	if known.Status == http.StatusUnauthorized {
 		w.Header().Set("Cache-Control", "no-store")
@@ -214,7 +207,7 @@ func writeResult(w http.ResponseWriter, r *http.Request, result any) error {
 	response := responseOf(result)
 
 	if response.Body == nil {
-		response.writeHeader(w, http.StatusNoContent)
+		response.writeBodiless(w)
 
 		return nil
 	}
@@ -229,6 +222,7 @@ func (r *Response) send(w http.ResponseWriter, request *http.Request) error {
 		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	r.sendJSON(w, request, content)
 
 	return nil
@@ -236,7 +230,7 @@ func (r *Response) send(w http.ResponseWriter, request *http.Request) error {
 
 // sendJSON writes the JSON body with the status of the response, compressed when the client takes gzip.
 func (r *Response) sendJSON(w http.ResponseWriter, request *http.Request, content []byte) {
-	w.Header().Set("Content-Type", "application/json")
+	mergeHeaders(w.Header(), r.Header)
 	status := cmp.Or(r.Status, http.StatusOK)
 	gzipped := negotiateGzip(w.Header(), request, len(content))
 
@@ -245,7 +239,7 @@ func (r *Response) sendJSON(w http.ResponseWriter, request *http.Request, conten
 	}
 
 	content = compressIf(gzipped, w.Header(), content)
-	r.writeHeader(w, status)
+	w.WriteHeader(status)
 	writeContent(w, request, content)
 }
 

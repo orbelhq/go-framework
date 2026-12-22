@@ -100,6 +100,9 @@ func namesTag(candidate, tag, gzipped string) bool {
 	return candidate == "*" || candidate == tag || candidate == gzipped
 }
 
+// representationHeaders describe a body, which a 304 does not send (RFC 9110 §15.4.5).
+var representationHeaders = []string{"Content-Type", "Content-Language"}
+
 // notModified sets the ETag of the body of a GET, the gzip one when the body is gzipped, and answers 304 without
 // the body when If-None-Match names it. If-None-Match compares weakly (RFC 9110 §13.1.2): W/ is ignored.
 func notModified(w http.ResponseWriter, r *http.Request, tag string, gzipped bool) bool {
@@ -113,10 +116,18 @@ func notModified(w http.ResponseWriter, r *http.Request, tag string, gzipped boo
 		return false
 	}
 
-	w.Header().Del("Content-Type")
-	w.WriteHeader(http.StatusNotModified)
+	writeNotModified(w)
 
 	return true
+}
+
+// writeNotModified answers 304 with the headers of the response, but none that describes a body.
+func writeNotModified(w http.ResponseWriter) {
+	for _, name := range representationHeaders {
+		w.Header().Del(name)
+	}
+
+	w.WriteHeader(http.StatusNotModified)
 }
 
 // representationTag is the ETag of the body as it is sent: its gzip tag when it is gzipped.
