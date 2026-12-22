@@ -12,6 +12,11 @@ Patch releases never need one.
 - Move a table whose file in `storage/data` nears 8 MiB to a database, with a migration and `STORAGE_DRIVER=database`:
   a create or an update beyond answers `507`.
 - An API whose own pages call `/mcp` from a browser needs its host in `APP_HOSTS`.
+- `orbel check` holds the lint rules itself and no longer reads your `.golangci.yml`: keep it for your editor, as a
+  copy of `console/golangci.yml` of the core, or delete it. Fix what `orbel check` now lists in tests and under
+  `// nolint`, `//gosec:disable` or `//line` comments. Generate code that holds the limits, or keep it in a module of
+  its own that the project requires as a published version; move the code of a file with a build constraint, of
+  `testdata/`, `vendor/` or a folder replaced in `go.mod`, into the packages of the project.
 
 ## From 0.12 to 1.0
 

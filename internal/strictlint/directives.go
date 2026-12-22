@@ -7,9 +7,12 @@ import (
 	"slices"
 )
 
-// directive matches a comment that silences a linter instead of fixing what it found: //nolint, //lint:ignore,
-// //lint:file-ignore, //revive:disable, and the nosec marker of gosec anywhere in a comment.
-var directive = regexp.MustCompile(`^//(nolint|lint:ignore|lint:file-ignore)|^//\s*revive:disable|#nosec`)
+// directive matches a comment that silences a linter instead of fixing what it found, written as the linters obey
+// it: nolint after // and any spaces or slashes, lint:ignore and lint:file-ignore, revive:disable, gocognit:ignore,
+// the nosec marker of gosec anywhere in a comment and its gosec:disable at the start of one, and the line
+// directives, which move a finding to a file that is not linted.
+var directive = regexp.MustCompile(`^//[/ ]*nolint( |:|$)|^//lint:(file-)?ignore|^//\s*revive:disable|` +
+	`^//gocognit:ignore$|#nosec|^//gosec:disable( |$)|^(//|/\*)line `)
 
 // checkDirectives reports each comment of the file that silences a linter.
 func (w *walker) checkDirectives(file *ast.File) {

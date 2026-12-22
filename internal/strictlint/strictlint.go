@@ -1,14 +1,15 @@
 // Package strictlint checks the rules of AGENTS.md that golangci-lint does not: blocks nested at most one deep,
 // range loops and function literals included; constructors with at most two parameters; no vague name; no comment
-// that silences a linter; no import against the layers of a domain.
+// that silences a linter, nor generated header; no file that the build of the platform leaves out; no import
+// against the layers of a domain.
 package strictlint
 
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,43 +49,14 @@ func CheckDir(root string) ([]Finding, error) {
 		return nil, err
 	}
 
-	dir := &dirWalker{files: token.NewFileSet()}
+	dir := &dirWalker{root: root, source: os.DirFS(root), files: token.NewFileSet()}
 	err = filepath.WalkDir(root, dir.visit)
 
 	return dir.findings, err
 }
 
-// dirWalker collects the findings of the files of a folder.
-type dirWalker struct {
-	files    *token.FileSet
-	findings []Finding
-}
-
-func (d *dirWalker) visit(path string, entry fs.DirEntry, err error) error {
-	if err != nil || skipped(entry) {
-		return errorOrSkip(err)
-	}
-
-	return d.checkGoFile(path)
-}
-
-func (d *dirWalker) checkGoFile(path string) error {
-	if !strings.HasSuffix(path, ".go") {
-		return nil
-	}
-
-	file, err := parser.ParseFile(d.files, path, nil, parser.SkipObjectResolution|parser.ParseComments)
-
-	if err != nil {
-		return err
-	}
-
-	d.findings = append(d.findings, CheckFile(d.files, file)...)
-
-	return nil
-}
-
-// skipped tells whether the entry is a folder that the go command ignores.
+// skipped tells whether the entry is a folder that the go command ignores: testdata, or one whose name starts with a
+// dot.
 func skipped(entry fs.DirEntry) bool {
 	name := entry.Name()
 

@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"errors"
 	"io"
 	"os"
@@ -56,15 +57,29 @@ type step struct {
 	failOnOutput bool
 }
 
+// lintRules are the rules of golangci-lint that orbel check runs. The framework holds them, so that a project cannot
+// loosen them: the .golangci.yml of a project serves its editor only.
+//
+//go:embed golangci.yml
+var lintRules string
+
 // checkSteps are the steps of orbel check, stopped with the context.
 func checkSteps(ctx context.Context) []step {
 	return []step{
 		{name: "style", process: exec.CommandContext(ctx, "gofmt", "-l", "."), failOnOutput: true},
 		{name: "vet", process: exec.CommandContext(ctx, "go", "vet", "./...")},
-		{name: "lint", process: exec.CommandContext(ctx, "golangci-lint", "run")},
-		{name: "strict", inProcess: strictFindings},
+		{name: "lint", process: lintProcess(ctx)},
+		{name: "strict", inProcess: func() (string, int) { return strictFindings(ctx) }},
 		{name: "tests", process: exec.CommandContext(ctx, "go", "test", "-race", "./...")},
 	}
+}
+
+// lintProcess runs golangci-lint with the rules of the framework, read from its standard input.
+func lintProcess(ctx context.Context) *exec.Cmd {
+	process := exec.CommandContext(ctx, "golangci-lint", "run", "--config=/dev/stdin")
+	process.Stdin = strings.NewReader(lintRules)
+
+	return process
 }
 
 // checked is the result of a step, as orbel check -json prints it.

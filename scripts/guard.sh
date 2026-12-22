@@ -1,22 +1,32 @@
 #!/bin/sh
-# Fails when the code loosens a check instead of fixing it: an exclusion in .golangci.yml, a limit above those of
-# AGENTS.md, or a test skipped since the merge base with $BASE. No justification makes one acceptable. strictlint
-# refuses the linter directives in Go files.
+# Fails when the code loosens a check instead of fixing it: an exclusion in .golangci.yml or in console/golangci.yml,
+# the lint rules of orbel check, a limit above those of AGENTS.md, a linter of orbel check turned off, or a test
+# skipped since the merge base with $BASE. No justification makes one acceptable. strictlint refuses the linter
+# directives in Go files.
 set -u
 
 base=${BASE:-origin/1.x}
 status=0
-exclusions=$(grep -nE '^[[:space:]]*(exclusions|exclude[a-z-]*|skip-files|skip-dirs|disable[a-z-]*):' .golangci.yml || true)
+limits='-.cyclop$ -.dupl$ -.funlen$ -.lll$ max-complexity:.3$ threshold:.150$ lines:.20$ statements:.8$
+line-length:.120$ max-issues-per-linter:.0$ max-same-issues:.0$'
+rules="$limits -.depguard$ -.forbidigo$ -.gosec$ -.revive$ nosec:.true$ arguments:.\\[5\\]$ -.max:.300$"
 
-if [ -n "$exclusions" ]; then
-	printf 'Exclusions are forbidden in .golangci.yml:\n%s\n' "$exclusions"
-	status=1
-fi
+# guard_config fails when the configuration holds an exclusion or misses one of the lines given.
+guard_config() {
+	exclusions=$(grep -nE '^[[:space:]]*(exclusions|exclude[a-z-]*|skip-files|skip-dirs|disable[a-z-]*):' "$1" || true)
 
-for limit in '- cyclop$' '- dupl$' '- funlen$' '- lll$' 'max-complexity: 3$' 'threshold: 150$' 'lines: 20$' \
-	'statements: 8$' 'line-length: 120$' 'max-issues-per-linter: 0$' 'max-same-issues: 0$'; do
-	grep -qE "^[[:space:]]+$limit" .golangci.yml || { echo "The limit $limit is missing from .golangci.yml"; status=1; }
-done
+	if [ -n "$exclusions" ]; then
+		printf 'Exclusions are forbidden in %s:\n%s\n' "$1" "$exclusions"
+		status=1
+	fi
+
+	for limit in $2; do
+		grep -qE "^[[:space:]]+$limit" "$1" || { echo "The limit $limit is missing from $1"; status=1; }
+	done
+}
+
+guard_config .golangci.yml "$limits"
+guard_config console/golangci.yml "$rules"
 
 for limit in 'maxDepth += 1$' 'maxConstructorParameters = 2$'; do
 	grep -qE "^[[:space:]]+$limit" internal/strictlint/walker.go || { echo "The limit $limit is missing from strictlint"; status=1; }

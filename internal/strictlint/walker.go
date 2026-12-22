@@ -115,6 +115,8 @@ func constructorOf(node ast.Node) (*ast.FuncDecl, bool) {
 	return function, constructorName.MatchString(function.Name.Name)
 }
 
+// report adds a finding at the node, in the file as it is written: a line directive does not move it.
 func (w *walker) report(node ast.Node, rule, message string) {
-	w.findings = append(w.findings, Finding{Position: w.files.Position(node.Pos()), Rule: rule, Message: message})
+	position := w.files.PositionFor(node.Pos(), false)
+	w.findings = append(w.findings, Finding{Position: position, Rule: rule, Message: message})
 }
