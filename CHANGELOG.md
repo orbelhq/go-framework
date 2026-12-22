@@ -29,6 +29,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel check` keeps the storage of a domain in its `infrastructure` layer (rule `layers`): the three other layers
   never import `database/sql` or `database`, nor build a table with `store.NewTable`, and `domain` never imports
   `store`. Tests are free, and the façade is not checked.
+- SQLite enforces the foreign keys of a database opened by `database.Open`, as PostgreSQL and MySQL do: deleting a row
+  that another row needs answers `409`. `sqlite:shop.sqlite?_pragma=foreign_keys(0)` turns them off.
+- `database.Migrate` runs on one connection of the database. On SQLite with the foreign keys on, they are off while the
+  files run, so that a file can rebuild a table as SQLite documents it, without deleting the child rows through `ON
+  DELETE CASCADE`; `ON DELETE` and `ON UPDATE` actions do not run in a migration file either. A file after which more
+  rows have no parent row than before it fails, names the first such rows of the database, which may be older than the
+  file, and is rolled back. The check counts those rows: it misses a file that repairs one row and breaks another, a
+  `REFERENCES` left to a dropped table that has no child row, and a row that another connection repairs while a file
+  runs. The keys are on again when the run ends, or the connection is closed.
 
 ### Fixed
 
@@ -38,6 +47,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A value stored in the cache for a negative time, such as the time left until a past date, has expired. It was kept
   forever.
 - `min` and `max` on an object count its entries, as the OpenAPI document said. They were not checked.
+- A `_pragma` in a SQLite `DATABASE_URL` no longer drops the wait of 5 seconds for the lock of another writer.
 
 ## [1.1.0] - 2026-12-22
 
