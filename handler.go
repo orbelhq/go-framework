@@ -191,12 +191,24 @@ func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route) error 
 	return respond(w, request)
 }
 
-// respond calls the handler of the route and writes its result.
+// respond calls the handler of the route, alone among the conditional writes of its resource, and writes its result.
 func respond(w http.ResponseWriter, request *Request) error {
-	result, err := request.route.handler(request)
+	result, err := call(request)
 	if err != nil {
 		return err
 	}
 
 	return writeResult(w, request.Request, result)
+}
+
+// call calls the handler of the route; a conditional write holds the lock of its resource for the whole call.
+func call(request *Request) (any, error) {
+	release, err := request.route.app.writes.hold(request)
+	if err != nil {
+		return nil, err
+	}
+
+	defer release()
+
+	return request.route.handler(request)
 }
