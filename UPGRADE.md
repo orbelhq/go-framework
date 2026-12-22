@@ -7,7 +7,7 @@ Patch releases never need one.
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
 unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
-reaches the storage, or the cache gets a negative `ttl`: see below.
+reaches the storage or returns a `problem`, or the cache gets a negative `ttl`: see below.
 
 The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
 `DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
@@ -20,6 +20,10 @@ The code of a domain, and the cache, may also have to change:
 - `orbel check` refuses the storage outside the infrastructure layer of a domain. Move to
   `internal/<domain>/infrastructure` the code of the three other layers that imports `database/sql` or `database` or
   that calls `store.NewTable`, and the code of `domain` that imports `store`.
+- `orbel check` refuses the `problem` package outside the interface layer of a domain. In `application`, `domain` and
+  `infrastructure`, replace `problem.New(409, "…")` with `failure.Refused("…")` and `problem.New(404, "…")` with
+  `failure.NotFound("…")`: the responses stay the same. For another status, return an error there and build the
+  `problem.New(status, …)` in the handler of `interfaces`.
 - A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
 SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`

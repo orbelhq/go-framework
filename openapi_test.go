@@ -21,9 +21,14 @@ func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {
 		`"parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"integer"}}]`,
 		`"requestBody":{"content":{"application/json":{"schema":{"properties":{"email":{"format":"email",`+
 			`"type":"string"},"name":{"maxLength":80,"type":"string"}},"required":["email","name"],"type":"object"}}}`,
-		`"responses":{"201":{"description":"Created"},"422":{"$ref":"#/components/responses/Problem"},`,
-		`"summary":"Show a user"`,
-		`"204":{"description":"No content"},"404":{"$ref":"#/components/responses/Problem"}`,
+		`"responses":{"201":{"description":"Created"},"409":{"$ref":"#/components/responses/Problem"},`+
+			`"422":{"$ref":"#/components/responses/Problem"},`,
+		`"description":"Success, in the data envelope"},"404":{"$ref":"#/components/responses/Problem"},`+
+			`"default":{"$ref":"#/components/responses/Problem"}},"summary":"Show a user"`,
+		`"204":{"description":"No content"},"404":{"$ref":"#/components/responses/Problem"},`+
+			`"409":{"$ref":"#/components/responses/Problem"},"default"`,
+		`"404":{"$ref":"#/components/responses/Problem"},"409":{"$ref":"#/components/responses/Problem"},`+
+			`"422":{"$ref":"#/components/responses/Problem"},"default":{"$ref":"#/components/responses/Problem"}}}}}}`,
 	)
 }
 

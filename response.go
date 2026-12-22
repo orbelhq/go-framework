@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/orbelhq/go-framework/failure"
 	"github.com/orbelhq/go-framework/problem"
 	"github.com/orbelhq/go-framework/store"
 )
@@ -108,8 +109,8 @@ func (a *App) writeEncoded(w http.ResponseWriter, r *http.Request, status int, c
 	writeBody(w, r, status, content)
 }
 
-// writeError renders the error as a problem document (RFC 9457). Any error that is not a *problem.Error is a
-// 500: it is logged, and its message only reaches the client in debug.
+// writeError renders the error as a problem document (RFC 9457). Any error that toProblem does not know is a 500: it
+// is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	known := a.problemOf(r, err)
 	mergeHeaders(w.Header(), known.Header)
@@ -165,11 +166,26 @@ func (a *App) logInternal(r *http.Request, err error) {
 	a.config.Logger.LogAttrs(r.Context(), slog.LevelError, "internal error", attrs...)
 }
 
-// toProblem is the problem of an error the client may know: a *problem.Error, a missing model (404) or a write
-// that the storage refuses (409, 507). Any other error is an internal one: a bare 500, and false.
+// toProblem is the problem of an error the client may know: a *problem.Error, the failure of a business rule (409,
+// 404), a missing model (404) or a write that the storage refuses (409, 507). Any other error is an internal one: a
+// bare 500, and false.
 func toProblem(err error) (*problem.Error, bool) {
 	if known, ok := errors.AsType[*problem.Error](err); ok {
 		return known, true
+	}
+
+	return failureProblem(err)
+}
+
+// failureProblem is the problem of the failure of a business rule, its message as the detail: 409 for a refusal,
+// 404 for what does not exist. A refusal wins over a NotFound of the same chain.
+func failureProblem(err error) (*problem.Error, bool) {
+	if refused, ok := errors.AsType[failure.Refused](err); ok {
+		return problem.New(http.StatusConflict, string(refused)), true
+	}
+
+	if notFound, ok := errors.AsType[failure.NotFound](err); ok {
+		return problem.New(http.StatusNotFound, string(notFound)), true
 	}
 
 	return storeProblem(err)
