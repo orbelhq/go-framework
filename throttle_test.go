@@ -192,3 +192,42 @@ func (bad badThrottle) recovered(t *testing.T) {
 		t.Errorf("Throttle(%q, %d, %v) did not panic", bad.throttle, bad.requests, bad.window)
 	}
 }
+
+// throttled is the API of the routes behind a Throttle of app.Use, of a number of requests an hour.
+func throttled(routes func(r *orbel.Router, app *orbel.App), requests int) func(cfg orbel.Config) (*orbel.App, error) {
+	return func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := versioned(routes)(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		app.Use(app.Throttle("api", requests, time.Hour))
+
+		return app, nil
+	}
+}
+
+func TestThrottleCountsAToolCallOnce(t *testing.T) {
+	client := orbeltest.New(t, throttled(userTools, 2))
+
+	want(t, callTool(client, "get_v1_users", nil), http.StatusOK, header("RateLimit-Remaining", "1"),
+		body("result.isError", false))
+	want(t, callTool(client, "get_v1_users", nil), http.StatusOK, header("RateLimit-Remaining", "0"),
+		body("result.isError", false))
+	want(t, client.Get("/v1/users"), http.StatusTooManyRequests)
+}
+
+// loginTool is a tool whose route has a Throttle of its own, of one request an hour.
+func loginTool(r *orbel.Router, app *orbel.App) {
+	orbel.Post(r, "/login", func(*orbel.Request, orbel.None) (any, error) { return nil, nil }).
+		Use(app.Throttle("login", 1, time.Hour)).MCP()
+}
+
+func TestEachThrottleCountsAToolCallOnce(t *testing.T) {
+	client := orbeltest.New(t, throttled(loginTool, 3))
+
+	want(t, callTool(client, "post_v1_login", nil), http.StatusOK, header("RateLimit-Remaining", "2"),
+		body("result.isError", false))
+	want(t, callTool(client, "post_v1_login", nil), http.StatusOK, header("RateLimit-Remaining", "1"),
+		body("result.isError", true), body("result.structuredContent.status", 429))
+}
