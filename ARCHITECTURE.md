@@ -19,7 +19,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
   5. match the route (match.go,     → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; paths are
      tree.go)                          split once when declared into a tree of segments walked in O(segments):
                                        fixed segment, then integer, then non-empty text; an {id} too large for an
-                                       int is no match; the route middlewares are built once, at
+                                       int, or a text that is not UTF-8 or holds a NUL, is no match; the route
+                                       middlewares are built once, at
                                        its first request; Deprecation and Sunset for a deprecated version
                                        (deprecation.go)
   6. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)

@@ -41,12 +41,23 @@ var webSchemes = map[string]bool{"http": true, "https": true}
 // messages are the messages of a value that is not null and not empty, without unique and exists, which read the
 // storage. The error is that of an upload that cannot be read.
 func (f Field) messages(value any) ([]string, error) {
-	messages, err := f.kindMessage(value)
+	messages, err := f.firstMessage(value)
 	if err != nil || len(messages) > 0 {
 		return messages, err
 	}
 
 	return slices.Concat(f.formatMessage(value), f.oneOfMessage(value), f.sizeMessages(value)), nil
+}
+
+// firstMessage is the message of a value of the wrong kind, or else of one that holds text that is not clean: it is
+// then the only message of the field.
+func (f Field) firstMessage(value any) ([]string, error) {
+	messages, err := f.kindMessage(value)
+	if err != nil || len(messages) > 0 {
+		return messages, err
+	}
+
+	return unless(holdsCleanText(value), textMessage(value)), nil
 }
 
 // unless is the message as a list when a check fails, empty when it passes.
