@@ -52,6 +52,18 @@ These cannot be checked by a tool; the reviewer refuses the pull request.
 - Add a speculative abstraction, a factory, an empty layer, an interface with one implementation, or a feature that
   the task did not ask for.
 
+## Parity
+
+The cores of all languages share one design: the same responsibilities, modules and boundaries, the same names for
+the same concepts, the same behaviour, a public API in the same spirit. [The table of the cores](https://github.com/orbelhq/.github/blob/main/parity/cores.md)
+says where each one keeps each concept.
+
+- A version differs only where an idiom, the official tools or the style guide of its language require it; the table
+  names that reason (`idiom:`). Any other difference is a drift to fix (`gap:`), never a choice.
+- A new module, or a new role for one, enters the table first. Blocking, in CI (`Parity`): a file that no concept
+  holds, or a file of the table that is missing. In review: behaviour, names and public API, which no tool compares.
+- Share the concept, write native Go: never translate the code of another core.
+
 ## Architecture
 
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
@@ -88,14 +100,16 @@ These cannot be checked by a tool; the reviewer refuses the pull request.
 
 - The wire contract is shared by every core and owned by none: statuses, headers, the problem+json and
   `{data, meta}` shapes and the security defaults follow the RFCs.
-- Everything else is native Go: API, names, CLI, validation syntax, error handling. Never port code from another core
-  or cite it as a reference.
+- The code is native Go: the style of the API, the spelling of names, validation, error handling. The reference of a
+  behaviour is the standard, never another core.
 - Code, comments and messages in English. Commits follow Conventional Commits; a pull request holds exactly one
   commit (the `Single commit` check). Fixes and features go to `1.x`; breaking changes to `main`.
 
 ## Before you hand back
 
 1. Reread your diff: over-engineering, dead code, useless comments, vague names.
-2. Run `make check` and read its whole output.
-3. Fix each failure at its cause, without disabling a rule or changing a test to pass.
-4. Report facts: what you verified, what failed, and what you could not run, with the reason.
+2. Check the parity: a change of a module, a concept or a behaviour matches the other cores and their table, or a
+   named idiom explains the difference.
+3. Run `make check` and read its whole output.
+4. Fix each failure at its cause, without disabling a rule or changing a test to pass.
+5. Report facts: what you verified, what failed, and what you could not run, with the reason.
