@@ -34,12 +34,12 @@ func problemSchema() JSON {
 	}
 }
 
-// successes are the status and the description of the success of a POST and a DELETE; any other method answers
-// 200.
-var successes = map[string][2]string{
-	http.MethodPost:   {"201", "Created"},
-	http.MethodDelete: {"204", "No content"},
-}
+// success200, success201 and success204 are the status and the description of the successes that a route answers.
+var (
+	success200 = [2]string{"200", "Success, in the data envelope"}
+	success201 = [2]string{"201", "Created"}
+	success204 = [2]string{"204", "No content"}
+)
 
 // OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, errors. Its version
 // is APP_VERSION, 1.0.0 by default.
@@ -174,25 +174,33 @@ func (route *Route) pathParameters() []JSON {
 // responses are the success of the route, with the schema of its data, and the errors it can answer.
 func (route *Route) responses() JSON {
 	responses := JSON{"default": problemResponse()}
-	status, description := successOf(route.Method)
-	responses[status] = route.success(status, description)
+	success := route.successOf()
+	responses[success[0]] = route.successResponse(success[0], success[1])
 	route.addProblems(responses)
 
 	return responses
 }
 
-// successOf is the status and the description of the success of the method.
-func successOf(method string) (string, string) {
-	success, ok := successes[method]
-	if !ok {
-		return "200", "Success, in the data envelope"
-	}
-
-	return success[0], success[1]
+// mayCreate tells whether the route is a POST that returns a *Response, as Created makes.
+func (route *Route) mayCreate() bool {
+	return route.success == responseType && route.Method == http.MethodPost
 }
 
-// success is the response of a success, with the schema of its data unless it is a 204.
-func (route *Route) success(status, description string) JSON {
+// successOf is the status and the description of the success of the route, which the output of its handler tells:
+// 204 for None, 200 for a value. A *Response chooses its status when it answers: 201 is the most likely one of a POST.
+func (route *Route) successOf() [2]string {
+	switch {
+	case route.success == noneType:
+		return success204
+	case route.mayCreate():
+		return success201
+	}
+
+	return success200
+}
+
+// successResponse is the response of a success, with the schema of its data unless it is a 204.
+func (route *Route) successResponse(status, description string) JSON {
 	response := JSON{"description": description}
 
 	if schema := route.responseSchema(); schema != nil && status != "204" {

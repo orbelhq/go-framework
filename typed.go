@@ -65,7 +65,7 @@ func declare[In, Out any](r *Router, method, path string, handler HandlerFunc[In
 
 	output := reflect.TypeFor[Out]()
 	route.paginated = output.Implements(paginatedType)
-	route.output = bodyType(output)
+	route.output, route.success = bodyType(output), output
 
 	return route
 }

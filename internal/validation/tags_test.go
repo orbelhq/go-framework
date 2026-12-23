@@ -55,8 +55,21 @@ type imageText struct {
 	Avatar string `json:"avatar" validate:"image"`
 }
 
+type orderLine struct {
+	SKU string `json:"sku" validate:"required"`
+}
+
+type nestedList struct {
+	Lines []orderLine `json:"lines"`
+}
+
+type nestedMap struct {
+	Lines map[string][]*orderLine `json:"lines"`
+}
+
 func TestRulesOfStopsOnAMistake(t *testing.T) {
 	inputs := map[string]any{
+		"rules in a list": nestedList{}, "rules in a map": nestedMap{},
 		"a map": map[string]any{}, "an unknown rule": unknownRule{}, "a channel": channel{},
 		"a kind that is not the type": wrongKind{}, "an image that is text": imageText{},
 	}
