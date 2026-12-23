@@ -13,6 +13,8 @@ What Node brought, so that the four languages answer the same way.
   `GET /ready` answers `503`.
 - `ACCESS_LOG_LEVEL` and `Config.AccessLogLevel`, `debug` unless they are set: the level of the line that each request
   writes in the log.
+- The `200` of an action whose response is `Versioned`, such as `POST /orders/7/pay`, has the `ETag` of the new version:
+  the client sends it in the `If-Match` of its next change, without a `GET`.
 - `Accept-Patch` on `OPTIONS` and on a `405`, for a path with a `PATCH`.
 
 ### Changed

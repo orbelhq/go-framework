@@ -58,9 +58,10 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
  11. write the output (output.go,   → a Response as it says, 201 + Location for Created, 202 for Accepted, 204 for None, 200 otherwise,
      response.go)                      in {"data": ...}; a Set-Cookie makes it no-store; a value that JSON cannot encode
                                        is a logged 500; what shows a resource, a GET or a write that
-                                       answers what its GET does, has an ETag, the version of a Versioned one, and a
-                                       GET answers 304 to a matching If-None-Match; a JSON or text body of 1 KB or
-                                       more is gzipped by Accept-Encoding
+                                       answers what its GET does, has an ETag, the version of a Versioned one, and so
+                                       has the 200 of a POST that answers a Versioned one; a GET answers 304 to a
+                                       matching If-None-Match; a JSON or text body of 1 KB or more is gzipped by
+                                       Accept-Encoding
 Any error (failure.go)              → application/problem+json: a *problem.Error as it says, a refusal of domain by its
                                        kind (409, 404, 422), an error of the project as app.Problems says, any other
                                        one a logged 500; Cache-Control: no-store and a challenge on a 401; the instance is the

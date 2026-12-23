@@ -163,13 +163,36 @@ func TestAVersionedResponseIsTaggedByItsVersion(t *testing.T) {
 	want(t, client.Put("/v1/orders/7/note", nil), status(http.StatusOK), header("ETag", ""))
 }
 
+func TestAnActionAnswersTheETagOfTheVersionThatItNames(t *testing.T) {
+	order := Purchase{ID: 7, Status: "paid", Version: "4"}
+	client := orbeltest.New(t, serving(
+		orbel.Post("/orders/{id:int}/pay", answering(order)),
+		orbel.Post("/orders/{id:int}/ship", answering(orbel.Response[*Purchase]{Body: &order})),
+		orbel.Post("/orders/{id:int}/draft", answering(Purchase{ID: 7})),
+		orbel.Post("/orders/{id:int}/forget", answering((*Purchase)(nil))),
+		orbel.Post("/orders/{id:int}/export", answering(orbel.Accepted[Purchase]{Body: order})),
+		orbel.Delete("/orders/{id:int}", answering(order)),
+		orbel.Get("/users/{id:int}", answering(User{ID: 1})), orbel.Post("/users/{id:int}/greet", answering(User{ID: 1})),
+	))
+
+	paid := client.Post("/v1/orders/7/pay", nil, "If-None-Match", `"4"`)
+	want(t, paid, status(http.StatusOK), header("ETag", `"4"`), body("data.status", "paid"))
+	want(t, client.Post("/v1/orders/7/ship", nil), status(http.StatusOK), header("ETag", `"4"`))
+	want(t, client.Post("/v1/orders/7/draft", nil), status(http.StatusOK), header("ETag", ""))
+	want(t, client.Post("/v1/orders/7/forget", nil), status(http.StatusOK), header("ETag", ""))
+	// The hash of the JSON of an action may not be that of the GET: no tag rather than a wrong 412.
+	want(t, client.Post("/v1/users/1/greet", nil), status(http.StatusOK), header("ETag", ""))
+	want(t, client.Post("/v1/orders/7/export", nil), status(http.StatusAccepted), header("ETag", ""))
+	want(t, client.Delete("/v1/orders/7"), status(http.StatusOK), header("ETag", ""))
+}
+
 func TestARequiredPreconditionAnswers428WithoutIfMatch(t *testing.T) {
 	client := orbeltest.New(t, ordersAt("3"))
 
 	want(t, client.Post("/v1/orders/7/pay", nil), status(http.StatusPreconditionRequired),
 		body("detail", "Send If-Match with the ETag that a GET of the resource gives."))
 	want(t, client.Post("/v1/orders/7/pay", nil, "If-Match", `W/"3"`), status(http.StatusPreconditionFailed))
-	want(t, client.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), status(http.StatusOK), header("ETag", ""))
+	want(t, client.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), status(http.StatusOK), header("ETag", `"4"`))
 }
 
 func TestAMistakeOfAPreconditionIsAnErrorOfTheServer(t *testing.T) {

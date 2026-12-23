@@ -196,8 +196,13 @@ func (a *App) run(r *Request, in reflect.Value) (*representation, error) {
 }
 
 // showsResource tells whether an answer shows what a GET of the resource does, so that its ETag is the one of the next
-// GET (RFC 9110 §8.8.3): the 200 of a GET, or a creation or a change that answers the type that the GET does.
+// GET (RFC 9110 §8.8.3): the 200 of a GET, a creation or a change that answers the type that the GET does, or the 200
+// of an action, such as POST /orders/7/pay, that is Versioned. Without a version, its JSON may not be that of the GET.
 func (a *App) showsResource(r *http.Request, route *Route, answer reply) bool {
+	if answer.status == http.StatusOK && route.Method == http.MethodPost {
+		return namesVersion(answer.body)
+	}
+
 	if route.Method == http.MethodGet {
 		return answer.status == http.StatusOK
 	}
