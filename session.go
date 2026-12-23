@@ -107,8 +107,7 @@ func (s *Sessions) End(ctx context.Context, session *Session) error {
 func (a *App) session(r *http.Request) (*Session, error) {
 	token, byCookie := a.sessionToken(r)
 	if token == "" {
-		return nil, problem.New(http.StatusUnauthorized, "A bearer token is required.").
-			WithHeader("WWW-Authenticate", "Bearer")
+		return nil, problem.New(http.StatusUnauthorized, "A bearer token is required.")
 	}
 
 	return a.verifiedSession(r, token, byCookie)

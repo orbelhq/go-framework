@@ -35,6 +35,19 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   it, and `Delete`. **Breaking:** it replaces `App.Upload`.
 - `/mcp` and `orbel mcp` speak the version 2026-07-28 of the Model Context Protocol, and still those before it. On
   `/mcp`, an error of the protocol has the HTTP status of the specification, no longer always `200`.
+- A write answers the `ETag` that a `GET` of the resource gives, on a `201`, a `PUT` and a `PATCH`. A response that is
+  `orbel.Versioned` names the version of its model instead, and `orbel.VersionPrecondition` checks `If-Match` against it,
+  by the strong comparison.
+- `Route.RequirePrecondition()` answers `428` to a request without `If-Match`. `Route.Header()` describes a header of the
+  success in the OpenAPI document, which now has `If-Match`, `412`, `428`, `ETag` and `Location` by itself.
+- `app.Problems(orbel.ProblemOf[*domain.ClosedError](409))` answers the errors of a domain that imports nothing of Orbel,
+  and `WithType` gives them a `type` and a `title` (RFC 9457), as `problem.Error.WithType` does to a problem.
+- `app.DeprecationLink(1, "https://...")` links the page that explains the end of a version (RFC 9745, RFC 8594).
+- The lines of the log carry the `trace_id` of a valid `traceparent` (W3C Trace Context), beside their `request_id`.
+- `store.NewKeyedTable[Order, string](storage)` stores the `id` that a domain gives, a UUID or a ULID.
+- A rich domain may be written in the layers `domain`, `application`, `infrastructure` and `http`, bound by its
+  `module.go`: `orbel check` holds each one to its role, and `domain` to what computes. It also refuses a service, a
+  handler or a use case that changes one of its fields, which the requests share.
 - `CACHE_PATH`, `UPLOAD_PATH`, `APP_NAME` and `APP_VERSION` in `.env`.
 - `orbel make resource` takes the types `email`, `url`, `uuid`, `date` and `datetime`, and writes the migration of the
   table with the domain.
@@ -44,12 +57,22 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 ### Changed
 
 - **Breaking:** the module is `github.com/orbelhq/go-framework/v2`.
-- **Breaking:** `orbel.New(cfg, routes.API)` takes the declaration of the API, `func API(app *orbel.App)`, and returns
+- **Breaking:** `orbel.New(cfg, bootstrap.API)` takes the declaration of the API, `func API(app *orbel.App)`, and returns
   every mistake of the declaration in one error, where a wrong route panicked.
-- **Breaking:** a domain is a flat folder with a file per role. The façade and the four layers are gone.
+- **Breaking:** a domain is a flat folder with a file per role. The façade is gone, and the layers are a choice.
+- **Breaking:** `bootstrap/` declares the whole API: `app.go` what every domain shares, such as the middlewares and the
+  limit of each client, then `routes.go` the domains of each version and the seeds.
+- **Breaking:** a write whose route does not say `.Precondition()` answers `412` to an `If-Match`, which it ignored.
+- **Breaking:** `Throttle` sends `RateLimit` and `RateLimit-Policy` as the current draft of the IETF writes them, no
+  longer `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. Two limits are listed side by side.
+- **Breaking:** a body in `application/merge-patch+json` or `application/json-patch+json`, which was read as plain JSON,
+  answers `415`, and a body with a `Content-Encoding` too. A `PATCH` refused names its type in `Accept-Patch`.
+- A `401` without a challenge says `WWW-Authenticate: Bearer`, and a `405` without `Allow` is a `500`: the code forgot it.
+- The `ETag` that a handler gives in its `Response` stays.
 - **Breaking:** SQLite is the default storage, in `storage/database.sqlite`.
 - **Breaking:** an integer of a path says so, `{id:int}`; `{id}` is a text and `{key:uuid}` a UUID.
-- **Breaking:** `If-Match` is checked by the table on the row it holds, with `orbel.Precondition`.
+- **Breaking:** `If-Match` is checked by the table on the row it holds, with `orbel.Precondition`, on a route that
+  says `.Precondition()`.
 - **Breaking:** a taken value answers `422` with its field, no longer `409`.
 - **Breaking:** a middleware of `app.Use` runs once for a message of `POST /mcp`. Those of a group and of a route run
   for each tool call.

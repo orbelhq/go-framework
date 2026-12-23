@@ -155,8 +155,8 @@ func TestTheHeadersOfAResponseAddToTheListsOfTheMiddlewares(t *testing.T) {
 	want(t, res, status(http.StatusOK), values("Access-Control-Allow-Origin", "https://b.example"),
 		values("Cache-Control", "no-store"),
 		values("Link", `</docs>; rel="deprecation"`, `</v1/exposed?page=2>; rel="next"`),
-		values("Access-Control-Expose-Headers", "Location, ETag, Deprecation, Sunset, Retry-After, "+
-			"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id", "X-Total-Count"))
+		values("Access-Control-Expose-Headers", "Location, ETag, Link, Deprecation, Sunset, Retry-After, "+
+			"RateLimit, RateLimit-Policy, X-Request-Id", "X-Total-Count"))
 
 	// The values of set-cookie and Set-Cookie are those of one header, in the order of no name.
 	if cookies := slices.Sorted(slices.Values(res.Header.Values("Set-Cookie"))); !slices.Equal(cookies,
@@ -173,12 +173,9 @@ func TestTheHeadersOfAResponseReplaceThoseOfTheAPI(t *testing.T) {
 	client := orbeltest.New(t, withHeaders)
 	res := client.Get("/cached", "Accept-Version", "1")
 
-	if res.Header.Get("ETag") == `"mine"` {
-		t.Error("the ETag of the response replaced the one of its body")
-	}
-
-	want(t, res, status(http.StatusOK), values("Cache-Control", "max-age=60"), values("Vary", "Accept-Version", "Origin"),
-		values("Content-Type", "application/vnd.api+json"), values("Content-Security-Policy", "default-src 'self'"))
+	want(t, res, status(http.StatusOK), header("ETag", `"mine"`), values("Cache-Control", "max-age=60"),
+		values("Vary", "Accept-Version", "Origin"), values("Content-Type", "application/vnd.api+json"),
+		values("Content-Security-Policy", "default-src 'self'"))
 	// A 304 carries the headers that the 200 would have, but none that describes the body (RFC 9110 §15.4.5).
 	want(t, client.Get("/v1/cached", "If-None-Match", res.Header.Get("ETag")), status(http.StatusNotModified),
 		values("Cache-Control", "max-age=60"), values("Vary", "Origin"), values("ETag", res.Header.Get("ETag")),

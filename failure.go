@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"runtime/debug"
 
 	"github.com/orbelhq/go-framework/v2/domain"
@@ -39,17 +40,10 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeError renders the error as a problem document (RFC 9457): a *problem.Error as it is, a refusal of the domain
-// with its status. A database that
-// cannot answer is a 503. Any other error is a 500: it is logged, and its message only reaches the client in debug.
+// with its status, an error of the project as its rule says. A database that cannot answer is a 503. Any other error is
+// a 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	known := cmp.Or(problemOf(err), a.outageOf(err))
-	if known == nil {
-		known = problem.New(http.StatusInternalServerError, "").WithCause(err)
-
-		if a.config.Debug {
-			known.Detail = err.Error()
-		}
-	}
+	known := complete(cmp.Or(problemOf(err), a.ruled(err), a.outageOf(err), a.internal(err)), w.Header())
 
 	if known.Status >= http.StatusInternalServerError {
 		a.logInternal(r, cmp.Or(known.Cause, error(known)))
@@ -62,6 +56,79 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 
 	a.write(w, r, document{status: known.Status, media: problem.MediaType, value: known.Document()})
+}
+
+// internal is the 500 of an error that no client may know, whose message is shown in debug.
+func (a *App) internal(err error) *problem.Error {
+	unknown := problem.New(http.StatusInternalServerError, "").WithCause(err)
+
+	if a.config.Debug {
+		unknown.Detail = err.Error()
+	}
+
+	return unknown
+}
+
+// complete is the problem with the header that its status needs: a 401 has a challenge (RFC 9110 §15.5.2), and a 405
+// without Allow (§15.5.6) is a 500, as the code forgot it. sent are the headers that the response already has.
+func complete(known *problem.Error, sent http.Header) *problem.Error {
+	header := canonicalHeader(known.Header)
+
+	switch {
+	case known.Status == http.StatusUnauthorized && header.Get("WWW-Authenticate") == "":
+		whole := *known
+		whole.Header = known.Header.Clone()
+
+		return whole.WithHeader("WWW-Authenticate", "Bearer")
+	case known.Status == http.StatusMethodNotAllowed && header.Get("Allow")+sent.Get("Allow") == "":
+		return problem.New(http.StatusInternalServerError, "").WithCause(errors.New("orbel: a 405 names its Allow"))
+	}
+
+	return known
+}
+
+// ProblemRule gives a problem to the errors of a type: see ProblemOf.
+type ProblemRule struct {
+	status  int
+	uri     string
+	title   string
+	name    string
+	message func(err error) (string, bool)
+}
+
+// ProblemOf answers the errors of type E with a status from 400 to 499: orbel.ProblemOf[*domain.MissingError](404).
+func ProblemOf[E error](status int) ProblemRule {
+	return ProblemRule{
+		status: status, name: reflect.TypeFor[E]().String(),
+		message: func(err error) (string, bool) {
+			known, ok := errors.AsType[E](err)
+			if !ok {
+				return "", false
+			}
+
+			return known.Error(), true
+		},
+	}
+}
+
+// WithType names the problem (RFC 9457 §3.1) by a URI and a title, each empty for its default:
+//
+//	orbel.ProblemOf[*domain.ClosedError](409).WithType("https://example.com/problems/closed", "The order is closed")
+func (rule ProblemRule) WithType(uri, title string) ProblemRule {
+	rule.uri, rule.title = uri, title
+
+	return rule
+}
+
+// ruled is the problem that the project gave to the error, nil without one.
+func (a *App) ruled(err error) *problem.Error {
+	for _, rule := range a.problems {
+		if detail, ok := rule.message(err); ok {
+			return problem.New(rule.status, detail).WithType(rule.uri, rule.title).WithCause(err)
+		}
+	}
+
+	return nil
 }
 
 // problemOf is the problem of an error that the client may know, nil for an internal one.

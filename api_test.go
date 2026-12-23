@@ -68,8 +68,8 @@ func userRoutes(app *orbel.App) orbel.Routes {
 		orbel.Get("/users", users.list),
 		orbel.Post("/users", users.create),
 		orbel.Get("/users/{id:int}", users.show).Summary("Show a user"),
-		orbel.Patch("/users/{id:int}", users.update),
-		orbel.Delete("/users/{id:int}", users.delete),
+		orbel.Patch("/users/{id:int}", users.update).Precondition(),
+		orbel.Delete("/users/{id:int}", users.delete).Precondition(),
 	}
 }
 

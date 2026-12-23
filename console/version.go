@@ -36,7 +36,7 @@ func (s *goSource) copyVersion(last int) error {
 	return s.addVersion(last+1, domains)
 }
 
-// updated writes routes/api.go with its edits.
+// updated writes bootstrap/routes.go with its edits.
 func (p project) updated(api *goSource, next string) (result, error) {
 	routes, err := api.change()
 	if err != nil {

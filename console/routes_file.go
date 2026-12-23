@@ -9,9 +9,9 @@ import (
 )
 
 // apiFile is the only file of routes of a project: its middlewares, the domains of each version, and the seeds.
-const apiFile = "routes/api.go"
+const apiFile = "bootstrap/routes.go"
 
-// readRoutes reads and parses routes/api.go.
+// readRoutes reads and parses bootstrap/routes.go.
 func (p project) readRoutes() (*goSource, error) {
 	code, err := p.root.ReadFile(apiFile)
 	if err != nil {
@@ -21,7 +21,7 @@ func (p project) readRoutes() (*goSource, error) {
 	return parseGo(apiFile, code)
 }
 
-// registered is routes/api.go with the routes of the resource in its version.
+// registered is bootstrap/routes.go with the routes of the resource in its version.
 func (p project) registered(wanted resource) (change, error) {
 	source, err := p.readRoutes()
 	if err != nil {
@@ -71,7 +71,7 @@ func (s *goSource) addVersion(version int, routes string) error {
 	return nil
 }
 
-// lastVersion is the highest n of the app.Version(n, ...) of routes/api.go, 0 when there is none.
+// lastVersion is the highest n of the app.Version(n, ...) of bootstrap/routes.go, 0 when there is none.
 func (s *goSource) lastVersion() int {
 	last := 0
 

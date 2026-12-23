@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -15,12 +16,16 @@ var (
 	versionPrefix = regexp.MustCompile(`^/v[0-9]+(/|$)`)
 	// versionNumber is the value of an Accept-Version header: 1 or v1.
 	versionNumber = regexp.MustCompile(`^v?([0-9]+)$`)
+	// webPage is an address that a Link header holds as it is.
+	webPage = regexp.MustCompile(`^https?://[^\s<>"]+$`)
 )
 
 // version is a version of the API: when it was deprecated, and when it stops answering, zero when it does not.
 type version struct {
 	since  time.Time
 	sunset time.Time
+	// link is the Link header of the page that explains the end of the version, empty without one.
+	link string
 }
 
 // Version mounts the routes of version n under /v{n}, with one line per domain:
@@ -74,10 +79,32 @@ func (a *App) Deprecate(n int, since, sunset time.Time) {
 		a.refuse("the version %d stops before it is deprecated", n)
 	}
 
-	*declared = version{since: since, sunset: sunset}
+	declared.since, declared.sunset = since, sunset
 }
 
-// announce adds the Deprecation and Sunset headers of a deprecated version. A route without a version has none.
+// DeprecationLink links the page that explains the end of a version that is deprecated, such as its changes, on every
+// answer of its routes:
+//
+//	app.DeprecationLink(1, "https://example.com/changes/v2")
+func (a *App) DeprecationLink(n int, page string) {
+	a.mustDeclare("DeprecationLink")
+
+	declared := a.versions[n]
+	if declared == nil || declared.since.IsZero() {
+		a.refuse("the version %d has a deprecation link before it is deprecated", n)
+
+		return
+	}
+
+	if !webPage.MatchString(page) {
+		a.refuse("%q is no link: write it https://...", page)
+	}
+
+	declared.link = page
+}
+
+// announce adds the Deprecation and Sunset headers of a deprecated version, and the Link to its page, which explains
+// the end of the version too once it has one (RFC 9745 §3, RFC 8594 §6). A route without a version has none.
 func (v *version) announce(header http.Header) {
 	if v == nil {
 		return
@@ -87,8 +114,16 @@ func (v *version) announce(header http.Header) {
 		header.Set("Deprecation", "@"+strconv.FormatInt(v.since.Unix(), 10))
 	}
 
+	relation := "deprecation"
+
 	if !v.sunset.IsZero() {
 		header.Set("Sunset", v.sunset.UTC().Format(http.TimeFormat))
+
+		relation = "deprecation sunset"
+	}
+
+	if v.link != "" {
+		header.Add("Link", "<"+v.link+`>; rel="`+relation+`"`)
 	}
 }
 
@@ -111,7 +146,20 @@ func (route *Route) prepare() error {
 	segments, err := readPath(route.Path)
 	route.segments = segments
 
-	return cmp.Or(err, route.input.check(route), route.output.err)
+	return cmp.Or(err, route.input.check(route), route.output.err, route.checkPrecondition())
+}
+
+// checkPrecondition refuses a precondition that no request could meet.
+func (route *Route) checkPrecondition() error {
+	if route.Method == http.MethodGet && route.precondition != unchecked {
+		return errors.New("only a write checks If-Match")
+	}
+
+	if route.isTool && route.precondition == required {
+		return errors.New("an AI agent sends no If-Match")
+	}
+
+	return nil
 }
 
 // canonical is the request on the path that the router matches: without a slash at the end, and with the version of

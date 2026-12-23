@@ -63,7 +63,7 @@ type cli struct {
 }
 
 // Run runs the command named by the first argument and returns the exit code:
-// os.Exit(console.Run(routes.API, os.Args[1:])). A command that needs the API builds it first with the
+// os.Exit(console.Run(bootstrap.API, os.Args[1:])). A command that needs the API builds it first with the
 // configuration of .env; the others, such as list or check, run even when .env or the database is wrong. An
 // interrupt or a SIGTERM cancels the command.
 func Run(declare func(app *orbel.App), args []string) int {

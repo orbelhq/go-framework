@@ -25,8 +25,15 @@ func TestAGetAnswersAnETagAnd304WhenItIsUnchanged(t *testing.T) {
 		header("ETag", tag))
 	want(t, client.Get("/v1/users/1", "If-None-Match", `"other"`), status(http.StatusOK), header("ETag", tag))
 	want(t, client.Send(bare(t, http.MethodHead, "/v1/users/1")), status(http.StatusOK), header("ETag", tag))
-	want(t, client.Post("/v1/users", CreateParams{Email: "bob@example.com", Name: "Bob"}), status(http.StatusCreated),
-		header("ETag", ""))
+}
+
+func TestAWriteAnswersTheETagOfTheNextGet(t *testing.T) {
+	client, _ := withAda(t)
+	created := client.Post("/v1/users", CreateParams{Email: "bob@example.com", Name: "Bob"})
+	want(t, created, status(http.StatusCreated), header("ETag", client.Get("/v1/users/2").Header.Get("ETag")))
+
+	changed := client.Patch("/v1/users/2", UpdateParams{Name: new("Rob")}, "If-Match", created.Header.Get("ETag"))
+	want(t, changed, status(http.StatusOK), header("ETag", client.Get("/v1/users/2").Header.Get("ETag")))
 }
 
 func TestIfMatchAnswers412WhenTheResourceChanged(t *testing.T) {
@@ -54,9 +61,11 @@ func TestAWriteNeverRunsTheGetRouteOfItsPath(t *testing.T) {
 	client := orbeltest.New(t, vault)
 	guessed := `"` + base64.RawURLEncoding.EncodeToString(sha(`{"data":{"pin":"4242"}}`)[:16]) + `"`
 
-	// The DELETE checks no precondition: it ignores If-Match, and the ETag of the GET it guards tells nothing.
-	want(t, client.Delete("/v1/vault", "If-Match", guessed), status(http.StatusNoContent))
-	want(t, client.Delete("/v1/vault", "If-Match", `"wrong"`), status(http.StatusNoContent))
+	// The DELETE checks no precondition: it refuses any If-Match, so that it tells nothing of the GET that is guarded.
+	refused := body("detail", "This route does not check If-Match: send the request without it.")
+	want(t, client.Delete("/v1/vault", "If-Match", guessed), status(http.StatusPreconditionFailed), refused)
+	want(t, client.Delete("/v1/vault", "If-Match", `"wrong"`), status(http.StatusPreconditionFailed), refused)
+	want(t, client.Delete("/v1/vault"), status(http.StatusNoContent), header("ETag", ""))
 }
 
 func sha(text string) []byte {
@@ -84,7 +93,7 @@ func TestAResourceThatJSONCannotEncodeHasNoETagToCompare(t *testing.T) {
 			orbel.Post("/users", userHandler{users}.create),
 			orbel.Patch("/ratios/{id:int}", func(r *orbel.Request, in UpdateParams) (User, error) {
 				return users.Update(r.Context(), in.ID, in, orbel.Precondition(r, infinite))
-			}),
+			}).Precondition(),
 		})
 	})
 	want(t, client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Ada"}), status(http.StatusCreated))
@@ -114,4 +123,65 @@ func TestManyWritesWithOneETagAtOnceChangeTheResourceOnce(t *testing.T) {
 	if renames.counts[http.StatusOK] != 1 || renames.counts[http.StatusPreconditionFailed] != 9 {
 		t.Errorf("answers by status = %v, want one 200 and nine 412", renames.counts)
 	}
+}
+
+// Purchase is an aggregate, whose response names its version.
+type Purchase struct {
+	ID      int    `json:"id"`
+	Status  string `json:"status"`
+	Version string `json:"-"`
+}
+
+func (order Purchase) ResourceVersion() string { return order.Version }
+
+// ordersAt is an API of one order at this version, whose payment needs If-Match.
+func ordersAt(version string) func(app *orbel.App) {
+	show := answering(Purchase{ID: 7, Status: "placed", Version: version})
+
+	return serving(
+		orbel.Get("/orders/{id:int}", show),
+		orbel.Put("/orders/{id:int}", show),
+		orbel.Put("/orders/{id:int}/note", show),
+		orbel.Post("/orders/{id:int}/pay", func(r *orbel.Request, _ orbel.None) (Purchase, error) {
+			return Purchase{ID: 7, Status: "paid", Version: "4"}, orbel.VersionPrecondition[string](r)(version)
+		}).RequirePrecondition(),
+		orbel.Post("/orders/{id:int}/cancel", func(r *orbel.Request, _ orbel.None) (Purchase, error) {
+			return Purchase{ID: 7}, orbel.VersionPrecondition[int](r)(3)
+		}),
+	)
+}
+
+func TestAVersionedResponseIsTaggedByItsVersion(t *testing.T) {
+	client := orbeltest.New(t, ordersAt("3"))
+
+	want(t, client.Get("/v1/orders/7"), status(http.StatusOK), header("ETag", `"3"`))
+	want(t, client.Get("/v1/orders/7", "If-None-Match", `W/"3"`), status(http.StatusNotModified))
+	want(t, client.Put("/v1/orders/7", nil), status(http.StatusOK), header("ETag", `"3"`))
+	// What no GET shows is no version of a resource.
+	want(t, client.Put("/v1/orders/7/note", nil), status(http.StatusOK), header("ETag", ""))
+}
+
+func TestARequiredPreconditionAnswers428WithoutIfMatch(t *testing.T) {
+	client := orbeltest.New(t, ordersAt("3"))
+
+	want(t, client.Post("/v1/orders/7/pay", nil), status(http.StatusPreconditionRequired),
+		body("detail", "Send If-Match with the ETag that a GET of the resource gives."))
+	want(t, client.Post("/v1/orders/7/pay", nil, "If-Match", `W/"3"`), status(http.StatusPreconditionFailed))
+	want(t, client.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), status(http.StatusOK), header("ETag", ""))
+}
+
+func TestAMistakeOfAPreconditionIsAnErrorOfTheServer(t *testing.T) {
+	broken := orbeltest.New(t, ordersAt("a b"), inDebug)
+	detail := `orbel: the version "a b" is not printable ASCII without a space nor a quote`
+
+	want(t, broken.Get("/v1/orders/7"), status(http.StatusInternalServerError), body("detail", detail))
+	want(t, broken.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), body("detail", detail))
+	want(t, broken.Post("/v1/orders/7/cancel", nil), body("detail",
+		"orbel: POST /v1/orders/{id:int}/cancel checks If-Match: declare it with .Precondition()"))
+}
+
+func TestAPreconditionThatNoRequestCouldMeetStopsTheStart(t *testing.T) {
+	holdsAll(t, refusal(t, serving(orbel.Get("/a", ok).Precondition())), "GET /v1/a: only a write checks If-Match")
+	holdsAll(t, refusal(t, serving(orbel.Post("/a", ok).RequirePrecondition().MCP())),
+		"POST /v1/a: an AI agent sends no If-Match")
 }

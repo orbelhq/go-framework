@@ -44,7 +44,7 @@ func withField(schema string) string {
 func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
 	inShop(t, one)
 	file(t, "openapi.json", document(map[string]string{"/v1/products": `{"$ref": "#/components/schemas/Product"}`}))
-	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: routes/api.go\n")
+	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: bootstrap/routes.go\n")
 	holds(t, "internal/products/params.go", "import (\n\t\"time\"\n\n\t\"github.com/orbelhq/go-framework/v2/nullable\"\n)",
 		"Name   string                    `json:\"name\" validate:\"required,min=5,max=80\"`",
 		"Price  *float64                  `json:\"price,omitzero\" validate:\"min=2\"`",
@@ -68,7 +68,7 @@ func TestMakeAPIRoutesEachDomainByItsVersion(t *testing.T) {
 		"/v1/tags/{id}": "{}", "/tags": "{}",
 	}))
 	command("make api openapi.json").passes(t)
-	holds(t, "routes/api.go",
+	holds(t, "bootstrap/routes.go",
 		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app))\n\tapp.Version(2, productlines.Routes(app))\n")
 	command("make api --json").passes(t, `^{"files":[],"next":"",`+
 		`"skipped":["internal/tags","internal/productlines"],"refused":[]}`+"\n$")
@@ -173,7 +173,7 @@ func TestMakeAPIReportsAProjectWithoutRoutes(t *testing.T) {
 	emptyFolder(t)
 	file(t, "go.mod", "module shop\n")
 	file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(`{"type": "string"}`)}))
-	command("make api").rejects(t, "Not written: /v1/tags: openat routes/api.go")
+	command("make api").rejects(t, "Not written: /v1/tags: openat bootstrap/routes.go")
 }
 
 func TestTheTestOfAFieldWithOneValueExpectsNoChange(t *testing.T) {

@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -83,7 +84,8 @@ func (route *Route) operation() JSON {
 		operation["summary"] = route.summary
 	}
 
-	if parameters := slices.Concat(route.pathParameters(), route.queryParameters()); len(parameters) > 0 {
+	parameters := slices.Concat(route.pathParameters(), route.queryParameters(), route.sentHeaders())
+	if len(parameters) > 0 {
 		operation["parameters"] = parameters
 	}
 
@@ -140,6 +142,48 @@ func (route *Route) queryParameters() []JSON {
 	return parameters
 }
 
+// sentHeaders are the headers that the route reads: If-Match when it checks one.
+func (route *Route) sentHeaders() []JSON {
+	if route.precondition == unchecked {
+		return nil
+	}
+
+	return []JSON{{
+		"name": "If-Match", "in": "header", "required": route.precondition == required, "schema": JSON{"type": "string"},
+		"description": "The ETag of the version that the client read: 412 when it is no longer the current one.",
+	}}
+}
+
+// answeredHeaders are the headers of the success: those of Orbel, and those that the route describes.
+func (route *Route) answeredHeaders() JSON {
+	descriptions := map[string]string{}
+	if route.hasTag() {
+		descriptions["ETag"] = "The version, for If-Match and If-None-Match."
+	}
+
+	if route.output.status == http.StatusCreated {
+		descriptions["Location"] = "The path of what was created."
+	}
+
+	maps.Copy(descriptions, route.headers)
+
+	headers := JSON{}
+	for name, description := range descriptions {
+		headers[name] = JSON{"description": description, "schema": JSON{"type": "string"}}
+	}
+
+	return headers
+}
+
+// hasTag tells whether the success names a version: that of a GET, of a change and of a creation, not that of an action
+// or of a DELETE.
+func (route *Route) hasTag() bool {
+	isAction := route.Method == http.MethodPost || route.Method == http.MethodDelete
+
+	return route.output.body != nil &&
+		(route.output.status == http.StatusCreated || route.output.status == http.StatusOK && !isAction)
+}
+
 // queryNames are the names of the query parameters.
 func (route *Route) queryNames() []string {
 	var names []string
@@ -168,20 +212,33 @@ func pageSizeSchema() JSON {
 // responses are the success that the type of the handler tells, and the errors that the route can answer.
 func (route *Route) responses() JSON {
 	responses := JSON{"default": problemResponse()}
-	responses[strconv.Itoa(route.output.status)] = route.output.success()
+	success := route.output.success()
 
-	for status, isPossible := range map[string]bool{
-		"400": len(route.input.body.rules) > 0 || route.output.isPaginated,
-		"401": route.guards.requiresSession,
-		"404": len(parametersOf(route.segments)) > 0,
-		"422": len(route.input.body.rules)+len(route.input.query.rules) > 0,
-	} {
+	if headers := route.answeredHeaders(); len(headers) > 0 {
+		success["headers"] = headers
+	}
+
+	responses[strconv.Itoa(route.output.status)] = success
+
+	for status, isPossible := range route.problems() {
 		if isPossible {
 			responses[status] = problemResponse()
 		}
 	}
 
 	return responses
+}
+
+// problems tells which problems the route itself makes possible, by status.
+func (route *Route) problems() map[string]bool {
+	return map[string]bool{
+		"400": len(route.input.body.rules) > 0 || route.output.isPaginated,
+		"401": route.guards.requiresSession,
+		"404": len(parametersOf(route.segments)) > 0,
+		"412": route.precondition != unchecked,
+		"428": route.precondition == required,
+		"422": len(route.input.body.rules)+len(route.input.query.rules) > 0,
+	}
 }
 
 // success is the answer of the output, with the schema of its envelope when it has a body.

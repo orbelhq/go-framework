@@ -191,3 +191,31 @@ var unavailable = serving(
 	orbel.Get("/bare", failing(problem.New(http.StatusServiceUnavailable, "Closed."))),
 	orbel.Get("/caused", failing(problem.New(http.StatusServiceUnavailable, "Closed.").WithCause(errors.New("no disk")))),
 )
+
+func TestTheLogNamesTheTraceOfTheRequest(t *testing.T) {
+	const trace, parent, zeros = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", "0000000000000000"
+
+	for traceparent, want := range map[string]string{
+		"00-" + trace + "-" + parent + "-01":         "trace_id=" + trace,
+		"cc-" + trace + "-" + parent + "-01-more":    "trace_id=" + trace,
+		"00-" + trace + "-" + parent + "-01-more":    "",
+		"ff-" + trace + "-" + parent + "-01":         "",
+		"00-" + zeros + zeros + "-" + parent + "-01": "",
+		"00-" + trace + "-" + zeros + "-01":          "",
+		"trace":                                      "",
+	} {
+		if got := tracedAs(t, traceparent); got != want {
+			t.Errorf("traceparent %s is logged %q, want %q", traceparent, got, want)
+		}
+	}
+}
+
+// tracedAs is the trace_id of the log of a request with this traceparent.
+func tracedAs(t *testing.T, traceparent string) string {
+	t.Helper()
+
+	log := new(bytes.Buffer)
+	orbeltest.New(t, api, atDebugLevel(log)).Get("/v1/users", "traceparent", traceparent)
+
+	return regexp.MustCompile(`trace_id=\w+`).FindString(log.String())
+}

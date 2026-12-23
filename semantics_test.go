@@ -132,3 +132,14 @@ func TestAMiddlewareCanFlushThroughTheAccessLog(t *testing.T) {
 		t.Error("the response was not flushed")
 	}
 }
+
+func TestA415NamesWhatTheRouteTakes(t *testing.T) {
+	client := orbeltest.New(t, api)
+	ada := CreateParams{Name: "Ada", Email: "ada@example.com"}
+
+	want(t, client.Patch("/v1/users/1", ada, "Content-Type", "application/merge-patch+json"),
+		status(http.StatusUnsupportedMediaType), header("Accept-Patch", "application/json"))
+	want(t, client.Post("/v1/users", ada, "Content-Encoding", "gzip"), status(http.StatusUnsupportedMediaType),
+		header("Accept-Encoding", "identity"), body("detail", "Send the body without a Content-Encoding."))
+	want(t, client.Post("/v1/users", ada, "Content-Encoding", "Identity"), status(http.StatusCreated))
+}

@@ -19,8 +19,8 @@ type model struct {
 
 var camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 
-// modelOf reads a model, or panics: a mistake of the code stops the start.
-func modelOf(kind reflect.Type) model {
+// modelOf reads a model, whose id is of the type of the key, or panics: a mistake of the code stops the start.
+func modelOf(kind, key reflect.Type) model {
 	table := noun.Plural(strings.ToLower(camelBoundary.ReplaceAllString(kind.Name(), "${1}_${2}")))
 
 	columns, err := columnsOf(kind)
@@ -29,7 +29,7 @@ func modelOf(kind reflect.Type) model {
 	}
 
 	read := model{name: kind.Name(), table: table, columns: columns}
-	if err := read.check(kind); err != nil {
+	if err := read.check(kind, key); err != nil {
 		panic(err.Error())
 	}
 
@@ -37,9 +37,9 @@ func modelOf(kind reflect.Type) model {
 }
 
 // check refuses a model without its id, and a name that is not one of SQL.
-func (m model) check(kind reflect.Type) error {
-	if id, _ := kind.FieldByName("ID"); id.Type != reflect.TypeFor[int]() || id.Tag.Get("json") != "id" {
-		return fmt.Errorf("store: %s needs its id: ID int `json:\"id\"`", kind)
+func (m model) check(kind, key reflect.Type) error {
+	if id, _ := kind.FieldByName("ID"); id.Type != key || id.Tag.Get("json") != "id" {
+		return fmt.Errorf("store: %s needs its id: ID %s `json:\"id\"`", kind, key)
 	}
 
 	i := slices.IndexFunc(m.names(), func(name string) bool { return !noun.IsSnake(name) })

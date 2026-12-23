@@ -72,7 +72,7 @@ func codeCommands() []command {
 			run: runOpenAPI, flags: outputFlag, tool: true, needsApp: true},
 		{name: "version deprecate", description: "Deprecate an API version: version deprecate 1 --sunset=2027-07-01",
 			run: runVersionDeprecate, flags: sunsetFlag},
-		{name: "version new", description: "Start the next API version in routes/api.go, from the last one",
+		{name: "version new", description: "Start the next API version in bootstrap/routes.go, from the last one",
 			run: runVersionNew},
 	}
 }

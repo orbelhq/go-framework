@@ -150,19 +150,19 @@ func emptyFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 }
 
-// routesFile is the routes/api.go of a project with this body.
+// routesFile is the bootstrap/routes.go of a project with this body.
 func routesFile(body string) string {
-	return "// Package routes declares the API.\npackage routes\n\nimport (\n" +
+	return "// Package bootstrap declares the API.\npackage bootstrap\n\nimport (\n" +
 		"\torbel \"github.com/orbelhq/go-framework/v2\"\n\t_ \"modernc.org/sqlite\"\n)\n\n" +
 		"// API is the API.\nfunc API(app *orbel.App) {\n" + body + "}\n"
 }
 
-// inShop makes a new project the current folder: the module shop, with this body of routes.API.
+// inShop makes a new project the current folder: the module shop, with this body of bootstrap.API.
 func inShop(t *testing.T, body string) {
 	t.Helper()
 	emptyFolder(t)
 	file(t, "go.mod", "module shop // the API\n\ngo 1.26.0\n")
-	file(t, "routes/api.go", routesFile(body))
+	file(t, "bootstrap/routes.go", routesFile(body))
 }
 
 // file writes a file of the project, in a folder it creates.

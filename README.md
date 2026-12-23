@@ -69,14 +69,14 @@ func (h *Handler) Create(r *orbel.Request, in CreateParams) (orbel.Created[Respo
 
 `POST /v1/users` answers `201` with `{"data": {...}}` and a `Location` header, an invalid body answers `422`
 with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details. A `GET` answers an
-`ETag`: sent back in `If-Match` on a `PATCH` or a `DELETE` whose handler gives `orbel.Precondition` to its service, it
-answers `412` when someone changed the resource in between, so that no client overwrites a change it has not seen.
+`ETag`: sent back in `If-Match` on a `PATCH` or a `DELETE` whose route says `.Precondition()`, it answers `412` when
+someone changed the resource in between, so that no client overwrites a change it has not seen.
 
-`routes/api.go` lists the domains of each version:
+`bootstrap/app.go` declares what every domain shares, such as the limit of each client, and `bootstrap/routes.go` lists
+the domains of each version:
 
 ```go
-func API(app *orbel.App) {
-	app.Use(app.Throttle(60, time.Minute))
+func routes(app *orbel.App) {
 	app.Version(1, users.Routes(app))
 	app.Seeds(seeds.Users)
 }

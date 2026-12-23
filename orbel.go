@@ -33,6 +33,7 @@ type App struct {
 	versions    map[int]*version
 	tools       map[string]*Route
 	seeds       []Seed
+	problems    []ProblemRule
 	throttles   int
 
 	// errs are the mistakes of the declaration, which stop the start; the API is built once it ended.
@@ -51,9 +52,9 @@ type Seed func(ctx context.Context, seeder *store.Seeder) error
 // one error: a path declared twice, a rule unknown, a type of the path that its handler does not take.
 //
 //	cfg, err := orbel.LoadConfig(".env")
-//	app, err := orbel.New(cfg, routes.API)
+//	app, err := orbel.New(cfg, bootstrap.API)
 //
-// with, in routes/api.go:
+// with, in bootstrap/routes.go:
 //
 //	func API(app *orbel.App) {
 //		app.Use(app.Throttle(60, time.Minute))
@@ -160,6 +161,23 @@ func (a *App) Use(middlewares ...Middleware) {
 func (a *App) SessionStore(sessions SessionStore) {
 	a.mustDeclare("SessionStore")
 	a.sessions.store = sessions
+}
+
+// Problems gives a problem to the errors of the domains that import nothing of Orbel:
+//
+//	app.Problems(orbel.ProblemOf[*domain.ClosedError](409), orbel.ProblemOf[*domain.MissingError](404))
+//
+// The client reads the message of the error as its detail. The first rule that knows an error answers it.
+func (a *App) Problems(rules ...ProblemRule) {
+	a.mustDeclare("Problems")
+
+	for _, rule := range rules {
+		if rule.status < 400 || rule.status > 499 {
+			a.refuse("%s is answered with a status from 400 to 499, not %d", rule.name, rule.status)
+		}
+	}
+
+	a.problems = append(a.problems, rules...)
 }
 
 // Seeds adds the seeds that orbel db seed runs, in their order.

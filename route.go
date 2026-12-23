@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"maps"
 	"net/http"
 	"reflect"
 	"regexp"
@@ -53,16 +54,19 @@ type Route struct {
 	// Version is the version of the API that mounts the route, 0 without one.
 	Version int
 
-	summary  string
-	maxBody  int64
-	isTool   bool
-	guards   scope
-	handler  func(r *Request, input reflect.Value) (reply, error)
-	name     string
-	input    input
-	output   output
-	segments []segment
-	chain    http.Handler
+	summary string
+	maxBody int64
+	isTool  bool
+	// precondition is what the route does of If-Match, and headers what it says of the headers of its success.
+	precondition precondition
+	headers      map[string]string
+	guards       scope
+	handler      func(r *Request, input reflect.Value) (reply, error)
+	name         string
+	input        input
+	output       output
+	segments     []segment
+	chain        http.Handler
 }
 
 // Get is a GET route: orbel.Get("/users/{id:int}", users.Show). It answers HEAD too.
@@ -159,6 +163,35 @@ func (route *Route) MaxBody(bytes int64) *Route {
 // the message: guard a part of the API with a group, not with a middleware that reads the path.
 func (route *Route) MCP() *Route {
 	route.isTool = true
+
+	return route
+}
+
+// Precondition gives If-Match to the handler, which checks it with orbel.Precondition or orbel.VersionPrecondition. A
+// write that does not say so answers 412 to it: the client would believe that it was checked.
+func (route *Route) Precondition() *Route {
+	route.precondition = checked
+
+	return route
+}
+
+// RequirePrecondition is Precondition, and answers 428 to a request without If-Match (RFC 6585 §3): no client writes
+// over a change that it has not seen.
+func (route *Route) RequirePrecondition() *Route {
+	route.precondition = required
+
+	return route
+}
+
+// Header describes a header of the success in the OpenAPI document, where those of Orbel, such as ETag, already are:
+// Header("X-Total-Count", "The number of entries.").
+func (route *Route) Header(name, description string) *Route {
+	route.headers = maps.Clone(route.headers)
+	if route.headers == nil {
+		route.headers = map[string]string{}
+	}
+
+	route.headers[name] = description
 
 	return route
 }

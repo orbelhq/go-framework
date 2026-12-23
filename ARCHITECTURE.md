@@ -2,8 +2,9 @@
 
 ## Start
 
-`orbel.New(cfg, routes.API)` opens the database, then calls the declaration of the project, which gives the `App` its
-middlewares (`Use`), its versions (`Version`), its seeds (`Seeds`) and its deprecated versions (`Deprecate`). `New` then
+`orbel.New(cfg, bootstrap.API)` opens the database, then calls the declaration of the project, which gives the `App` its
+middlewares (`Use`), the problems of its pure domains (`Problems`), its versions (`Version`), its seeds (`Seeds`) and its
+deprecated versions (`Deprecate`, `DeprecationLink`). `New` then
 compiles the routes once: the input of each handler into its fields and rules, its output into a status and a schema, its
 path into the tree, its middlewares into one handler. It returns every mistake of the declaration in one error, so that a
 wrong route stops the start and never answers a request.
@@ -16,7 +17,8 @@ A route is a value: `orbel.Get("/users/{id:int}", handler.Show)` holds the types
 
 ```text
 net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged with the context of the request too
-                                       (requestid.go), one log line per request at the debug level (accesslog.go),
+                                       (requestid.go), with the trace_id of a valid traceparent, one log line per
+                                       request at the debug level (accesslog.go),
                                        default headers (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not
                                        (probes.go); the entry points are one table by path
@@ -33,24 +35,31 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
   5. find the path (path.go,        → 404, 405 with Allow, OPTIONS 204 with Allow, HEAD runs GET; a tree of
      tree.go)                          segments walked in O(segments): fixed, then {id:int}, then {key:uuid}, then a
                                        text; a segment that holds a slash, a NUL or bytes that are not UTF-8 once
-                                       decoded is no match; Deprecation and Sunset for a deprecated version
+                                       decoded is no match; Deprecation, Sunset and Link for a deprecated version
   6. the middlewares of the route   → those of its groups, then its own (route.go)
   7. RequireSession()               → 401 without a valid Authorization: Bearer token (session.go)
+     Precondition()                 → 412 for an If-Match that the route does not check, 428 without the one that
+                                       RequirePrecondition() needs (conditional.go)
   8. read the input (input.go)      → each field of the struct from where its tag says, path, query or json; the JSON
-                                       body (body.go: 400, 413, 415; a cut body is 400), or multipart/form-data on a
+                                       body (body.go: 400, 413, 415, also for a Content-Encoding or a format
+                                       of patch; a cut body is 400), or multipart/form-data on a
                                        route that takes a file; an array of a query or a form takes its repeated key;
                                        ?page= and ?per_page= only on a route whose handler answers a store.Page (400
                                        out of range)
   9. validate it with its rules     → 422 with every failing field, by its path: lines.0.quantity
  10. call the handler               → (output, error); orbel.Precondition (conditional.go) gives If-Match and
                                        If-None-Match to the write of the table, which compares them with the row it
-                                       holds (412)
+                                       holds (412), and orbel.VersionPrecondition to a use case, which
+                                       compares them with the version of an aggregate
  11. write the output (output.go,   → a Response as it says, 201 + Location for Created, 204 for None, 200 otherwise,
      response.go)                      in {"data": ...}; a Set-Cookie makes it no-store; a value that JSON cannot encode
-                                       is a logged 500; a 200 to a GET has an ETag and answers 304 to a matching
-                                       If-None-Match; a JSON or text body of 1 KB or more is gzipped by Accept-Encoding
+                                       is a logged 500; what shows a resource, a GET or a write that
+                                       answers what its GET does, has an ETag, the version of a Versioned one, and a
+                                       GET answers 304 to a matching If-None-Match; a JSON or text body of 1 KB or
+                                       more is gzipped by Accept-Encoding
 Any error (failure.go)              → application/problem+json: a *problem.Error as it says, a refusal of domain by its
-                                       kind (409, 404, 422), any other one a logged 500; Cache-Control: no-store on a 401
+                                       kind (409, 404, 422), an error of the project as app.Problems says, any other
+                                       one a logged 500; Cache-Control: no-store and a challenge on a 401
 ```
 
 ## Packages
@@ -59,19 +68,19 @@ Any error (failure.go)              → application/problem+json: a *problem.Err
 | --- | --- |
 | `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions with the store that keeps them, and the rate limit by client IP behind trusted proxies |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
-| `problem` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
-| `store` | `Table[T]`, the typed table of a model in the database, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
+| `problem` | `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
+| `store` | `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
 | `database` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
 | `orbeltest` | Requests without a server, to an API whose cache and uploads live as long as the test; its database is a new SQLite file, or `app_test` on the server of `DATABASE_URL`, which `database.go` empties before each test |
-| `console` | The project command: `console.Run(routes.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `stubs/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `routes/api.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check` |
+| `console` | The project command: `console.Run(bootstrap.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `stubs/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `bootstrap/routes.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check` |
 | `internal/validation` | Compiles the rules of an input struct from its types and `validate` tags into typed fields, once (a wrong rule stops the start), validates a value and gives the JSON Schema of the same rules to the OpenAPI document and the MCP tools |
 | `internal/mcp` | JSON-RPC of the Model Context Protocol, whatever the transport: the version 2026-07-28, whose requests each carry their version, and those before it, which start with `initialize`; `version.go` holds what differs |
 | `internal/atomicfile` | Writes a file whole through a flushed temporary file and a rename |
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
-| `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`). Its test fails on any finding; `orbel check` runs it on a project |
+| `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` (`layers.go`). Its test fails on any finding; `orbel check` runs it on a project |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.
@@ -84,7 +93,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 
 - **A validation rule**: a line of `tagRules` in `internal/validation/tag.go`, a field of `Field`, its check in
   `check.go` or `text.go`, its JSON Schema in `schema.go`. Then a case in `internal/validation/*_test.go`.
-- **An error**: a business rule returns an error of `domain`; a handler that speaks HTTP returns
+- **An error**: a business rule returns an error of `domain`; a domain in layers, which imports nothing of Orbel, returns
+  its own, and its module gives it a problem with `app.Problems(orbel.ProblemOf[*domain.ClosedError](409))`; a handler that speaks HTTP returns
   `problem.New(status, detail)`; never write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`, on a group or on a
   route. To stop a request, write a problem document (`application/problem+json`). One of `app.Use` runs once per HTTP

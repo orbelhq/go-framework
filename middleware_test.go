@@ -27,8 +27,8 @@ func TestCorsAllowsAnyOriginWithAStar(t *testing.T) {
 		client.Get("/v1/users", "Origin", "https://app.example.com"),
 		status(http.StatusOK),
 		header("Access-Control-Allow-Origin", "*"),
-		header("Access-Control-Expose-Headers", "Location, ETag, Deprecation, Sunset, Retry-After, "+
-			"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"),
+		header("Access-Control-Expose-Headers", "Location, ETag, Link, Deprecation, Sunset, Retry-After, "+
+			"RateLimit, RateLimit-Policy, X-Request-Id"),
 		header("Vary", ""),
 	)
 	want(

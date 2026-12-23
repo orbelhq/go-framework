@@ -1,5 +1,5 @@
-// Package routes declares the API: its middlewares, the domains of each version, and the seeds.
-package routes
+// Package bootstrap declares the API: its middlewares, the domains of each version, and the seeds.
+package bootstrap
 
 import (
 	orbel "github.com/orbelhq/go-framework/v2"
