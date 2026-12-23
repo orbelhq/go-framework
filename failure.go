@@ -39,9 +39,10 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 }
 
 // writeError renders the error as a problem document (RFC 9457): a *problem.Error as it is, a refusal of the domain
-// with its status. Any other error is a 500: it is logged, and its message only reaches the client in debug.
+// with its status. A database that
+// cannot answer is a 503. Any other error is a 500: it is logged, and its message only reaches the client in debug.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	known := problemOf(err)
+	known := cmp.Or(problemOf(err), a.outageOf(err))
 	if known == nil {
 		known = problem.New(http.StatusInternalServerError, "").WithCause(err)
 
@@ -74,6 +75,22 @@ func problemOf(err error) *problem.Error {
 	}
 
 	return refusalOf(err)
+}
+
+// outageOf is the 503 of a statement that the database could not answer, which is no fault of the code; nil for another
+// error.
+func (a *App) outageOf(err error) *problem.Error {
+	switch {
+	case a.db.IsBusy(err):
+		return problem.New(http.StatusServiceUnavailable, "The API is busy. Try again in a moment.").
+			WithHeader("Retry-After", "1").WithCause(err)
+	case a.db.Dialect.IsLost(err):
+		// Without Retry-After: a client that sends its POST again could make the change twice.
+		return problem.New(http.StatusServiceUnavailable,
+			"The API lost its connection to the data. Read what is stored before you send a change again.").WithCause(err)
+	default:
+		return nil
+	}
 }
 
 // refusalOf is the 409 of a business rule, or the 422 of a value that must be unique; nil for another error.

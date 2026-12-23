@@ -96,7 +96,7 @@ func TestAFailingMigrationIsNotRecorded(t *testing.T) {
 func applied(status []database.Migration) []bool {
 	done := make([]bool, 0, len(status))
 	for _, migration := range status {
-		done = append(done, migration.AppliedAt != "")
+		done = append(done, migration.AppliedAt != nil)
 	}
 
 	return done

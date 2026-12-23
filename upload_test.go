@@ -242,5 +242,13 @@ func TestAFormAboveItsLimitAnswers413(t *testing.T) {
 	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 11<<20))}
 
 	want(t, orbeltest.New(t, avatars).PostForm("/v1/avatars", form), status(http.StatusRequestEntityTooLarge),
-		body("detail", "The request body is larger than 10 MB."))
+		body("detail", "The request body is larger than 10485760 bytes."))
+}
+
+func TestARouteChoosesTheLimitOfItsForm(t *testing.T) {
+	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 2_000))}
+	client := orbeltest.New(t, serving(orbel.Post("/avatars", itsInput[Avatar]).MaxBody(1_000)))
+
+	want(t, client.PostForm("/v1/avatars", form), status(http.StatusRequestEntityTooLarge),
+		body("detail", "The request body is larger than 1000 bytes."))
 }

@@ -139,7 +139,7 @@ func giving(statement, given string) func(query string) (string, error) {
 func applied(status []database.Migration) []bool {
 	done := make([]bool, len(status))
 	for i, migration := range status {
-		done[i] = migration.AppliedAt != ""
+		done[i] = migration.AppliedAt != nil
 	}
 
 	return done

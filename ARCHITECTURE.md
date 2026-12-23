@@ -9,7 +9,8 @@ path into the tree, its middlewares into one handler. It returns every mistake o
 wrong route stops the start and never answers a request.
 
 A route is a value: `orbel.Get("/users/{id:int}", handler.Show)` holds the types of its handler, and
-`app.Version(1, users.Routes(app))` mounts the routes of each domain under `/v1`.
+`app.Version(1, users.Routes(app))` mounts the routes of each domain under `/v1`, and
+`app.Routes(webhooks.Routes(app))` those without a version.
 
 ## Request flow
 

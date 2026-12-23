@@ -52,7 +52,7 @@ func (m migrationStatus) text() string {
 	rows := [][]string{{"MIGRATION", "APPLIED AT"}}
 
 	for _, migration := range m.Migrations {
-		rows = append(rows, []string{migration.Name, cmp.Or(migration.AppliedAt, "pending")})
+		rows = append(rows, []string{migration.Name, *cmp.Or(migration.AppliedAt, new("pending"))})
 	}
 
 	return table(rows)
@@ -67,15 +67,6 @@ func runMigrateStatus(ctx context.Context, c *cli) (result, error) {
 	return migrationStatus{Migrations: status}, nil
 }
 
-// created is the result of a command that creates one file.
-type created struct {
-	Created string `json:"created"`
-}
-
-func (c created) text() string {
-	return lines("Created: " + c.Created)
-}
-
 func runMakeMigration(_ context.Context, c *cli) (result, error) {
 	if len(c.args) == 0 {
 		return nil, usage("usage: orbel make migration <name>, such as create_posts")
@@ -86,5 +77,5 @@ func runMakeMigration(_ context.Context, c *cli) (result, error) {
 		return nil, err
 	}
 
-	return created{Created: file}, nil
+	return changed{Files: []string{file}}, nil
 }

@@ -14,10 +14,10 @@ import (
 const createMigrations = "CREATE TABLE IF NOT EXISTS migrations " +
 	"(name VARCHAR(255) PRIMARY KEY, applied_at VARCHAR(32) NOT NULL)"
 
-// Migration is a file of dir, and when it was applied (UTC, "" while pending).
+// Migration is a file of dir, and when it was applied, in UTC: nil while pending.
 type Migration struct {
-	Name      string `json:"name"`
-	AppliedAt string `json:"applied_at"`
+	Name      string  `json:"name"`
+	AppliedAt *string `json:"applied_at"`
 }
 
 // MigrateURL opens the database of the URL as OpenForMigrations does, applies the migrations of dir with Migrate

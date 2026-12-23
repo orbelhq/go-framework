@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ func (route *Route) readBody(w http.ResponseWriter, r *http.Request) (map[string
 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media == "multipart/form-data" && route.takesFiles() {
-		return readForm(w, r, route.input.body.rules)
+		return route.readForm(w, r)
 	}
 
 	return route.readJSON(w, r)
@@ -51,7 +52,7 @@ func (route *Route) readJSON(w http.ResponseWriter, r *http.Request) (map[string
 		return nil, route.unsupportedMedia()
 	}
 
-	content, err := readLimited(http.MaxBytesReader(w, r.Body, route.maxBody))
+	content, err := readLimited(http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxBody)))
 	if err != nil || len(bytes.TrimSpace(content)) == 0 {
 		return nil, err
 	}
@@ -132,11 +133,16 @@ func readLimited(body io.Reader) ([]byte, error) {
 	return content, nil
 }
 
+// tooLargeBody is the 413 of a body beyond its limit.
+func tooLargeBody(beyond *http.MaxBytesError) error {
+	return problem.New(http.StatusRequestEntityTooLarge,
+		fmt.Sprintf("The request body is larger than %d bytes.", beyond.Limit))
+}
+
 // bodyError is the 413 of a body beyond its limit, the 400 of one that cannot be read.
 func bodyError(err error) error {
 	if beyond, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return problem.New(http.StatusRequestEntityTooLarge,
-			fmt.Sprintf("The request body is larger than %d bytes.", beyond.Limit))
+		return tooLargeBody(beyond)
 	}
 
 	return problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)

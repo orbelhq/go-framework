@@ -210,8 +210,8 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 	return response.result(), nil
 }
 
-// argumentsSchema is the JSON Schema of the arguments of the tool: the parameters of the path, required, the query and
-// the body of the route.
+// argumentsSchema is the JSON Schema of what the route takes, the arguments of its tool: the parameters of the path,
+// required, the query and the body.
 func (route *Route) argumentsSchema() map[string]any {
 	schema := slices.Concat(route.input.query.rules, route.input.body.rules).Schema()
 	properties, _ := schema["properties"].(map[string]any)

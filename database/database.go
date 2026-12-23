@@ -113,7 +113,7 @@ func DialectOf(databaseURL string) (Dialect, error) {
 
 // connect opens the data source with the driver, and checks that the database answers.
 func connect(ctx context.Context, driver, source string) (*sql.DB, error) {
-	db, err := sql.Open(driver, source)
+	db, err := openPool(driver, source)
 	if err != nil {
 		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}

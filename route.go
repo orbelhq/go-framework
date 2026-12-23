@@ -45,11 +45,12 @@ type scope struct {
 type HandlerFunc[In, Out any] func(r *Request, in In) (Out, error)
 
 // Route is one method and path of the API, and the handler that answers it. It is a value: Get, Post and the others
-// make one, its methods say what the types of its handler cannot say, and app.Version mounts it.
+// make one, its methods say what the types of its handler cannot say, and app.Version or app.Routes mounts it.
 type Route struct {
 	Method string
-	// Path is the path as it is written, "/users/{id:int}"; with its version and its groups in App.Routes.
-	Path    string
+	// Path is the path as it is written, "/users/{id:int}"; with its version and its groups in App.Endpoints.
+	Path string
+	// Version is the version of the API that mounts the route, 0 without one.
 	Version int
 
 	summary  string
@@ -94,7 +95,7 @@ func Delete[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
 // newRoute reads the types of the handler once; App.Version reports what is wrong with them.
 func newRoute[In, Out any](method, path string, handler HandlerFunc[In, Out]) *Route {
 	return &Route{
-		Method: method, Path: path, maxBody: maxBody, name: nameOf(handler),
+		Method: method, Path: path, name: nameOf(handler),
 		input: inputOf(reflect.TypeFor[In]()), output: outputOf(reflect.TypeFor[Out]()),
 		handler: func(r *Request, input reflect.Value) (reply, error) {
 			in, _ := reflect.TypeAssert[In](input)
@@ -145,8 +146,8 @@ func (route *Route) RequireSession() *Route {
 	return route
 }
 
-// MaxBody takes a JSON body of up to this number of bytes, 128 KiB by default: MaxBody(1 << 20) for 1 MiB. A form with
-// files keeps its own limit of 10 MB.
+// MaxBody takes a body of up to this number of bytes: MaxBody(1 << 20) for 1 MiB. It is 128 KiB by default, and 10 MB
+// for a form with files.
 func (route *Route) MaxBody(bytes int64) *Route {
 	route.maxBody = bytes
 
@@ -238,20 +239,17 @@ type Description struct {
 	Summary string
 	// Handler is the name of the function that answers, such as users.Handler.Show.
 	Handler string
-	// Rules are the rules of each field of the query string or the body, as a validate tag writes them, after the type of
-	// the field: "string,required,max=80".
-	Rules map[string]string
+	// IsTool tells whether the route is a tool of POST /mcp.
+	IsTool bool
+	// Input is the JSON Schema of what the route takes: its path, its query and its body.
+	Input map[string]any
 }
 
 // Describe tells what the route does, for orbel routes.
 func (route *Route) Describe() Description {
-	rules := map[string]string{}
-
-	for _, field := range slices.Concat(route.input.query.rules, route.input.body.rules) {
-		rules[field.Name] = field.Tag()
+	return Description{
+		Summary: route.summary, Handler: route.name, IsTool: route.isTool, Input: route.argumentsSchema(),
 	}
-
-	return Description{Summary: route.summary, Handler: route.name, Rules: rules}
 }
 
 // notWord is what the name of an operation cannot hold.

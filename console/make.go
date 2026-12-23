@@ -10,23 +10,23 @@ import (
 	"github.com/orbelhq/go-framework/v2/database"
 )
 
-// changed is the result of a command that changes the code of the project: the files it created, those it updated, and
-// what to do next.
+// changed is the result of a command that changes the code of the project: the files that it wrote, and what to do
+// next.
 type changed struct {
-	Created []string `json:"created"`
-	Updated []string `json:"updated"`
-	Next    string   `json:"next"`
+	Files []string `json:"files"`
+	Next  string   `json:"next"`
 }
 
+// text tells the files created from the only one that a command updates, that of the routes.
 func (c changed) text() string {
-	var text []string
+	text := make([]string, 0, len(c.Files)+1)
 
-	for _, file := range c.Created {
-		text = append(text, "Created: "+file)
-	}
-
-	for _, file := range c.Updated {
-		text = append(text, "Updated: "+file)
+	for _, file := range c.Files {
+		if file == apiFile {
+			text = append(text, "Updated: "+file)
+		} else {
+			text = append(text, "Created: "+file)
+		}
 	}
 
 	if c.Next != "" {
@@ -57,7 +57,7 @@ func runMakeResource(_ context.Context, c *cli) (result, error) {
 		return nil, err
 	}
 
-	return changed{Created: created, Updated: []string{apiFile}, Next: migrateNext}, nil
+	return changed{Files: append(created, apiFile), Next: migrateNext}, nil
 }
 
 // makeResource writes the domain of a resource, its test and its routes in its version, once the code of each is known,
@@ -148,7 +148,7 @@ func runMakeAPI(_ context.Context, c *cli) (result, error) {
 	}
 
 	resources, left := document.resources()
-	made := madeAPI{changed: changed{Created: []string{}, Updated: []string{}}, Skipped: []string{}, Refused: left}
+	made := madeAPI{changed: changed{Files: []string{}}, Skipped: []string{}, Refused: left}
 
 	for _, wanted := range resources {
 		c.makeOne(&made, wanted)
@@ -173,14 +173,17 @@ func (c *cli) makeOne(made *madeAPI, wanted resource) {
 		return
 	}
 
-	made.Created = append(made.Created, created...)
-	made.Updated, made.Next = []string{apiFile}, migrateNext
+	made.Files = append(made.Files, created...)
 }
 
 // outcome is the result of orbel make api, which fails when a path was refused, or when the document has none.
 func (m madeAPI) outcome(file string) (result, error) {
-	if len(m.Created)+len(m.Skipped)+len(m.Refused) == 0 {
+	if len(m.Files)+len(m.Skipped)+len(m.Refused) == 0 {
 		return nil, fmt.Errorf("%s has no POST /v1/products: a resource is made from the body of such a path", file)
+	}
+
+	if len(m.Files) > 0 {
+		m.Files, m.Next = append(m.Files, apiFile), migrateNext
 	}
 
 	if len(m.Refused) > 0 {

@@ -8,15 +8,6 @@ import (
 	"strings"
 )
 
-// kindNames and formatNames are the names of the kinds and the formats, for orbel routes and a validate tag.
-var (
-	kindNames = map[Kind]string{
-		String: "string", Integer: "integer", Number: "number", Boolean: "boolean", Array: "array",
-		Object: "object", File: "file", Image: "image",
-	}
-	formatNames = map[Format]string{Email: "email", URL: "url", Date: "date", DateTime: "datetime", UUID: "uuid"}
-)
-
 // tagRules set a rule of a validate tag on the field, from its argument, and say what is wrong with it.
 var tagRules = map[string]func(f *Field, argument string) string{
 	"required":  flag(func(f *Field) { f.Required = true }),
@@ -114,25 +105,4 @@ func when(holds bool, text string) string {
 	}
 
 	return ""
-}
-
-// Tag is the field as a validate tag, its kind first: "string,required,max=80", for orbel routes.
-func (f Field) Tag() string {
-	rules := []string{
-		kindNames[f.Kind], formatNames[f.Format],
-		when(f.Required, "required"), when(f.Nullable, "nullable"), when(f.Lowercase, "lowercase"),
-		boundTag("min=", f.Min), boundTag("max=", f.Max),
-		when(len(f.OneOf) > 0, "oneof="+strings.Join(f.OneOf, " ")),
-	}
-
-	return strings.Join(slices.DeleteFunc(rules, func(rule string) bool { return rule == "" }), ",")
-}
-
-// boundTag is min= or max= as a validate tag writes it, "" without the bound.
-func boundTag(rule string, bound *float64) string {
-	if bound == nil {
-		return ""
-	}
-
-	return rule + strconv.FormatFloat(*bound, 'f', -1, 64)
 }

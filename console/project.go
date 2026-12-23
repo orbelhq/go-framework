@@ -42,7 +42,7 @@ func runAbout(_ context.Context, c *cli) (result, error) {
 	return about{
 		Orbel: orbel.Version, Go: runtime.Version(), Environment: cfg.Environment,
 		Debug: cfg.Debug, Database: c.app.DB().Dialect.Name(),
-		Routes: len(slices.Collect(c.app.Routes())),
+		Routes: len(slices.Collect(c.app.Endpoints())),
 	}, nil
 }
 

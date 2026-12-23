@@ -9,7 +9,7 @@ func TestVersionNewCopiesTheDomainsOfTheLastVersion(t *testing.T) {
 	inShop(t, "\t// app.Version(9) once it is ready\n\tapp.Version(1, users.Routes(app),\n\t\ttags.Routes(app))\n")
 	command("version new").passes(t, "^Updated: routes/api.go\n"+
 		"In version 2, replace only the domains that break clients; version 1 keeps working.\n$")
-	command("version new --json").passes(t, `{"created":[],"updated":["routes/api.go"],"next":"In version 3, `)
+	command("version new --json").passes(t, `{"files":["routes/api.go"],"next":"In version 3, `)
 	holds(t, "routes/api.go",
 		"tags.Routes(app))\n\tapp.Version(2, users.Routes(app),\n\t\ttags.Routes(app))\n\tapp.Version(3, ")
 }
