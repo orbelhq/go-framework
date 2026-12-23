@@ -107,6 +107,10 @@ func newField(name string, keywords map[string]any, isRequired bool) (field, err
 		return field{}, fmt.Errorf("%s: %w", name, err)
 	}
 
+	if isRequired {
+		read.refuseEmpty()
+	}
+
 	samples, err := read.samples()
 	if err != nil {
 		return field{}, fmt.Errorf("%s: %w", name, err)

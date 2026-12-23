@@ -61,6 +61,16 @@ func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
 	holds(t, "tests/feature/products/products_test.go", `"name":"aaaaa"`, `"stock":0`, `"rank":3`, `"labels":["first"]`)
 }
 
+func TestARequiredTextOfADocumentIsNeverEmpty(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{"/v1/tags": `{"required": ["label", "note"], "properties": {
+		"label": {"type": "string"}, "note": {"type": ["string", "null"]}, "hint": {"type": "string"}}}`}))
+	command("make api").passes(t)
+	holds(t, "internal/tags/params.go", "`json:\"label\" validate:\"required,min=1\"`",
+		"`json:\"label,omitzero\" validate:\"min=1\"`", "`json:\"note,omitzero\"`", "`json:\"hint,omitzero\"`")
+	holds(t, "tests/feature/tags/tags_test.go", "{\n\t\t`\"label\":\"\"`,\n\t}")
+}
+
 func TestMakeAPIRoutesEachDomainByItsVersion(t *testing.T) {
 	inShop(t, one)
 	file(t, "openapi.json", document(map[string]string{

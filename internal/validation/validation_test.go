@@ -102,14 +102,44 @@ func TestARequiredFieldIsNeitherMissingNullNorEmpty(t *testing.T) {
 		F string                 `json:"f" validate:"required"`
 	}
 
-	valid, errs := validated(t, rulesOf(t, input{}), map[string]any{"a": "", "b": nil, "c": nil, "d": "", "e": nil})
+	valid, errs := validated(t, rulesOf(t, input{}), map[string]any{"a": "", "b": nil, "c": nil, "e": nil})
 	equal(t, errs, validation.Errors{
 		"a": {"The a field is required."}, "e": {"The e field is required."}, "f": {"The f field is required."},
 	})
-	equal(t, []any{valid["b"], valid["c"], valid["d"]}, []any{nil, nil, ""})
+	equal(t, []any{valid["b"], valid["c"]}, []any{nil, nil})
 
 	_, errs = validated(t, rulesOf(t, input{}), map[string]any{"a": "x", "b": "", "d": nil, "e": 0, "f": "x"})
 	equal(t, errs, validation.Errors{"b": {"The b field is required."}, "d": {"The d field must not be null."}})
+}
+
+// change holds an optional text for each rule that an empty one breaks, then two that take it.
+type change struct {
+	Name   *string                `json:"name" validate:"min=1"`
+	Email  *string                `json:"email" validate:"email"`
+	Site   nullable.Value[string] `json:"site" validate:"url"`
+	Key    *string                `json:"key" validate:"uuid"`
+	Born   *string                `json:"born" validate:"date"`
+	Seen   *time.Time             `json:"seen"`
+	Role   *string                `json:"role" validate:"oneof=admin user"`
+	Bio    *string                `json:"bio" validate:"max=3"`
+	Labels []string               `json:"labels"`
+}
+
+func TestAnEmptyTextIsAValueThatEachRuleChecks(t *testing.T) {
+	rules := rulesOf(t, change{})
+
+	for field, want := range map[string]string{
+		"name": "must be at least 1 characters", "email": "must be a valid email address",
+		"site": "must be a valid http or https URL", "key": "must be a UUID", "born": "must be a date such as 2026-12-31",
+		"seen": "must be a date and time such as 2026-12-31T20:00:00Z", "role": "must be one of: admin, user",
+	} {
+		_, errs := validated(t, rules, map[string]any{field: ""})
+		equal(t, errs, validation.Errors{field: {"The " + field + " field " + want + "."}})
+	}
+
+	valid, errs := validated(t, rules, map[string]any{"bio": "", "labels": []any{""}})
+	equal(t, errs, validation.Errors{})
+	equal(t, valid, map[string]any{"bio": "", "labels": []any{""}})
 }
 
 // line is a struct inside an order.

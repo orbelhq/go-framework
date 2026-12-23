@@ -65,7 +65,19 @@ func TestAWrongFieldIsRefusedByName(t *testing.T) {
 	}
 }
 
-// answer is what the API must answer.
+{{if .Filled}}func TestAChangeRefusesAnEmptyText(t *testing.T) {
+	for _, empty := range []string{
+{{- range .Filled}}
+		`{{.Empty}}`,
+{{- end}}
+	} {
+		if res := apiWithOne(t).Patch(path+"/1", sent(empty)); res.Status != http.StatusUnprocessableEntity {
+			t.Errorf("PATCH {%s} = %d, want 422; body: %s", empty, res.Status, res.Body)
+		}
+	}
+}
+
+{{end}}// answer is what the API must answer.
 type answer struct {
 	status int
 	body   string
