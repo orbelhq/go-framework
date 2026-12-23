@@ -17,7 +17,7 @@ func pendingFiles(ctx context.Context, db session, dir string) ([]string, error)
 // pendingNames are the names of the migrations not applied yet, in name order.
 func pendingNames(status []Migration) []string {
 	pending := slices.DeleteFunc(slices.Clone(status), func(migration Migration) bool {
-		return migration.AppliedAt != ""
+		return migration.AppliedAt != nil
 	})
 	names := make([]string, len(pending))
 
@@ -53,7 +53,11 @@ func withDates(names []string, done map[string]string) []Migration {
 	migrations := make([]Migration, len(names))
 
 	for i, name := range names {
-		migrations[i] = Migration{Name: name, AppliedAt: done[name]}
+		migrations[i].Name = name
+
+		if at, isApplied := done[name]; isApplied {
+			migrations[i].AppliedAt = &at
+		}
 	}
 
 	return migrations

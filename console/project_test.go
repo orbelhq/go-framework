@@ -13,7 +13,7 @@ import (
 
 func TestAboutShowsTheVersionsAndTheSettings(t *testing.T) {
 	emptyFolder(t)
-	command("about --json").passes(t, `"orbel":"`+orbel.Version+`"`, `"database":"sqlite"`, `"routes":1`)
+	command("about --json").passes(t, `"orbel":"`+orbel.Version+`"`, `"database":"sqlite"`, `"routes":2`)
 	command("about").passes(t, "debug        no\n")
 	t.Setenv("APP_ENV", "local")
 	t.Setenv("APP_DEBUG", "true")

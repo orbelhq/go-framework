@@ -60,6 +60,8 @@ func API(app *orbel.App) {
 | `r.CheckPrecondition(current)` | `h.service.Update(ctx, in, orbel.Precondition(r, NewResponse))` |
 | `app.AddSeeds(...)`, `seed.Table(ctx, "users", 20, ...)` | `app.Seeds(...)`, `seeder.Add("users", 20, ...)`, which creates each row through the service |
 | `app.Dialect()` | `app.DB().Dialect` |
+| `app.Routes()`, the routes of the API | `app.Endpoints()`; `app.Routes(...)` mounts routes without a version |
+| `route.Describe().Rules` | `route.Describe().Input`, a JSON Schema |
 
 A field of a query string has a `query` tag, and one of the path a `path` tag: `json` names a field of the body only.
 
@@ -82,6 +84,9 @@ JSON files are no longer a storage: SQLite is the default, in `storage/database.
 - `cache.Remember(ctx, c, cache.Entry{Key: "users", TTL: time.Hour}, countUsers)` takes the key and the time in one value.
 - A middleware of `app.Use` no longer runs again for each tool call of `POST /mcp`. Guard a part of the API with a group,
   not with a middleware that reads the path.
+- A script reads `files` and `next` of `orbel make` and `orbel version` with `--json`, in place of `created` and
+  `updated`, and `input` of each route of `orbel routes --json` in place of `rules`. The date of a pending migration is
+  `null`.
 
 ## From 1.1 to 1.2
 

@@ -125,6 +125,13 @@ func productTable(t *testing.T) *store.Table[Product] {
 func serverStorage(t *testing.T) *store.Storage {
 	t.Helper()
 
+	return store.New(serverDB(t))
+}
+
+// serverDB is the server with the tables of the products and of their reviews.
+func serverDB(t *testing.T) *database.DB {
+	t.Helper()
+
 	db := server(t)
 	dir := migrations(t, map[string]string{
 		"0001_items.sql": createProducts[db.Dialect.Name()], "0002_reviews.sql": createReviews[db.Dialect.Name()],
@@ -134,7 +141,7 @@ func serverStorage(t *testing.T) *store.Storage {
 		t.Fatal(err)
 	}
 
-	return store.New(db)
+	return db
 }
 
 // createAll creates the products, and stops the test on an error.

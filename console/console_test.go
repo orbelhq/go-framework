@@ -8,7 +8,12 @@ import (
 func TestRoutesListsTheRoutes(t *testing.T) {
 	emptyFolder(t)
 	command("routes").passes(t, "^METHOD  PATH       VERSION  HANDLER            SUMMARY\n"+
-		"GET     /v1/users  1        console_test.show  List the users\n$")
+		"GET     /v1/users  1        console_test.show  List the users\n"+
+		"POST    /hooks              console_test.show  \n$")
+}
+
+func TestRoutesGivesAnAgentWhatEachRouteTakes(t *testing.T) {
+	emptyFolder(t)
 
 	var printed struct {
 		Routes []map[string]any `json:"routes"`
@@ -16,9 +21,13 @@ func TestRoutesListsTheRoutes(t *testing.T) {
 
 	command("routes --json").run(t).decode(t, &printed)
 
+	input := map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}}
 	if want := []map[string]any{{
 		"method": "GET", "path": "/v1/users", "version": 1.0, "handler": "console_test.show",
-		"summary": "List the users", "rules": map[string]any{"name": "string"},
+		"summary": "List the users", "tool": false, "input": input,
+	}, {
+		"method": "POST", "path": "/hooks", "version": nil, "handler": "console_test.show",
+		"summary": "", "tool": true, "input": input,
 	}}; !reflect.DeepEqual(printed.Routes, want) {
 		t.Errorf("routes = %v, want %v", printed.Routes, want)
 	}
@@ -57,9 +66,9 @@ func TestCacheClearEmptiesTheCache(t *testing.T) {
 
 func TestAFlagStandsAnywhere(t *testing.T) {
 	emptyFolder(t)
-	command("--json make migration create_a").passes(t, `"created":"database/migrations/0001_create_a.sql"`)
-	command("make migration --json create_b").passes(t, `"created":"database/migrations/0002_create_b.sql"`)
-	command("make migration create_c --json").passes(t, `"created":"database/migrations/0003_create_c.sql"`)
+	command("--json make migration create_a").passes(t, `{"files":["database/migrations/0001_create_a.sql"],"next":""}`)
+	command("make migration --json create_b").passes(t, `{"files":["database/migrations/0002_create_b.sql"],"next":""}`)
+	command("make migration create_c --json").passes(t, `{"files":["database/migrations/0003_create_c.sql"],"next":""}`)
 }
 
 func TestACommandShowsItsFlagsWithH(t *testing.T) {

@@ -82,23 +82,37 @@ func TestTwoVersionsShareTheRoutesOfADomain(t *testing.T) {
 	})
 
 	var got []string
-	for route := range app.Routes() {
+	for route := range app.Endpoints() {
 		got = append(got, route.String()+" "+route.Describe().Summary)
 	}
 
 	if want := []string{"GET /v1/stats Show the stats", "GET /v2/stats Show the stats"}; !slices.Equal(got, want) {
-		t.Errorf("Routes() = %q, want %q", got, want)
+		t.Errorf("Endpoints() = %q, want %q", got, want)
 	}
 }
 
-func TestARouteDescribesItsHandlerAndTheRulesOfItsInput(t *testing.T) {
-	routes := slices.Collect(built(t, api).Routes())
-	got := []orbel.Description{routes[0].Describe(), routes[1].Describe()}
+func TestARouteDescribesItsHandlerAndItsInput(t *testing.T) {
+	routes := slices.Collect(built(t, api).Endpoints())
+	list, create := routes[0].Describe(), routes[1].Describe()
 
-	if got[0].Handler != "v2_test.userHandler.list" || got[1].Rules["email"] != "string,email,required" ||
-		got[0].Rules["sort"] != "string,oneof=id -id name -name" {
-		t.Errorf("Describe() = %+v", got)
+	properties, _ := list.Input["properties"].(map[string]any)
+	required, _ := create.Input["required"].([]string)
+
+	if list.Handler != "v2_test.userHandler.list" || properties["sort"] == nil || !slices.Contains(required, "email") {
+		t.Errorf("Describe() = %+v and %+v", list, create)
 	}
+}
+
+func TestARouteWithoutAVersionAnswersAtItsOwnPath(t *testing.T) {
+	client := orbeltest.New(t, func(app *orbel.App) {
+		app.Routes(orbel.Routes{orbel.Get("/webhooks", ok)})
+		app.Version(1, orbel.Routes{orbel.Get("/stats", ok)})
+	})
+
+	want(t, client.Get("/webhooks"), status(http.StatusOK))
+	want(t, client.Get("/webhooks", "Accept-Version", "1"), status(http.StatusOK))
+	want(t, client.Get("/stats", "Accept-Version", "1"), status(http.StatusOK))
+	want(t, client.Get("/v1/webhooks"), status(http.StatusNotFound))
 }
 
 func TestAnIntegerOfThePathIsWrittenInOneWayOnly(t *testing.T) {

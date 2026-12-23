@@ -159,3 +159,20 @@ func TestAJSONResponseEscapesHTML(t *testing.T) {
 
 	holdsAll(t, string(created.Body), `"\u003cb\u003eAda \u0026 co\u003c/b\u003e"`)
 }
+
+func TestALockedDatabaseAnswers503(t *testing.T) {
+	client := orbeltest.New(t, api, func(cfg *orbel.Config) {
+		cfg.DatabaseURL += "?_pragma=busy_timeout(0)"
+	})
+
+	lock, err := client.App().DB().BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = lock.Rollback() }()
+
+	want(t, client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Ada"}),
+		status(http.StatusServiceUnavailable), header("Retry-After", "1"),
+		body("detail", "The API is busy. Try again in a moment."))
+}

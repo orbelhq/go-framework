@@ -70,7 +70,7 @@ func TestMakeAPIRoutesEachDomainByItsVersion(t *testing.T) {
 	command("make api openapi.json").passes(t)
 	holds(t, "routes/api.go",
 		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app))\n\tapp.Version(2, productlines.Routes(app))\n")
-	command("make api --json").passes(t, `^{"created":[],"updated":[],"next":"",`+
+	command("make api --json").passes(t, `^{"files":[],"next":"",`+
 		`"skipped":["internal/tags","internal/productlines"],"refused":[]}`+"\n$")
 	command("make api").passes(t, "^Already there: internal/tags\nAlready there: internal/productlines\n$")
 }

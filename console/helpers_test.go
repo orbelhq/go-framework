@@ -27,6 +27,7 @@ func show(*orbel.Request, query) (any, error) { return nil, nil }
 // api is the API of the tests: GET /v1/users.
 func api(app *orbel.App) {
 	app.Version(1, orbel.Routes{orbel.Get("/users", show).Summary("List the users")})
+	app.Routes(orbel.Routes{orbel.Post("/hooks", show).MCP()})
 }
 
 // call is a command line, and the API and the processes it runs with.

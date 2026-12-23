@@ -212,8 +212,8 @@ func (a *App) Sessions() *Sessions {
 	return a.sessions
 }
 
-// Routes gives the routes in the order they were declared.
-func (a *App) Routes() iter.Seq[*Route] {
+// Endpoints gives the mounted routes in the order they were declared.
+func (a *App) Endpoints() iter.Seq[*Route] {
 	return slices.Values(a.routes)
 }
 

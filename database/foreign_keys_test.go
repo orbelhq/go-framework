@@ -46,13 +46,13 @@ func TestAMigrationThatLeavesARowWithoutItsParentFails(t *testing.T) {
 	write(t, filepath.Join(dir, "0003_drop_orders.sql"), "DELETE FROM orders;")
 
 	failure := migrate(t, db, dir)
-	got := []any{failure, count(t, db, "orders"), statusOf(t, db, dir)[2].AppliedAt}
+	got := []any{failure, count(t, db, "orders"), statusOf(t, db, dir)[2].AppliedAt == nil}
 	failed := "0003_drop_orders.sql: the rows without their parent row go from 0 to 1; the first of the database: " +
 		"deliveries row 1 with no row in orders"
-	want := []any{"[] " + failed, 1, ""}
+	want := []any{"[] " + failed, 1, true}
 
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Migrate, the orders kept and when the file was applied = %q, want %q", got, want)
+		t.Errorf("Migrate, the orders kept and whether the file is pending = %v, want %v", got, want)
 	}
 }
 

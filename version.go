@@ -34,9 +34,21 @@ func (a *App) Version(n int, domains ...Routes) {
 	}
 
 	a.versions[n] = &version{}
+	a.mount(scope{version: n, prefix: "/v" + strconv.Itoa(n)}, domains)
+}
 
+// Routes mounts routes without a version, at the path that they give: a webhook, whose address another service holds.
+//
+//	app.Routes(webhooks.Routes(app)) // POST /webhooks/stripe
+func (a *App) Routes(domains ...Routes) {
+	a.mustDeclare("Routes")
+	a.mount(scope{}, domains)
+}
+
+// mount adds the routes of the domains at a place of the API.
+func (a *App) mount(at scope, domains []Routes) {
 	for _, routes := range domains {
-		for _, route := range routes.mount(scope{version: n, prefix: "/v" + strconv.Itoa(n)}) {
+		for _, route := range routes.mount(at) {
 			a.add(route)
 		}
 	}
@@ -65,8 +77,12 @@ func (a *App) Deprecate(n int, since, sunset time.Time) {
 	*declared = version{since: since, sunset: sunset}
 }
 
-// announce adds the Deprecation and Sunset headers of a deprecated version.
-func (v version) announce(header http.Header) {
+// announce adds the Deprecation and Sunset headers of a deprecated version. A route without a version has none.
+func (v *version) announce(header http.Header) {
+	if v == nil {
+		return
+	}
+
 	if !v.since.IsZero() {
 		header.Set("Deprecation", "@"+strconv.FormatInt(v.since.Unix(), 10))
 	}
@@ -116,7 +132,9 @@ func (a *App) canonical(r *http.Request) *http.Request {
 
 // lacks tells whether neither a route nor a version has the path.
 func (a *App) lacks(path string) bool {
-	return !versionPrefix.MatchString(path) && !a.servesMCP(path)
+	parts, isPath := splitPath(path)
+
+	return !versionPrefix.MatchString(path) && !a.servesMCP(path) && (!isPath || a.tree.find(parts) == nil)
 }
 
 // onPath is a shallow copy of the request on another path, as http.StripPrefix makes: Clone would copy the headers too.

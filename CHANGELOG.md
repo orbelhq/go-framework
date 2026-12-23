@@ -22,6 +22,11 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 - `domain.Refused`, `domain.NotFound` and `domain.Taken`: a business rule refuses without naming HTTP. The client reads
   the message in a `409`, a `404` or a `422` problem document, from a route and from an MCP tool.
 - `GET /ready` answers `503` while the database does not answer.
+- `app.Routes(webhooks.Routes(app))`: routes without a version, such as `/webhooks/stripe`.
+- A database that is down, has too many connections, or gave up on a lock or a deadlock answers `503` with
+  `Retry-After`, where it answered `500`. A connection that broke before the answer also gives `503`, without
+  `Retry-After`: the change may be made already.
+- `orbel routes --json` tells whether a route is a tool, `tool`, and gives the JSON Schema of what it takes, `input`.
 - `CACHE_PATH`, `UPLOAD_PATH`, `APP_NAME` and `APP_VERSION` in `.env`.
 - `orbel make resource` takes the types `email`, `url`, `uuid`, `date` and `datetime`, and writes the migration of the
   table with the domain.
@@ -40,6 +45,11 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 - **Breaking:** a taken value answers `422` with its field, no longer `409`.
 - **Breaking:** a middleware of `app.Use` runs once for a message of `POST /mcp`. Those of a group and of a route run
   for each tool call.
+- **Breaking:** `App.Routes()` is `App.Endpoints()`, and `Route.Describe()` gives `IsTool` and `Input` in place of
+  `Rules`.
+- **Breaking:** `orbel make` and `orbel version` answer `{"files": [...], "next": "..."}` with `--json`; the version of a
+  route without one, and the date of a migration that is pending, are `null`. `Migration.AppliedAt` is a `*string`.
+- `MaxBody` also holds for a form with files, whose `413` gives its limit in bytes.
 - The limits of the code are 5 paths, 12 statements, 20 lines, 2 levels of nesting and 3 parameters, constructors
   included: they were 3, 8, 20, 1 and 2 or 4.
 - The flags of a command are written `--json`, anywhere among its arguments.
@@ -54,6 +64,7 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 ### Fixed
 
 - A field with two tags, such as `query` and `json`, is always read from the path first, then the query, then the body.
+- `Accept-Version` never changes the path of a route that exists as it was sent.
 
 ## [1.2.0] - not released yet
 

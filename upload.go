@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -15,12 +16,11 @@ import (
 	"strings"
 
 	"github.com/orbelhq/go-framework/v2/internal/noun"
-	"github.com/orbelhq/go-framework/v2/internal/validation"
 	"github.com/orbelhq/go-framework/v2/problem"
 )
 
-// maxForm is the largest multipart/form-data body read, 10 MB, of which maxFormMemory is kept in memory and the rest in
-// temporary files.
+// maxForm is the largest multipart/form-data body read, 10 MB, unless the route sets another limit. Of a form,
+// maxFormMemory is kept in memory and the rest in temporary files.
 const (
 	maxForm       = 10 << 20
 	maxFormMemory = 1 << 20
@@ -155,23 +155,23 @@ func removeOnError(folder *os.Root, name string, err error) error {
 
 // readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
 // of each field.
-func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (map[string]any, error) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+func (route *Route) readForm(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxForm))
 
 	if err := r.ParseMultipartForm(maxFormMemory); err != nil {
 		return nil, formError(err)
 	}
 
-	input := rules.Cast(r.MultipartForm.Value)
+	input := route.input.body.rules.Cast(r.MultipartForm.Value)
 	maps.Copy(input, firstFiles(r.MultipartForm.File))
 
 	return input, nil
 }
 
-// formError is the 413 of a form beyond 10 MB, the 400 of a form that cannot be read.
+// formError is the 413 of a form beyond its limit, the 400 of a form that cannot be read.
 func formError(err error) error {
-	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return problem.New(http.StatusRequestEntityTooLarge, "The request body is larger than 10 MB.")
+	if beyond, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return tooLargeBody(beyond)
 	}
 
 	return problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")

@@ -36,16 +36,25 @@ type article struct {
 	hidden string
 }
 
-func TestAFieldWritesItselfAsATag(t *testing.T) {
-	got := map[string]string{}
-	for _, field := range rulesOf(t, article{hidden: ""}) {
-		got[field.Name] = field.Tag()
-	}
+func TestEachTypeOfFieldHasItsSchema(t *testing.T) {
+	type schema = map[string]any
 
-	equal(t, got, map[string]string{
-		"email": "string,email,required,lowercase", "status": "string,max=5,oneof=draft live", "price": "number,min=0.5",
-		"rank": "integer,nullable,min=1", "tags": "array", "labels": "object", "due": "string,datetime",
-		"photo": "image", "file": "file", "raw": "", "bytes": "string", "level": "string", "Note": "string,url",
+	equal(t, rulesOf(t, article{hidden: ""}).Schema(), schema{
+		"type": "object", "required": []string{"email"}, "properties": schema{
+			"email":  schema{"type": "string", "format": "email"},
+			"status": schema{"type": "string", "enum": []string{"draft", "live"}, "maxLength": 5.0},
+			"price":  schema{"type": "number", "minimum": 0.5},
+			"rank":   schema{"type": []string{"integer", "null"}, "minimum": 1.0},
+			"tags":   schema{"type": "array", "items": schema{"type": "string"}},
+			"labels": schema{"type": "object", "additionalProperties": schema{"type": "boolean"}},
+			"due":    schema{"type": "string", "format": "date-time"},
+			"photo":  schema{"type": "string", "format": "binary"},
+			"file":   schema{"type": "string", "format": "binary"},
+			"raw":    schema{},
+			"bytes":  schema{"type": "string"},
+			"level":  schema{"type": "string"},
+			"Note":   schema{"type": "string", "format": "uri"},
+		},
 	})
 }
 

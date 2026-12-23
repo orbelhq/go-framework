@@ -43,7 +43,7 @@ func (p project) updated(api *goSource, next string) (result, error) {
 		return nil, err
 	}
 
-	return changed{Created: []string{}, Updated: []string{apiFile}, Next: next}, p.write([]change{routes})
+	return changed{Files: []string{apiFile}, Next: next}, p.write([]change{routes})
 }
 
 func runVersionDeprecate(_ context.Context, c *cli) (result, error) {

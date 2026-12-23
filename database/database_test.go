@@ -87,7 +87,7 @@ func TestMigrateAppliesEachFileOnce(t *testing.T) {
 	write(t, filepath.Join(dir, "0003_broken.sql"), "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
 	broken, status := migrate(t, db, dir), statusOf(t, db, dir)
 
-	got := []any{first, second, strings.HasPrefix(broken, "[] 0003_broken.sql: "), status[0].AppliedAt != "", status[2]}
+	got := []any{first, second, strings.HasPrefix(broken, "[] 0003_broken.sql: "), status[0].AppliedAt != nil, status[2]}
 	if want := []any{
 		"[0001_create_users.sql 0002_create_posts.sql] <nil>", "[] <nil>", true, true,
 		database.Migration{Name: "0003_broken.sql"},

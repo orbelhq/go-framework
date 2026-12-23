@@ -48,17 +48,27 @@ type routes struct {
 type route struct {
 	Method  string `json:"method"`
 	Path    string `json:"path"`
-	Version int    `json:"version"`
+	Version *int   `json:"version"`
 	Handler string `json:"handler"`
 	Summary string `json:"summary"`
-	Rules   any    `json:"rules"`
+	Tool    bool   `json:"tool"`
+	Input   any    `json:"input"`
+}
+
+// version is the version of the route, nothing for a route without one.
+func (r route) version() string {
+	if r.Version == nil {
+		return ""
+	}
+
+	return strconv.Itoa(*r.Version)
 }
 
 func (r routes) text() string {
 	rows := [][]string{{"METHOD", "PATH", "VERSION", "HANDLER", "SUMMARY"}}
 
 	for _, route := range r.Routes {
-		rows = append(rows, []string{route.Method, route.Path, strconv.Itoa(route.Version), route.Handler, route.Summary})
+		rows = append(rows, []string{route.Method, route.Path, route.version(), route.Handler, route.Summary})
 	}
 
 	return table(rows)
@@ -67,12 +77,18 @@ func (r routes) text() string {
 func runRoutes(_ context.Context, c *cli) (result, error) {
 	var list routes
 
-	for declared := range c.app.Routes() {
+	for declared := range c.app.Endpoints() {
 		description := declared.Describe()
-		list.Routes = append(list.Routes, route{
-			Method: declared.Method, Path: declared.Path, Version: declared.Version,
-			Handler: description.Handler, Summary: description.Summary, Rules: description.Rules,
-		})
+		described := route{
+			Method: declared.Method, Path: declared.Path, Handler: description.Handler, Summary: description.Summary,
+			Tool: description.IsTool, Input: description.Input,
+		}
+
+		if declared.Version > 0 {
+			described.Version = &declared.Version
+		}
+
+		list.Routes = append(list.Routes, described)
 	}
 
 	return list, nil
