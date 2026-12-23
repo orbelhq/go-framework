@@ -8,8 +8,48 @@ import (
 	"github.com/orbelhq/go-framework/v2/problem"
 )
 
-// readyTimeout is how long GET /ready waits for the database.
+// readyTimeout is how long GET /ready and the start of the server wait for what the API needs.
 const readyTimeout = 5 * time.Second
+
+// Check tells whether a service that the API needs answers. It ends when ctx does.
+type Check func(ctx context.Context) error
+
+// Checks adds what the API needs besides its database:
+//
+//	app.Checks(queue.Ping)
+//
+// The server does not start when one returns an error, and GET /ready answers 503 for as long as it does.
+func (a *App) Checks(checks ...Check) {
+	a.mustDeclare("Checks")
+	a.checks = append(a.checks, checks...)
+}
+
+// check runs the checks of the project until one fails, for readyTimeout at most.
+func (a *App) check(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+
+	for _, check := range a.checks {
+		if err := check(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// ready is the 503 of an API whose database, or what it needs besides, does not answer.
+func (a *App) ready(ctx context.Context) error {
+	if err := a.db.PingContext(ctx); err != nil {
+		return problem.New(http.StatusServiceUnavailable, "The storage does not answer.").WithCause(err)
+	}
+
+	if err := a.check(ctx); err != nil {
+		return problem.New(http.StatusServiceUnavailable, "What the API needs does not answer.").WithCause(err)
+	}
+
+	return nil
+}
 
 // probes are the entry points of a load balancer or an orchestrator, which calls them by the address of the API.
 func (a *App) probes() map[string]http.HandlerFunc {
@@ -27,14 +67,14 @@ func (a *App) serveHealth(w http.ResponseWriter, r *http.Request) {
 	a.writeJSON(w, r, map[string]any{"data": map[string]string{"status": "ok"}})
 }
 
-// serveReady answers GET /ready: 503 while the database does not answer, so that no request is sent to the instance.
+// serveReady answers GET /ready: 503 while the API cannot answer, so that no request is sent to the instance.
 func (a *App) serveReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 	defer cancel()
 
-	if err := a.db.PingContext(ctx); err != nil {
+	if err := a.ready(ctx); err != nil {
 		w.Header().Set("Cache-Control", "no-store")
-		a.writeError(w, r, problem.New(http.StatusServiceUnavailable, "The storage does not answer.").WithCause(err))
+		a.writeError(w, r, err)
 
 		return
 	}

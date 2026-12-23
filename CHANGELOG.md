@@ -5,8 +5,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-23
+
+What Node brought, so that the four languages answer the same way.
+
+### Added
+
+- `app.Checks(queue.Ping)`: what the API needs besides its database. The server does not start without it, and
+  `GET /ready` answers `503`.
+- `ACCESS_LOG_LEVEL` and `Config.AccessLogLevel`, `debug` unless they are set: the level of the line that each request
+  writes in the log.
+- `Accept-Patch` on `OPTIONS` and on a `405`, for a path with a `PATCH`.
+
+### Changed
+
+- A body whose `Content-Type` names another charset than UTF-8 answers `415`: it was read wrong, or refused as invalid
+  JSON.
+- An error that `app.Problems` lists twice stops the start: the second problem never answered.
+
 ### Fixed
 
+- A short text says `Vary: Accept-Encoding` as a long one does: a cache could give the short version to every client.
+- The `Allow` of `/health` and `/ready` names `OPTIONS`, which they answer, and the `Accept-Patch` of a route that takes
+  files names `multipart/form-data`.
 - `/docs` without a route names `orbel make resource`: it sent to `routes/v1.go`, which a new project does not have.
 
 ## [2.0.0] - 2026-12-23
@@ -1047,7 +1068,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0...2.x
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.1.0...2.x
+[2.1.0]: https://github.com/orbelhq/go-framework/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0
 [1.2.0]: https://github.com/orbelhq/go-framework/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v1.1.1

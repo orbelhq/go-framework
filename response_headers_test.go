@@ -121,7 +121,7 @@ func TestTheHeadersOfAProblemFollowTheRulesOfAResponse(t *testing.T) {
 
 	want(t, client.Get("/v1/vanished", "Origin", "https://a.example", "Authorization", "Bearer token"),
 		status(http.StatusGone), values("Cache-Control", "private", "max-age=60"),
-		values("Vary", "Origin", "Accept-Language"),
+		values("Vary", "Origin", "Accept-Language", "Accept-Encoding"),
 		values("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
 }
 
@@ -174,11 +174,12 @@ func TestTheHeadersOfAResponseReplaceThoseOfTheAPI(t *testing.T) {
 	res := client.Get("/cached", "Accept-Version", "1")
 
 	want(t, res, status(http.StatusOK), header("ETag", `"mine"`), values("Cache-Control", "max-age=60"),
-		values("Vary", "Accept-Version", "Origin"), values("Content-Type", "application/vnd.api+json"),
+		values("Vary", "Accept-Version", "Origin", "Accept-Encoding"), values("Content-Type", "application/vnd.api+json"),
 		values("Content-Security-Policy", "default-src 'self'"))
 	// A 304 carries the headers that the 200 would have, but none that describes the body (RFC 9110 §15.4.5).
 	want(t, client.Get("/v1/cached", "If-None-Match", res.Header.Get("ETag")), status(http.StatusNotModified),
-		values("Cache-Control", "max-age=60"), values("Vary", "Origin"), values("ETag", res.Header.Get("ETag")),
+		values("Cache-Control", "max-age=60"), values("Vary", "Origin", "Accept-Encoding"),
+		values("ETag", res.Header.Get("ETag")),
 		values("Content-Type"), values("Content-Language"))
 	// A header without a value keeps the one of the API.
 	want(t, client.Put("/v1/cached", nil), status(http.StatusNoContent), values("Cache-Control", "no-transform"),

@@ -20,7 +20,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
                                        (requestid.go), with the trace_id of a valid traceparent, one log line per
                                        request at the debug level (accesslog.go),
                                        default headers (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
-  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not
+  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not,
+                                       nor what the project checks
                                        (probes.go); the entry points are one table by path; another method gets a 405
                                        at step 5, unless a route of the project takes it
   2. the Host of the request        → 421 unless it is this computer or one of APP_HOSTS (hosts.go): always in debug,

@@ -91,7 +91,7 @@ func (a *App) serveRoutes(w http.ResponseWriter, r *http.Request) {
 // the framework, such as POST /health.
 func (a *App) serveMissing(w http.ResponseWriter, r *http.Request) {
 	if a.entries[r.URL.Path] != nil {
-		a.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead})
+		a.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead, http.MethodOptions})
 
 		return
 	}
@@ -99,13 +99,18 @@ func (a *App) serveMissing(w http.ResponseWriter, r *http.Request) {
 	a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
 }
 
-// serveEnd answers a request whose path ends at the node.
+// serveEnd answers a request whose path ends at the node. A method without a route is told the type that the PATCH of
+// the path takes (RFC 5789 §3.1).
 func (a *App) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
 	if route := end.route(r.Method); route != nil {
 		a.versions[route.Version].announce(w.Header())
 		route.serve(w, r)
 
 		return
+	}
+
+	if patch := end.route(http.MethodPatch); patch != nil && patch.raw == nil {
+		w.Header().Set("Accept-Patch", patch.mediaTypes())
 	}
 
 	a.refuseMethod(w, r, end.allow())

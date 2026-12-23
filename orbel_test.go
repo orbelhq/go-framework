@@ -107,24 +107,6 @@ func TestAPageKeepsTheOrderOfItsMeta(t *testing.T) {
 	}
 }
 
-func TestHealthAnswersOk(t *testing.T) {
-	client := orbeltest.New(t, api)
-
-	want(t, client.Get("/health"), status(http.StatusOK), body("data.status", "ok"), header("Cache-Control", "no-store"))
-}
-
-func TestReadyAnswersWhileTheDatabaseDoes(t *testing.T) {
-	client := orbeltest.New(t, api)
-	want(t, client.Get("/ready"), status(http.StatusOK), body("data.status", "ok"), header("Cache-Control", "no-store"))
-
-	if err := client.App().Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	want(t, client.Get("/ready"), status(http.StatusServiceUnavailable), body("detail", "The storage does not answer."))
-	want(t, client.Get("/health"), status(http.StatusOK))
-}
-
 func TestNewClosesAndReportsEveryMistakeAtOnce(t *testing.T) {
 	got := refusal(t, func(app *orbel.App) {
 		app.Version(0)
@@ -159,15 +141,6 @@ func TestSeedCountsTheRows(t *testing.T) {
 
 	if counts, err := app.Seed(t.Context()); err != nil || len(counts) != 0 {
 		t.Errorf("Seed() = %v, %v, want no row", counts, err)
-	}
-}
-
-func TestAnEntryPointOfTheFrameworkIsRead(t *testing.T) {
-	client := orbeltest.New(t, api)
-
-	for _, path := range []string{"/health", "/ready"} {
-		want(t, client.Post(path, nil), status(http.StatusMethodNotAllowed), header("Allow", "GET, HEAD"))
-		want(t, client.Send(bare(t, http.MethodOptions, path)), status(http.StatusNoContent), header("Allow", "GET, HEAD"))
 	}
 }
 

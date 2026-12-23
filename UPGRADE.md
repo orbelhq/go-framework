@@ -3,6 +3,13 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## From 2.0 to 2.1
+
+Nothing changes in the API of the framework. Two mistakes no longer pass:
+
+- An error listed twice in `app.Problems` stops the start: keep one problem.
+- A client that sends its JSON in another charset than UTF-8 converts it first.
+
 ## From 1.x to 2.0
 
 Orbel 2 changes how an application is written. The names of 1.x have no alias: start from the skeleton of 2.0, then move
