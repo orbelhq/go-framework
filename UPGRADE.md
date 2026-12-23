@@ -3,6 +3,33 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## Planned for 3.0
+
+Nothing to change in 2.x: this code keeps working until 3.0. Written this way, it is ready for it:
+
+- **`orbel.Route` becomes an immutable value.** Its methods change the `*Route` in place today; in 3.0 each one returns a
+  changed copy. Keep what they return, as a chain in `orbel.Routes{...}` does already:
+
+  ```go
+  // Works in 2.x only: the result is lost in 3.0.
+  route := orbel.Get("/users", users.List)
+  route.Summary("List the users")
+
+  // Works in both.
+  route := orbel.Get("/users", users.List)
+  route = route.Summary("List the users")
+  ```
+
+- **`database.Dialect` is closed.** It is reserved for the dialects of the core, `database.SQLite`, `database.Postgres` and
+  `database.MySQL`: in 3.0 an unexported method keeps any other type from implementing it, and the upsert that
+  `database.OnConflict` writes becomes a part of it. Do not implement it in a project; receiving one and calling its
+  methods stays as it is.
+
+## From 2.1 to 2.2
+
+Nothing changes in the API of the framework. A request is read more strictly: of a query key sent twice, the last value
+counts and no longer the first one, a number is written as in JSON, and an email address has a domain with a dot.
+
 ## From 2.0 to 2.1
 
 Nothing changes in the API of the framework. Two mistakes no longer pass:
@@ -95,6 +122,9 @@ JSON files are no longer a storage: SQLite is the default, in `storage/database.
 - The rule `exists=products` becomes a read in the service, `products.Find(ctx, id)`, which names the refusal.
 - `store.ErrConflict` becomes `*domain.RefusedError` or `*domain.TakenError`, and `*store.NotFoundError`
   `*domain.NotFoundError`.
+- The package `failure` of 1.2 becomes `domain`: `domain.Refused("…")` and `domain.NotFound("…")`, with the same answers.
+- `Table.Lock(ctx, id)` of 1.2, then a write, becomes `Table.Change(ctx, id, rule)`, which holds the row while the rule
+  runs. `Storage.SQLTx(ctx)` becomes `Storage.Connection(ctx)`, the transaction of `ctx` or the database.
 - `Config.WriteLocker` is gone: the database holds the row while a write checks it, whichever instance writes.
 - `database.Open` returns a `*database.DB`, a `*sql.DB` with its `Dialect`.
 
@@ -131,7 +161,8 @@ database, with the migration that it documents.
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
 unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
-reaches the storage, or the cache gets a negative `ttl`: see below.
+reaches the storage or returns a `problem`, an input has rules in a list or a map of structs, or the cache gets a
+negative `ttl`: see below.
 
 The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
 `DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
@@ -144,6 +175,15 @@ The code of a domain, and the cache, may also have to change:
 - `orbel check` refuses the storage outside the infrastructure layer of a domain. Move to
   `internal/<domain>/infrastructure` the code of the three other layers that imports `database/sql` or `database` or
   that calls `store.NewTable`, and the code of `domain` that imports `store`.
+- `orbel check` refuses the `problem` package outside the interface layer of a domain. In `application`, `domain` and
+  `infrastructure`, replace `problem.New(409, "…")` with `failure.Refused("…")` and `problem.New(404, "…")` with
+  `failure.NotFound("…")`: the responses stay the same. For another status, return an error there and build the
+  `problem.New(status, …)` in the handler of `interfaces`.
+- An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them.
+  Remove those tags, and check these values in the handler.
+- `PATCH {"name": ""}` runs every rule of the field, since 1.1.1: add `min=1` to each required text of `UpdateParams`,
+  for the empty text to be refused.
+- `min` and `max` on an object count its entries, which nothing checked: a request that passed may answer `422`.
 - A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
 SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`
@@ -155,6 +195,12 @@ which more rows have no parent row than before it now fails, on a new database t
 `?_pragma=foreign_keys(0)`. A `REFERENCES` to a column that is not a key makes every write to its table fail, and
 every migration: apply the file that repairs it with `?_pragma=foreign_keys(0)` at the end of `DATABASE_URL`, the
 setting that also keeps the keys off for a project that needs them so.
+
+A seed that fails now leaves its table as it was: 1.1 kept the rows before the one that failed. A seed whose rows
+have a field with `unique=<table>` fails when it runs a second time, on JSON storage too: empty the table, or delete
+`storage/data`, before seeding again. A SQLite transaction begins with the write lock of the database, a transaction
+that only reads too, so two transactions wait for each other rather than fail; `?_txlock=deferred` in `DATABASE_URL`
+keeps the behaviour of 1.1, and then `Table.Lock` keeps no row.
 
 `orbel make resource` and `orbel make api` write the test of a new domain in
 `tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of

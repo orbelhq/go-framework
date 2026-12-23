@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"net/http"
 	"slices"
 	"time"
 
@@ -18,7 +17,7 @@ import (
 )
 
 // Version is the version of Orbel.
-const Version = "2.0.0"
+const Version = "2.1.0"
 
 // App is an Orbel API: its configuration, its storage, its cache, its sessions and its routes.
 type App struct {
@@ -31,20 +30,20 @@ type App struct {
 
 	middlewares []Middleware
 	routes      []*Route
-	tree        *node
-	versions    map[int]*version
-	tools       map[string]*Route
-	seeds       []Seed
-	problems    []ProblemRule
-	checks      []Check
-	throttles   int
+	// tree is filled as the routes are declared, then read by the server.
+	tree      *node
+	versions  map[int]*version
+	tools     map[string]*Route
+	seeds     []Seed
+	problems  []ProblemRule
+	checks    []Check
+	throttles int
 
-	// errs are the mistakes of the declaration, which stop the start; the API is built once it ended.
+	// errs are the mistakes of the declaration, which stop the start. Once the API is built, nothing is declared any more,
+	// and server answers the requests.
 	errs    []error
 	isBuilt bool
-	entries map[string]http.HandlerFunc
-	handler http.Handler
-	access  http.Handler
+	server  *server
 }
 
 // Seed inserts rows for development: a function of database/seeds.
@@ -118,12 +117,10 @@ func assemble(cfg Config, db *database.DB) *App {
 	}
 }
 
-// build ends the declaration: it returns its mistakes, or wraps the routes in the middlewares.
+// build ends the declaration: it returns its mistakes, or makes the server of what was declared.
 func (a *App) build() error {
 	a.isBuilt = true
-	a.entries = a.builtins()
-	a.handler = wrap(http.HandlerFunc(a.serveRoutes), a.middlewares)
-	a.access = accessLog{logger: a.config.Logger, level: a.config.AccessLogLevel.Level(), next: a.dispatch}
+	a.server = newServer(a)
 
 	return errors.Join(append(a.errs, a.checkKeys())...)
 }
@@ -214,20 +211,23 @@ func (a *App) Seeds(seeds ...Seed) {
 func (a *App) Seed(ctx context.Context) (map[string]int, error) {
 	seeder := store.NewSeeder(a.storage)
 
-	err := a.storage.Transaction(ctx, func(ctx context.Context) error {
-		var err error
-
-		for i := 0; i < len(a.seeds) && err == nil; i++ {
-			err = a.seeds[i](ctx, seeder)
-		}
-
-		return err
-	})
+	err := a.storage.Transaction(ctx, func(ctx context.Context) error { return a.runSeeds(ctx, seeder) })
 	if err != nil {
 		return nil, err
 	}
 
 	return seeder.Counts(), nil
+}
+
+// runSeeds runs the seeds in their order, and stops at the first that fails.
+func (a *App) runSeeds(ctx context.Context, seeder *store.Seeder) error {
+	for _, seed := range a.seeds {
+		if err := seed(ctx, seeder); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Config returns the configuration of the API, its defaults given.
@@ -273,16 +273,4 @@ func (a *App) Endpoints() iter.Seq[*Route] {
 // Close closes the database. Run closes it when it ends.
 func (a *App) Close() error {
 	return a.db.Close()
-}
-
-// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
-const defaultMaxConnections = 25
-
-// checkPool tells whether the pool can hold a connection.
-func (c Config) checkPool() error {
-	if c.DatabaseMaxConnections < 1 {
-		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
-	}
-
-	return nil
 }

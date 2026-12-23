@@ -204,10 +204,10 @@ func (route *Route) checkPrecondition() error {
 
 // canonical is the request on the path that the router matches: without a slash at the end, and with the version of
 // Accept-Version in front when no route has the path as it was sent. The middlewares and the handler read that path.
-func (a *App) canonical(r *http.Request) *http.Request {
+func (s *server) canonical(r *http.Request) *http.Request {
 	path := strings.TrimSuffix(r.URL.EscapedPath(), "/")
 
-	if chosen := versionNumber.FindStringSubmatch(r.Header.Get("Accept-Version")); chosen != nil && a.lacks(path) {
+	if chosen := versionNumber.FindStringSubmatch(r.Header.Get("Accept-Version")); chosen != nil && s.lacks(path) {
 		path = "/v" + chosen[1] + path
 	}
 
@@ -219,10 +219,10 @@ func (a *App) canonical(r *http.Request) *http.Request {
 }
 
 // lacks tells whether neither a route nor a version has the path.
-func (a *App) lacks(path string) bool {
+func (s *server) lacks(path string) bool {
 	parts, isPath := splitPath(path)
 
-	return !versionPrefix.MatchString(path) && !a.servesMCP(path) && (!isPath || a.tree.find(parts) == nil)
+	return !versionPrefix.MatchString(path) && !s.app.servesMCP(path) && (!isPath || s.tree.find(parts) == nil)
 }
 
 // onPath is a shallow copy of the request on another path, as http.StripPrefix makes: Clone would copy the headers too.

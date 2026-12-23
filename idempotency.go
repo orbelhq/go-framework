@@ -82,54 +82,45 @@ const replayedHeader = "Idempotent-Replayed"
 // answerOnce answers a request of an Idempotent route: with the answer that its key already got, or else as answer
 // does.
 func (a *App) answerOnce(w http.ResponseWriter, request *Request) error {
-	key := sentKey.FindStringSubmatch(strings.Join(request.Header.Values("Idempotency-Key"), ", "))
+	current, in, err := request.attempt(w)
+	if err != nil {
+		return err
+	}
+
+	kept, isReplayed, err := a.keys.once(request.Context(), current, func(ctx context.Context) (*representation, error) {
+		return a.run(request.with(ctx), in)
+	})
+	if err != nil {
+		return err
+	}
+
+	if isReplayed {
+		w.Header().Set(replayedHeader, "true")
+	}
+
+	kept.write(w, request.Request)
+
+	return nil
+}
+
+// attempt reads the key and the input of a request of an Idempotent route.
+func (r *Request) attempt(w http.ResponseWriter) (current attempt, in reflect.Value, err error) {
+	key := sentKey.FindStringSubmatch(strings.Join(r.Header.Values("Idempotency-Key"), ", "))
 	if key == nil {
-		return problem.New(http.StatusBadRequest,
+		return attempt{}, in, problem.New(http.StatusBadRequest,
 			"Send an Idempotency-Key, such as a new UUID, and the same one to try again.")
 	}
 
-	body := &hashedBody{ReadCloser: request.Body, sum: sha256.New()}
-	request.Body = body
+	body := &hashedBody{ReadCloser: r.Body, sum: sha256.New()}
+	r.Body = body
 
-	in, err := request.route.read(w, request.Request)
-	if err != nil {
-		return err
+	if in, err = r.route.read(w, r.Request); err != nil {
+		return attempt{}, in, err
 	}
 
-	current := attempt{id: request.keyID(key[1] + key[2]), owner: newOwner()}
-	if current.fingerprint, err = request.fingerprint(body); err != nil {
-		return err
-	}
+	fingerprint, err := r.fingerprint(body)
 
-	return a.runOnce(w, request, once{attempt: current, in: in})
-}
-
-// once is an attempt with the input of its request, checked.
-type once struct {
-	attempt
-	in reflect.Value
-}
-
-// runOnce writes the answer that the key of the attempt got, or runs the handler and keeps its answer.
-func (a *App) runOnce(w http.ResponseWriter, request *Request, current once) error {
-	kept, err := a.keys.claim(request.Context(), current.attempt)
-	if err != nil {
-		return err
-	}
-
-	if kept != nil {
-		w.Header().Set(replayedHeader, "true")
-	} else {
-		kept, err = a.keys.keep(request.Context(), current.attempt, func(ctx context.Context) (*representation, error) {
-			return a.run(request.with(ctx), current.in)
-		})
-	}
-
-	if err == nil {
-		kept.write(w, request.Request)
-	}
-
-	return err
+	return attempt{id: r.keyID(key[1] + key[2]), fingerprint: fingerprint, owner: newOwner()}, in, err
 }
 
 // with is the request in another context, before its handler compared anything.

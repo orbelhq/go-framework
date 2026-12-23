@@ -44,8 +44,11 @@ type scope struct {
 // store.Page[T], 201 for a Created[T], 204 for None; a Response[T] chooses its status and its headers.
 type HandlerFunc[In, Out any] func(r *Request, in In) (Out, error)
 
-// Route is one method and path of the API, and the handler that answers it. It is a value: Get, Post and the others
-// make one, its methods say what the types of its handler cannot say, and app.Version or app.Routes mounts it.
+// Route is one method and path of the API, and the handler that answers it. Get, Post and the others make one. Its
+// methods say what the types of its handler cannot say. app.Version and app.Routes mount a copy of it.
+//
+// Every method that returns a *Route, such as Summary or Use, changes this route in place and returns the same pointer,
+// for the next call. In 3.0 a route becomes an immutable value, and they return a changed copy: keep what they return.
 type Route struct {
 	Method string
 	// Path is the path as it is written, "/users/{id:int}"; with its version and its groups in App.Endpoints.

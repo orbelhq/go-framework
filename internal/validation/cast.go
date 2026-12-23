@@ -2,9 +2,14 @@ package validation
 
 import (
 	"math"
-	"slices"
+	"regexp"
 	"strconv"
-	"strings"
+)
+
+// A number in a text is written as in JSON: 1e3, but neither 01, +1 nor 0x10.
+var (
+	integerPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)$`)
+	numberPattern  = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 )
 
 // casts read the text of a query string, a path or a form as the kind of its field, and tell whether they could.
@@ -12,7 +17,7 @@ var casts = map[Kind]func(text string) (any, bool){Integer: castInteger, Number:
 
 // Cast turns the texts of a query string or a form into the kinds of their fields: ?user_id=3 gives 3, ?active=true
 // gives true, ?ids=1&ids=2 gives [1 2]. A text that its field refuses stays text, for the validation to say so. A
-// field that is not an array and is sent twice keeps its first value; an empty one that is not text is not sent.
+// field that is not an array and is sent twice keeps its last value; an empty one that is not text is not sent.
 func (r Rules) Cast(sent map[string][]string) map[string]any {
 	input := map[string]any{}
 
@@ -25,24 +30,35 @@ func (r Rules) Cast(sent map[string][]string) map[string]any {
 	return input
 }
 
-// filled are the texts that say something for the field: nil when it was not sent. ?tags= is an empty array.
+// filled are the texts that say something for the field: nil when it was not sent. ?tags= is an empty array, and an
+// empty text says something for a string alone.
 func (f Field) filled(texts []string) []string {
-	if len(texts) == 0 || f.Kind == String {
-		return slices.Clone(texts)
+	filled := WithoutEmpty(texts)
+
+	if len(texts) > 0 && len(filled) == 0 {
+		return map[Kind][]string{Array: {}, String: {""}}[f.Kind]
 	}
 
-	texts = slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return text == "" })
-	if len(texts) == 0 && f.Kind != Array {
-		return nil
-	}
-
-	return texts
+	return filled
 }
 
-// cast is the value of the texts sent for the field: the first one, or each of them for an array.
+// WithoutEmpty are the texts that are not empty, nil when none is.
+func WithoutEmpty(texts []string) []string {
+	var filled []string
+
+	for _, text := range texts {
+		if text != "" {
+			filled = append(filled, text)
+		}
+	}
+
+	return filled
+}
+
+// cast is the value of the texts sent for the field: the last one, or each of them for an array.
 func (f Field) cast(texts []string) any {
 	if f.Kind != Array {
-		return castText(f.Kind, texts[0])
+		return castText(f.Kind, texts[len(texts)-1])
 	}
 
 	elements := make([]any, len(texts))
@@ -64,18 +80,18 @@ func castText(kind Kind, text string) any {
 	return text
 }
 
-// castInteger reads an integer. Atoi takes a leading +, which a JSON integer does not.
+// castInteger reads an integer that an int holds.
 func castInteger(text string) (any, bool) {
 	number, err := strconv.Atoi(text)
 
-	return number, err == nil && !strings.HasPrefix(text, "+")
+	return number, err == nil && integerPattern.MatchString(text)
 }
 
-// castNumber reads a finite number: JSON has no NaN nor infinity.
+// castNumber reads a number that a float holds.
 func castNumber(text string) (any, bool) {
 	number, err := strconv.ParseFloat(text, 64)
 
-	return number, err == nil && isFinite(number)
+	return number, err == nil && numberPattern.MatchString(text)
 }
 
 // castBoolean reads true or false.

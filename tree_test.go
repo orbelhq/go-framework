@@ -46,7 +46,7 @@ func TestAParameterTakesItsTypeOnly(t *testing.T) {
 func TestASegmentThatIsNoNameMatchesNoParameter(t *testing.T) {
 	client := orbeltest.New(t, tags)
 
-	for _, segment := range []string{"", "..", "%2E%2E", "a%2Fb", "a%00b", "a%FFb", "a%0Ab"} {
+	for _, segment := range []string{"", "..", "%2E%2E", "a%2Fb", "..%5C..", "a%00b", "a%FFb", "a%0Ab"} {
 		want(t, client.Get("/v1/tags/"+segment+"/posts"), status(http.StatusNotFound))
 	}
 }
@@ -68,20 +68,22 @@ func TestTheVersionOfAcceptVersionIsANumber(t *testing.T) {
 	want(t, client.Get("/v1/tags/me", "Accept-Version", "2"), status(http.StatusOK))
 }
 
+// refusedPath is the answer to a tool call whose path argument is wrong: a result, which the agent reads.
+var refusedPath = []check{
+	status(http.StatusOK), body("result.isError", true),
+	body("result.content.0.text", "Send a valid value for each parameter of the path."),
+}
+
 func TestAToolWithoutItsPathArgumentIsRefused(t *testing.T) {
-	want(t, callTool(orbeltest.New(t, tags), "get_v1_tags_value", orbel.JSON{}), status(http.StatusOK),
-		body("error.code", -32602), body("error.message", "Invalid arguments"))
+	want(t, callTool(orbeltest.New(t, tags), "get_v1_tags_value", orbel.JSON{}), refusedPath...)
 }
 
 func TestAToolWhosePathArgumentLeadsToAnotherRouteIsRefused(t *testing.T) {
 	client := orbeltest.New(t, tags)
 
-	want(t, callTool(client, "get_v1_items_item_id", orbel.JSON{"item_id": "twelve"}), status(http.StatusOK),
-		body("error.message", "Invalid arguments"))
-	want(t, callTool(client, "get_v1_tags_value", orbel.JSON{"value": "a/posts"}), status(http.StatusOK),
-		body("error.message", "Invalid arguments"))
-	want(t, callTool(client, "get_v1_tags_value", orbel.JSON{"value": "a\u0000b"}), status(http.StatusOK),
-		body("error.message", "Invalid arguments"))
+	want(t, callTool(client, "get_v1_items_item_id", orbel.JSON{"item_id": "twelve"}), refusedPath...)
+	want(t, callTool(client, "get_v1_tags_value", orbel.JSON{"value": "a/posts"}), refusedPath...)
+	want(t, callTool(client, "get_v1_tags_value", orbel.JSON{"value": "a\u0000b"}), refusedPath...)
 }
 
 func TestAToolPassesItsPathArgumentAsTheRouteReadsIt(t *testing.T) {
