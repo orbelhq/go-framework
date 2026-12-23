@@ -193,13 +193,21 @@ func (route *Route) answeredHeaders() JSON {
 	return headers
 }
 
-// hasTag tells whether the success names a version: that of a GET, of a change and of a creation, not that of an action
-// or of a DELETE.
+// hasTag tells whether the success names a version: that of a GET, of a change and of a creation, and that of an action
+// when it is Versioned, not that of a DELETE.
 func (route *Route) hasTag() bool {
-	isAction := route.Method == http.MethodPost || route.Method == http.MethodDelete
+	shown := route.output
 
-	return route.output.body != nil &&
-		(route.output.status == http.StatusCreated || route.output.status == http.StatusOK && !isAction)
+	switch {
+	case shown.status == http.StatusCreated:
+		return shown.body != nil
+	case shown.status != http.StatusOK || route.Method == http.MethodDelete:
+		return false
+	case route.Method == http.MethodPost:
+		return shown.body.Implements(versionedType)
+	}
+
+	return true
 }
 
 // queryNames are the names of the query parameters.
