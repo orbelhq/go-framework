@@ -3,7 +3,6 @@ package validation
 import (
 	"math"
 	"regexp"
-	"slices"
 	"strconv"
 )
 
@@ -31,18 +30,29 @@ func (r Rules) Cast(sent map[string][]string) map[string]any {
 	return input
 }
 
-// filled are the texts that say something for the field: nil when it was not sent. ?tags= is an empty array.
+// filled are the texts that say something for the field: nil when it was not sent. ?tags= is an empty array, and an
+// empty text says something for a string alone.
 func (f Field) filled(texts []string) []string {
-	if len(texts) == 0 || f.Kind == String {
-		return slices.Clone(texts)
+	filled := WithoutEmpty(texts)
+
+	if len(texts) > 0 && len(filled) == 0 {
+		return map[Kind][]string{Array: {}, String: {""}}[f.Kind]
 	}
 
-	texts = slices.DeleteFunc(slices.Clone(texts), func(text string) bool { return text == "" })
-	if len(texts) == 0 && f.Kind != Array {
-		return nil
+	return filled
+}
+
+// WithoutEmpty are the texts that are not empty, nil when none is.
+func WithoutEmpty(texts []string) []string {
+	var filled []string
+
+	for _, text := range texts {
+		if text != "" {
+			filled = append(filled, text)
+		}
 	}
 
-	return texts
+	return filled
 }
 
 // cast is the value of the texts sent for the field: the last one, or each of them for an array.

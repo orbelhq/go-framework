@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 	"github.com/orbelhq/go-framework/v2/problem"
 	"github.com/orbelhq/go-framework/v2/store"
 )
@@ -70,7 +71,8 @@ func outOfRange(page store.PageRequest) bool {
 
 // positive reads the last text as an integer from 1, the fallback without a text, and 0 for any other text.
 func positive(texts []string, fallback int) int {
-	if len(texts) == 0 || texts[len(texts)-1] == "" {
+	texts = validation.WithoutEmpty(texts)
+	if len(texts) == 0 {
 		return fallback
 	}
 

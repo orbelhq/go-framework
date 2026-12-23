@@ -17,8 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   function literal is in it, and the parameters of a constructor that returns `T{...}` with each of them in a field. One
   that returns `&T{...}`, or that takes a pointer, a function, an interface or a channel, receives dependencies, and keeps
   the limit of 3. The strict step counts the lines of a function, in place of `funlen`.
-- The last value of a query key, or of a field of a form, that is sent twice counts, unless the field is a list. A number
-  is written as in JSON: `1e3`, but no longer `01`, `.5` nor `0x1p3`.
+- The last value of a query key, or of a field of a form, that is sent twice counts, unless the field is a list; an empty
+  one counts for nothing. A number is written as in JSON: `1e3`, but no longer `01`, `.5` nor `0x1p3`.
 - `page` goes up to 1000000000, and `+1` is no page.
 - An email address has a domain with a dot: `ada@localhost` is refused, and so are quotes.
 
