@@ -81,7 +81,7 @@ func (e *Error) WithCause(cause error) *Error {
 }
 
 // Document is the problem document: the extensions, then type, title, status and detail, which no extension can
-// replace.
+// replace. The API adds its instance, the id of the request, unless an extension names one.
 func (e *Error) Document() map[string]any {
 	document := maps.Clone(e.Extensions)
 

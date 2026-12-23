@@ -28,7 +28,7 @@ func TestCorsAllowsAnyOriginWithAStar(t *testing.T) {
 		status(http.StatusOK),
 		header("Access-Control-Allow-Origin", "*"),
 		header("Access-Control-Expose-Headers", "Location, ETag, Link, Deprecation, Sunset, Retry-After, "+
-			"RateLimit, RateLimit-Policy, X-Request-Id"),
+			"RateLimit, RateLimit-Policy, X-Request-Id, Idempotent-Replayed"),
 		header("Vary", ""),
 	)
 	want(

@@ -3,7 +3,9 @@ package orbel_test
 import (
 	"math"
 	"net/http"
+	"strconv"
 	"testing"
+	"time"
 
 	orbel "github.com/orbelhq/go-framework/v2"
 	"github.com/orbelhq/go-framework/v2/orbeltest"
@@ -76,5 +78,50 @@ func TestAnOutputThatCannotBeAnsweredStopsTheStart(t *testing.T) {
 		}{})),
 	} {
 		t.Run(reason, func(t *testing.T) { holdsAll(t, refusal(t, serving(route)), reason) })
+	}
+}
+
+func TestACreatedMayBeAnywhere(t *testing.T) {
+	client := orbeltest.New(t, serving(
+		orbel.Post("/orders/{id:int}/invoice", func(*orbel.Request, idParams) (orbel.Created[Note], error) {
+			return orbel.Created[Note]{Body: Note{ID: "9"}, Location: "/v1/invoices/9"}, nil
+		}),
+	))
+
+	want(t, client.Post("/v1/orders/7/invoice", nil), status(http.StatusCreated), header("Location", "/v1/invoices/9"))
+}
+
+// idParams are the id of a path.
+type idParams struct {
+	ID int `path:"id"`
+}
+
+func TestAcceptedTellsWhereToFollowTheWork(t *testing.T) {
+	export := Note{ID: "9"}
+	routes := orbel.Routes{
+		orbel.Post("/exports", answering(orbel.Accepted[Note]{
+			Body: export, Location: "/v1/exports/9", RetryAfter: 1500 * time.Millisecond,
+		})),
+		orbel.Post("/mails", answering(orbel.Accepted[orbel.None]{})),
+		orbel.Post("/signed", answering(orbel.Accepted[orbel.Response[Note]]{
+			Body: orbel.Response[Note]{Body: export}.WithCookie(cookieOf("seen")),
+		})),
+	}
+	client := orbeltest.New(t, serving(routes...))
+
+	want(t, client.Post("/v1/exports", nil), status(http.StatusAccepted), body("data.id", "9"),
+		header("Location", "/v1/exports/9"), header("Retry-After", "2"), header("ETag", ""))
+	want(t, client.Post("/v1/mails", nil), status(http.StatusAccepted), emptyBody, values("Location"),
+		values("Retry-After"))
+	want(t, client.Post("/v1/signed", nil), status(http.StatusAccepted), header("Cache-Control", "no-store"))
+	holdsAll(t, documented(t, routes...), `"202":{"content"`, `"202":{"description":"Accepted"`, `"Retry-After":{`)
+}
+
+func TestAHeadTellsTheLengthOfTheBody(t *testing.T) {
+	client, _ := withAda(t)
+
+	for _, path := range []string{"/v1/users/1", "/health", "/v1/nothing"} {
+		want(t, client.Send(bare(t, http.MethodHead, path)), emptyBody,
+			header("Content-Length", strconv.Itoa(len(client.Get(path).Body))))
 	}
 }

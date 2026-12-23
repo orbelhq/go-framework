@@ -74,13 +74,32 @@ func New(cfg Config, declare func(app *App)) (*App, error) {
 	}
 
 	app := assemble(cfg, db)
-	declare(app)
-
-	if err := app.build(); err != nil {
+	if err := errors.Join(app.declare(declare), app.build()); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 
 	return app, nil
+}
+
+// declare runs the declaration of the API. A struct that is no model stops the start with an error, as a wrong route
+// does; another panic is a bug, whose stack Go shows.
+func (a *App) declare(declaration func(app *App)) (err error) {
+	defer func() {
+		value := recover()
+
+		mistake, isModel := value.(*store.ModelError)
+		if value != nil && !isModel {
+			panic(value)
+		}
+
+		if isModel {
+			err = mistake
+		}
+	}()
+
+	declaration(a)
+
+	return nil
 }
 
 // assemble is the API of a checked configuration, before its declaration.
@@ -252,4 +271,16 @@ func (a *App) Endpoints() iter.Seq[*Route] {
 // Close closes the database. Run closes it when it ends.
 func (a *App) Close() error {
 	return a.db.Close()
+}
+
+// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
+const defaultMaxConnections = 25
+
+// checkPool tells whether the pool can hold a connection.
+func (c Config) checkPool() error {
+	if c.DatabaseMaxConnections < 1 {
+		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
+	}
+
+	return nil
 }

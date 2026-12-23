@@ -21,9 +21,9 @@ import (
 )
 
 // Idempotent runs a POST or a PATCH once, however many times its client sends it with the same Idempotency-Key: the
-// others get the answer of the first (draft-ietf-httpapi-idempotency-key-header). 400 without a key, 409 while the
-// first one runs, 422 when the key came with another request. An error and a 5xx are not kept: nothing was written, and
-// the key serves again.
+// others get the answer of the first, with Idempotent-Replayed: true (draft-ietf-httpapi-idempotency-key-header). 400
+// without a key, 409 while the first one runs, 422 when the key came with another request. An error and a 5xx are not
+// kept: nothing was written, and the key serves again.
 //
 // The handler runs in a transaction of App.Storage, which also keeps its answer, for IDEMPOTENCY_LIFETIME seconds: do
 // not answer a secret, and call no slow service. The table is one of your migrations, which orbel make migration
@@ -76,6 +76,9 @@ type attempt struct {
 // sentKey is the text of the draft, "8e03978e-...", or the same without its quotes, as most clients send it.
 var sentKey = regexp.MustCompile(`^(?:"([!#-\[\]-~]{1,255})"|([!#-\[\]-~]{1,255}))$`)
 
+// replayedHeader tells a client that the answer is the one that its key already got.
+const replayedHeader = "Idempotent-Replayed"
+
 // answerOnce answers a request of an Idempotent route: with the answer that its key already got, or else as answer
 // does.
 func (a *App) answerOnce(w http.ResponseWriter, request *Request) error {
@@ -114,7 +117,9 @@ func (a *App) runOnce(w http.ResponseWriter, request *Request, current once) err
 		return err
 	}
 
-	if kept == nil {
+	if kept != nil {
+		w.Header().Set(replayedHeader, "true")
+	} else {
 		kept, err = a.keys.keep(request.Context(), current.attempt, func(ctx context.Context) (*representation, error) {
 			return a.run(request.with(ctx), current.in)
 		})

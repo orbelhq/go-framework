@@ -10,8 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/domain"
 	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
@@ -142,4 +144,29 @@ func TestA415NamesWhatTheRouteTakes(t *testing.T) {
 	want(t, client.Post("/v1/users", ada, "Content-Encoding", "gzip"), status(http.StatusUnsupportedMediaType),
 		header("Accept-Encoding", "identity"), body("detail", "Send the body without a Content-Encoding."))
 	want(t, client.Post("/v1/users", ada, "Content-Encoding", "Identity"), status(http.StatusCreated))
+}
+
+func TestAnAnswerIsUsedForAWhileWhenItsRouteSaysSo(t *testing.T) {
+	client := orbeltest.New(t, serving(
+		orbel.Get("/countries", answering([]string{"BF"})).Cache(90*time.Second),
+		orbel.Get("/own", answering(orbel.Response[orbel.JSON]{Header: http.Header{"cache-control": {"no-store"}}})).
+			Cache(time.Hour),
+		orbel.Get("/late", answering(orbel.Response[orbel.JSON]{Status: http.StatusAccepted})).Cache(time.Hour),
+		orbel.Get("/broken", failing(domain.NotFound("Nothing is here."))).Cache(time.Hour),
+	))
+	fresh := client.Get("/v1/countries")
+
+	want(t, fresh, header("Cache-Control", "max-age=90"))
+	want(t, client.Get("/v1/countries", "If-None-Match", fresh.Header.Get("ETag")), status(http.StatusNotModified),
+		header("Cache-Control", "max-age=90"))
+	want(t, client.Get("/v1/countries", "Authorization", "Bearer x"), values("Cache-Control", "private", "max-age=90"))
+	want(t, client.Get("/v1/own"), values("Cache-Control", "no-store"))
+	want(t, client.Get("/v1/late"), header("Cache-Control", "no-cache"))
+	want(t, client.Get("/v1/broken"), status(http.StatusNotFound), header("Cache-Control", "no-cache"))
+}
+
+func TestACacheThatNoAnswerCanHaveStopsTheStart(t *testing.T) {
+	holdsAll(t, refusal(t, serving(orbel.Post("/a", ok).Cache(time.Hour))),
+		"POST /v1/a: only the answer of a GET is kept with Cache")
+	holdsAll(t, refusal(t, serving(orbel.Get("/a", ok).Cache(0))), "GET /v1/a: Cache keeps an answer for 1 second or more")
 }

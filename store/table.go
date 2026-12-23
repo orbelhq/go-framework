@@ -26,13 +26,15 @@ type KeyedTable[T any, ID Key] struct {
 	model model
 }
 
-// NewTable returns the table of the model: store.NewTable[User](storage). It panics on a struct that is not a model.
+// NewTable returns the table of the model: store.NewTable[User](storage). It panics with a
+// *ModelError on a struct that is not a model, which orbel.New returns as an error.
 func NewTable[T any](storage *Storage) *Table[T] {
 	return NewKeyedTable[T, int](storage)
 }
 
 // NewKeyedTable returns the table of a model whose id is of another type, such as ID string for a UUID that the domain
-// makes: store.NewKeyedTable[Order, string](storage). It panics on a struct that is not such a model.
+// makes: store.NewKeyedTable[Order, string](storage). It panics with a *ModelError on another
+// struct.
 func NewKeyedTable[T any, ID Key](storage *Storage) *KeyedTable[T, ID] {
 	key := reflect.TypeFor[ID]()
 	read := modelOf(reflect.TypeFor[T](), key)

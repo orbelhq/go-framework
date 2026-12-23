@@ -1,10 +1,13 @@
 package orbel
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
+	"strconv"
+	"time"
 
 	"github.com/orbelhq/go-framework/v2/internal/validation"
 	"github.com/orbelhq/go-framework/v2/store"
@@ -24,6 +27,23 @@ type None struct{}
 type Created[T any] struct {
 	// Body is the resource, a struct with an "id" in JSON.
 	Body T
+	// Location is where the resource is, when it is not under the path of the request: /v1/invoices/9 for a
+	// POST /v1/orders/7/invoice.
+	Location string
+}
+
+// Accepted is the 202 of a handler that started work which ends later:
+//
+//	return orbel.Accepted[Export]{Body: export, Location: "/v1/exports/9", RetryAfter: 5 * time.Second}, nil
+//
+// Accepted[None] has no body.
+type Accepted[T any] struct {
+	// Body tells how the work goes.
+	Body T
+	// Location is where the client follows the work, no header when it is empty.
+	Location string
+	// RetryAfter is how long the client waits before it asks, in whole seconds, no header when it is 0.
+	RetryAfter time.Duration
 }
 
 // Response is what a handler returns to choose the status or the headers of its answer, such as a Set-Cookie. Body goes
@@ -88,7 +108,9 @@ type output struct {
 	status      int
 	body        reflect.Type
 	isPaginated bool
-	err         error
+	// headers describe the headers that come with it.
+	headers map[string]string
+	err     error
 }
 
 // shows tells whether the output is what the other one shows of a resource: the same struct, which is its name.
@@ -96,7 +118,7 @@ func (o output) shows(other output) bool {
 	return o.body == other.body && !o.isPaginated && o.body != nil && o.body.Kind() == reflect.Struct
 }
 
-// shaped is an output that is more than its data: None, Created or Response.
+// shaped is an output that is more than its data: None, Created, Accepted or Response.
 type shaped interface {
 	shape() output
 	reply(r *Request) reply
@@ -151,6 +173,7 @@ func (None) reply(*Request) reply { return reply{status: http.StatusNoContent, i
 func (c Created[T]) shape() output {
 	read := dataOf(reflect.TypeFor[T]())
 	read.status = http.StatusCreated
+	read.headers = map[string]string{"Location": "The path of what was created."}
 
 	if idOf(reflect.TypeFor[T]()) == nil {
 		read.err = fmt.Errorf(`%s has no field json:"id", which the Location of a Created needs`, reflect.TypeFor[T]())
@@ -161,9 +184,43 @@ func (c Created[T]) shape() output {
 
 func (c Created[T]) reply(r *Request) reply {
 	id := reflect.ValueOf(c.Body).FieldByIndex(idOf(reflect.TypeFor[T]()))
-	location := r.URL.EscapedPath() + "/" + url.PathEscape(fmt.Sprint(id.Interface()))
+	location := cmp.Or(c.Location, r.URL.EscapedPath()+"/"+url.PathEscape(fmt.Sprint(id.Interface())))
 
 	return reply{status: http.StatusCreated, header: http.Header{"Location": {location}}, body: c.Body}
+}
+
+func (c Accepted[T]) shape() output {
+	read := outputOf(reflect.TypeFor[T]())
+	read.status = http.StatusAccepted
+	read.headers = map[string]string{
+		"Location": "The path that tells how the work goes.", "Retry-After": "The seconds to wait before asking.",
+	}
+
+	return read
+}
+
+func (c Accepted[T]) reply(r *Request) reply {
+	answer := replyOf(r, c.Body)
+	answer.status, answer.header = http.StatusAccepted, answer.header.Clone()
+
+	if answer.header == nil {
+		answer.header = http.Header{}
+	}
+
+	if c.Location != "" {
+		answer.header.Set("Location", c.Location)
+	}
+
+	if c.RetryAfter > 0 {
+		answer.header.Set("Retry-After", wholeSeconds(c.RetryAfter))
+	}
+
+	return answer
+}
+
+// wholeSeconds are the seconds of a duration above 0, rounded up, as Retry-After writes them.
+func wholeSeconds(duration time.Duration) string {
+	return strconv.FormatInt(int64((duration+time.Second-1)/time.Second), 10)
 }
 
 // idOf is the place of the id of a struct, nil without one.

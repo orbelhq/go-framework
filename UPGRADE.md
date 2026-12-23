@@ -74,6 +74,7 @@ func routes(app *orbel.App) {
 
 A client that sends `If-Match` to a write without `.Precondition()` now gets `412`. One that reads what is left of its
 limit finds it in `RateLimit: "60-per-60s";a=59;w=42`, where `a` was `RateLimit-Remaining` and `w` `RateLimit-Reset`. One
+that compares the whole document of a problem finds an `instance` in it, which names the request. One
 that sent a `PATCH` as `application/merge-patch+json` sends `application/json`.
 
 A field of a query string has a `query` tag, and one of the path a `path` tag: `json` names a field of the body only.

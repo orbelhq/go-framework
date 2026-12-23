@@ -25,6 +25,9 @@ func problemSchema() JSON {
 			"title":  JSON{"type": "string", "examples": []any{"Unprocessable Content"}},
 			"status": JSON{"type": "integer", "examples": []any{422}},
 			"detail": JSON{"type": "string", "examples": []any{"The request is invalid."}},
+			"instance": JSON{
+				"type": "string", "format": "uri-reference", "examples": []any{instanceOf("K3V6ZQ1W8N")},
+			},
 			"errors": JSON{
 				"type":                 "object",
 				"additionalProperties": JSON{"type": "array", "items": JSON{"type": "string"}},
@@ -39,7 +42,7 @@ func problemSchema() JSON {
 func (a *App) OpenAPI() JSON {
 	paths := JSON{}
 
-	for _, route := range a.routes {
+	for _, route := range a.typedRoutes() {
 		operationsAt(paths, publicPath(route.segments))[strings.ToLower(route.Method)] = route.operation()
 	}
 
@@ -49,6 +52,11 @@ func (a *App) OpenAPI() JSON {
 		"paths":      paths,
 		"components": components(),
 	}
+}
+
+// typedRoutes are the routes whose handler tells what it takes and answers: all but those of App.Handle.
+func (a *App) typedRoutes() []*Route {
+	return slices.DeleteFunc(slices.Clone(a.routes), func(route *Route) bool { return route.raw != nil })
 }
 
 // components are what the operations refer to: the session, the problem and the position of a page.
@@ -170,10 +178,11 @@ func (route *Route) answeredHeaders() JSON {
 		descriptions["ETag"] = "The version, for If-Match and If-None-Match."
 	}
 
-	if route.output.status == http.StatusCreated {
-		descriptions["Location"] = "The path of what was created."
+	if route.isIdempotent {
+		descriptions[replayedHeader] = "true when the answer is the one that the Idempotency-Key already got."
 	}
 
+	maps.Copy(descriptions, route.output.headers)
 	maps.Copy(descriptions, route.headers)
 
 	headers := JSON{}

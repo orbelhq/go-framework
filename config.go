@@ -51,6 +51,8 @@ type Config struct {
 	IdempotencyLifetime time.Duration
 	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
 	TrustedProxies []netip.Prefix
+	// Timeouts are how long the server waits for a client, and for the requests in flight when it stops.
+	Timeouts Timeouts
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
 	// by default. A record logged with the context of a request carries its request_id.
 	Logger *slog.Logger
@@ -135,9 +137,11 @@ func isPort(port string) bool {
 }
 
 // readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, LOG_LEVEL,
-// TRUSTED_PROXIES, the database and the sessions.
+// TRUSTED_PROXIES, the database, the sessions and the timeouts.
 func (c *Config) readChecked(env config.Env) error {
-	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readPool, c.readSessions}
+	steps := []func(env config.Env) error{
+		c.readDebug, c.readLogger, c.readProxies, c.readPool, c.readSessions, c.readTimeouts,
+	}
 
 	var err error
 
@@ -246,6 +250,7 @@ func (c Config) withRuntimeDefaults() Config {
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
 	c.IdempotencyLifetime = cmp.Or(c.IdempotencyLifetime, defaultIdempotencyLifetime)
+	c.Timeouts = c.Timeouts.withDefaults()
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
 	c.Hosts = canonicalHosts(c.Hosts)
 	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
@@ -256,7 +261,7 @@ func (c Config) withRuntimeDefaults() Config {
 // check tells what in the configuration, its defaults given, cannot work.
 func (c Config) check() error {
 	return cmp.Or(checkLifetime("SessionLifetime", c.SessionLifetime),
-		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool())
+		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(), c.Timeouts.check())
 }
 
 func checkLifetime(name string, lifetime time.Duration) error {
@@ -269,9 +274,6 @@ func checkLifetime(name string, lifetime time.Duration) error {
 
 // defaultDatabase is the database without DATABASE_URL.
 const defaultDatabase = "sqlite:storage/database.sqlite"
-
-// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
-const defaultMaxConnections = 25
 
 // readPool reads DATABASE_MAX_CONNECTIONS, a number of 1 or more.
 func (c *Config) readPool(env config.Env) error {
@@ -286,15 +288,6 @@ func (c *Config) readPool(env config.Env) error {
 	}
 
 	c.DatabaseMaxConnections = most
-
-	return nil
-}
-
-// checkPool tells whether the pool can hold a connection.
-func (c Config) checkPool() error {
-	if c.DatabaseMaxConnections < 1 {
-		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
-	}
 
 	return nil
 }

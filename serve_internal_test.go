@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -134,12 +135,41 @@ func fileAsFolder(t *testing.T) string {
 	return file
 }
 
+func TestTheServerTimesOutAsItsConfigurationSays(t *testing.T) {
+	server := newApp(t, func(cfg *Config) {
+		cfg.Timeouts = Timeouts{ReadHeader: 1, Read: 2, Write: 3, Idle: 4, Shutdown: 5}
+	}).server("api")
+	got := []time.Duration{
+		server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout, server.grace,
+	}
+
+	if !slices.Equal(got, []time.Duration{1, 2, 3, 4, 5}) {
+		t.Errorf("timeouts = %v, want those of the configuration", got)
+	}
+}
+
 func TestTheServerTimesOutASlowClient(t *testing.T) {
 	server := newApp(t, func(*Config) {}).server("127.0.0.1:8000")
-	got := []time.Duration{server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout}
-	want := []time.Duration{10 * time.Second, time.Minute, time.Minute, 2 * time.Minute}
+	got := []time.Duration{server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout,
+		server.grace}
+	want := []time.Duration{10 * time.Second, time.Minute, time.Minute, 2 * time.Minute, 10 * time.Second}
 
 	if !slices.Equal(got, want) {
 		t.Errorf("timeouts = %v, want %v", got, want)
+	}
+}
+
+func TestAServerSaysThatItStops(t *testing.T) {
+	var log syncBuffer
+
+	app := newApp(t, func(cfg *Config) {
+		cfg.Logger, cfg.Timeouts.Shutdown = slog.New(slog.NewTextHandler(&log, nil)), 3*time.Second
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+
+	err := app.serveOn(ctx, localListener(t))
+	if err != nil || !strings.Contains(log.String(), `"shutting down" timeout=3s`) {
+		t.Errorf("serveOn() = %v and log = %s, want a line when it stops", err, log.String())
 	}
 }

@@ -1,30 +1,94 @@
 package orbel
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/orbelhq/go-framework/v2/config"
 )
 
-// The timeouts of the server, so that a slow client cannot hold a connection forever, and how often the cache
-// removes its expired entries.
-const (
-	readHeaderTimeout = 10 * time.Second
-	readTimeout       = time.Minute
-	writeTimeout      = time.Minute
-	idleTimeout       = 2 * time.Minute
-	shutdownTimeout   = 10 * time.Second
-	pruneInterval     = time.Hour
-)
+// pruneInterval is how often the cache removes its expired entries.
+const pruneInterval = time.Hour
+
+// Timeouts are how long the server waits, so that a slow client cannot hold a connection forever. Each one that is 0
+// has its default; LoadConfig reads them in seconds.
+type Timeouts struct {
+	// ReadHeader is for the headers of a request (READ_HEADER_TIMEOUT), 10 seconds by default.
+	ReadHeader time.Duration
+	// Read is for the whole request, its body included (READ_TIMEOUT), 1 minute by default.
+	Read time.Duration
+	// Write is for the handler and its answer (WRITE_TIMEOUT), 1 minute by default.
+	Write time.Duration
+	// Idle is for the next request of a connection (IDLE_TIMEOUT), 2 minutes by default.
+	Idle time.Duration
+	// Shutdown is for the requests in flight once Run stops (SHUTDOWN_TIMEOUT), 10 seconds by default: give the
+	// orchestrator that stops the process a little more.
+	Shutdown time.Duration
+}
+
+// timeout is one of the Timeouts, with its setting and its default.
+type timeout struct {
+	name     string
+	value    *time.Duration
+	fallback time.Duration
+}
+
+// each lists the timeouts.
+func (t *Timeouts) each() []timeout {
+	return []timeout{
+		{"READ_HEADER_TIMEOUT", &t.ReadHeader, 10 * time.Second},
+		{"READ_TIMEOUT", &t.Read, time.Minute},
+		{"WRITE_TIMEOUT", &t.Write, time.Minute},
+		{"IDLE_TIMEOUT", &t.Idle, 2 * time.Minute},
+		{"SHUTDOWN_TIMEOUT", &t.Shutdown, 10 * time.Second},
+	}
+}
+
+// readTimeouts reads the settings of the timeouts.
+func (c *Config) readTimeouts(env config.Env) error {
+	var err error
+
+	for _, setting := range c.Timeouts.each() {
+		if *setting.value, err = readLifetime(env, setting.name, setting.fallback); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// withDefaults gives each timeout that is 0 its default.
+func (t Timeouts) withDefaults() Timeouts {
+	for _, setting := range t.each() {
+		*setting.value = cmp.Or(*setting.value, setting.fallback)
+	}
+
+	return t
+}
+
+// check refuses a negative timeout, which net/http reads as none.
+func (t Timeouts) check() error {
+	for _, setting := range t.each() {
+		if *setting.value < 0 {
+			return fmt.Errorf("orbel: the timeout %s must not be negative: %s", setting.name, *setting.value)
+		}
+	}
+
+	return nil
+}
 
 // Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets
-// the requests in flight finish, for up to 10 seconds, cancels those that are left, closes their connections and
-// waits until their handlers return, and closes the database; when the server fails, it cancels the requests in
-// flight at once, waits for their handlers and closes the database. A handler that ignores the cancel of its request
-// holds Run until it returns. Only this computer reaches the API unless the
+// the requests in flight finish, for up to Timeouts.Shutdown, 10 seconds by default, cancels those that are left,
+// closes their connections and waits until their handlers return, and closes the database; when the server fails,
+// it cancels the requests in flight at once, waits for their handlers and closes the database. A handler that
+// ignores the cancel of its request holds Run until it returns. Only this computer reaches the API unless the
 // Address says otherwise, such as 0.0.0.0:8000 in a container. The main function stops it on an interrupt or
 // SIGTERM:
 //
@@ -77,13 +141,15 @@ func waitServed(ctx context.Context, server apiServer, failed <-chan error) erro
 }
 
 // serveUntil waits until the server fails, or until ctx ends: then it lets the requests in flight end for
-// shutdownTimeout.
+// Timeouts.Shutdown.
 func serveUntil(ctx context.Context, server apiServer, failed <-chan error) error {
 	select {
 	case err := <-failed:
 		return err
 	case <-ctx.Done():
-		timeout, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		server.logger.InfoContext(ctx, "shutting down", "timeout", server.grace)
+
+		timeout, stop := context.WithTimeout(context.WithoutCancel(ctx), server.grace)
 		defer stop()
 
 		return server.Shutdown(timeout)
@@ -96,6 +162,9 @@ type apiServer struct {
 
 	abort    context.CancelFunc
 	handlers *handlers
+	// grace is how long the requests in flight have to end.
+	grace  time.Duration
+	logger *slog.Logger
 }
 
 // server serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
@@ -104,15 +173,17 @@ func (a *App) server(address string) apiServer {
 	requests, abort := context.WithCancel(context.Background())
 	running := &handlers{next: a}
 
-	return apiServer{&http.Server{
-		Addr:              address,
-		Handler:           running,
-		ReadHeaderTimeout: readHeaderTimeout,
-		ReadTimeout:       readTimeout,
-		WriteTimeout:      writeTimeout,
-		IdleTimeout:       idleTimeout,
-		BaseContext:       func(net.Listener) context.Context { return requests },
-	}, abort, running}
+	timeouts := a.config.Timeouts
+	server := &http.Server{
+		Addr: address, Handler: running,
+		ReadHeaderTimeout: timeouts.ReadHeader, ReadTimeout: timeouts.Read,
+		WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
+		BaseContext: func(net.Listener) context.Context { return requests },
+	}
+
+	return apiServer{
+		Server: server, abort: abort, handlers: running, grace: timeouts.Shutdown, logger: a.config.Logger,
+	}
 }
 
 // drain cancels the requests that are left, closes their connections, which wakes a handler that reads the body or

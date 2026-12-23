@@ -36,12 +36,13 @@ func TestLoadConfig(t *testing.T) {
 func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())
 	writeEnv(t, "APP_NAME=Library\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
-		"TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
+		"SHUTDOWN_TIMEOUT=25\nTRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
 	t.Setenv("PORT", "9001")
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Hosts, cfg.TrustedProxies}
-	want := []any{"Library", "127.0.0.1:9001", "sqlite:db.sqlite", []string{"api.example.com", "192.0.2.1"},
+	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Timeouts.Shutdown, cfg.Hosts, cfg.TrustedProxies}
+	want := []any{"Library", "127.0.0.1:9001", "sqlite:db.sqlite", 25 * time.Second,
+		[]string{"api.example.com", "192.0.2.1"},
 		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
 
 	if !reflect.DeepEqual(got, want) {
@@ -84,6 +85,7 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"PORT", "http", `orbel: PORT is a number from 0 to 65535, not "http"`},
 		{"PORT", "65536", `orbel: PORT is a number from 0 to 65535, not "65536"`},
 		{"IDEMPOTENCY_LIFETIME", "0", "orbel: IDEMPOTENCY_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
+		{"WRITE_TIMEOUT", "0", "orbel: WRITE_TIMEOUT is a number of seconds from 1 to 9223372036, not 0"},
 		{"SESSION_LIFETIME", "0", "orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
 		{
 			"SESSION_LIFETIME", "9223372037",
@@ -110,6 +112,8 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 			"orbel: SessionLifetime must be 1 second or more, not 1ms"},
 		{"a negative session lifetime", func(cfg *orbel.Config) { cfg.SessionLifetime = -time.Minute },
 			"orbel: SessionLifetime must be 1 second or more, not -1m0s"},
+		{"a negative timeout", func(cfg *orbel.Config) { cfg.Timeouts.Write = -time.Second },
+			"orbel: the timeout WRITE_TIMEOUT must not be negative: -1s"},
 		{"a negative pool", func(cfg *orbel.Config) { cfg.DatabaseMaxConnections = -1 },
 			"orbel: DatabaseMaxConnections must be 1 or more, not -1"},
 		{"an unknown database", func(cfg *orbel.Config) { cfg.DatabaseURL = "oracle://localhost/shop" },

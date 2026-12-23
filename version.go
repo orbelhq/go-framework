@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +50,39 @@ func (a *App) Version(n int, domains ...Routes) {
 func (a *App) Routes(domains ...Routes) {
 	a.mustDeclare("Routes")
 	a.mount(scope{}, domains)
+}
+
+// rawMethods are the methods that App.Handle takes: HEAD runs GET, and the API answers OPTIONS itself.
+var rawMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+
+// Handle mounts a standard handler, which reads the request and writes its answer itself: the metrics of a library, a
+// profile, or a webhook that signs the bytes of its body.
+//
+//	app.Handle("GET", "/metrics", promhttp.Handler())
+//	app.Handle("GET", "/debug/pprof/{profile}", onlyAdmins(http.HandlerFunc(pprof.Index)))
+//
+// It runs inside the middlewares of app.Use, with the request id and the timeouts of the API, and reads a parameter of
+// its path with r.PathValue. The rest is its own: it guards itself, limits the body that it reads, with
+// http.MaxBytesReader, and is in no OpenAPI document. An answer longer than Timeouts.Write is cut.
+func (a *App) Handle(method, path string, handler http.Handler) {
+	a.mustDeclare("Handle")
+
+	if handler == nil || !slices.Contains(rawMethods, method) {
+		a.refuse("%s %s needs a handler and one of the methods %s", method, path, strings.Join(rawMethods, ", "))
+
+		return
+	}
+
+	a.add(&Route{Method: method, Path: path, name: rawName(handler), raw: handler})
+}
+
+// rawName is the name of a function, or the type of another handler.
+func rawName(handler http.Handler) string {
+	if reflect.TypeOf(handler).Kind() == reflect.Func {
+		return nameOf(handler)
+	}
+
+	return reflect.TypeOf(handler).String()
 }
 
 // mount adds the routes of the domains at a place of the API.
@@ -146,7 +181,12 @@ func (route *Route) prepare() error {
 	segments, err := readPath(route.Path)
 	route.segments = segments
 
-	return cmp.Or(err, route.input.check(route), route.output.err, route.checkPrecondition(), route.checkIdempotency())
+	if route.raw != nil {
+		return err
+	}
+
+	return cmp.Or(err, route.input.check(route), route.output.err, route.checkPrecondition(), route.checkIdempotency(),
+		route.checkCaching())
 }
 
 // checkPrecondition refuses a precondition that no request could meet.

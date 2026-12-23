@@ -4,7 +4,6 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -59,6 +58,9 @@ type Route struct {
 	isTool  bool
 	// isIdempotent tells whether a request that its client sends again gets the first answer.
 	isIdempotent bool
+	caching      caching
+	// raw is the handler of App.Handle, which writes its answer itself: it has neither input nor output.
+	raw http.Handler
 	// precondition is what the route does of If-Match, and headers what it says of the headers of its success.
 	precondition precondition
 	headers      map[string]string
@@ -285,15 +287,4 @@ func (route *Route) Describe() Description {
 	return Description{
 		Summary: route.summary, Handler: route.name, IsTool: route.isTool, Input: route.argumentsSchema(),
 	}
-}
-
-// notWord is what the name of an operation cannot hold.
-var notWord = regexp.MustCompile(`[^a-z0-9]+`)
-
-// operationName is the name of the route in the OpenAPI document and as a tool: get_v1_users_id for GET
-// /v1/users/{id:int}.
-func (route *Route) operationName() string {
-	name := strings.ToLower(route.Method + publicPath(route.segments))
-
-	return strings.Trim(notWord.ReplaceAllString(name, "_"), "_")
 }

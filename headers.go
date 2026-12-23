@@ -1,9 +1,12 @@
 package orbel
 
 import (
+	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // setDefaultHeaders sets the headers every response starts with; a middleware or a handler that sets one of them
@@ -127,4 +130,56 @@ func mentions(lines []string, name string) bool {
 	return slices.ContainsFunc(strings.Split(strings.Join(lines, ","), ","), func(directive string) bool {
 		return strings.EqualFold(strings.TrimSpace(directive), name)
 	})
+}
+
+// caching is how long a client may use an answer without asking again, when the route says so.
+type caching struct {
+	isSet  bool
+	maxAge time.Duration
+}
+
+// Cache lets a client, and the caches between, use the answer of a GET for a while without asking again:
+//
+//	orbel.Get("/countries", countries.List).Cache(time.Hour) // Cache-Control: max-age=3600
+//
+// It holds for a 200, and the answer to a request that sends Authorization or the session cookie stays private. A
+// middleware that signs clients in another way sets Cache-Control: private or no-store itself, which is kept. Without
+// Cache, a client keeps the answer but asks each time whether its ETag is still the same.
+func (route *Route) Cache(maxAge time.Duration) *Route {
+	route.caching = caching{isSet: true, maxAge: maxAge}
+
+	return route
+}
+
+// checkCaching refuses a time that Cache-Control cannot say.
+func (route *Route) checkCaching() error {
+	if !route.caching.isSet {
+		return nil
+	}
+
+	if route.Method != http.MethodGet {
+		return errors.New("only the answer of a GET is kept with Cache")
+	}
+
+	if route.caching.maxAge < time.Second {
+		return errors.New("Cache keeps an answer for 1 second or more")
+	}
+
+	return nil
+}
+
+// cached is the header of a successful answer of the route, with its Cache-Control unless the handler gave one.
+func (route *Route) cached(answer reply) http.Header {
+	header := canonicalHeader(answer.header)
+	if !route.caching.isSet || answer.status != http.StatusOK || header.Get("Cache-Control") != "" {
+		return answer.header
+	}
+
+	if header == nil {
+		header = http.Header{}
+	}
+
+	header.Set("Cache-Control", "max-age="+strconv.FormatInt(int64(route.caching.maxAge/time.Second), 10))
+
+	return header
 }

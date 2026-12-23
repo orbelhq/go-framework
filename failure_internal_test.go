@@ -1,6 +1,8 @@
 package orbel
 
 import (
+	"bytes"
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -27,5 +29,47 @@ func TestALostConnectionNeverAsksToSendTheChangeAgain(t *testing.T) {
 	if recorder.Code != http.StatusServiceUnavailable || recorder.Header().Get("Retry-After") != "" ||
 		!strings.Contains(recorder.Body.String(), "Read what is stored before you send a change again.") {
 		t.Errorf("a lost connection answers %d, %v, %s", recorder.Code, recorder.Header(), recorder.Body)
+	}
+}
+
+// left is a request whose client left.
+func left(t *testing.T) *http.Request {
+	t.Helper()
+
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+
+	return httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/users", nil)
+}
+
+func TestAClientThatLeftIsNoErrorOfTheServer(t *testing.T) {
+	for err, line := range map[error]string{
+		context.Canceled:            "level=DEBUG msg=\"request cancelled\" error=\"context canceled\"",
+		&panicError{value: "a bug"}: "level=ERROR msg=\"internal error\"",
+	} {
+		var log bytes.Buffer
+
+		app := newApp(t, func(cfg *Config) {
+			cfg.Logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		})
+		recorder := httptest.NewRecorder()
+		app.writeError(recorder, left(t), err)
+
+		if !strings.Contains(log.String(), line) || strings.Count(log.String(), "level=") != 1 {
+			t.Errorf("after %v, status %d and log = %s, want %s", err, recorder.Code, log.String(), line)
+		}
+	}
+}
+
+func TestARequestCutByItsOwnDeadlineIsAnErrorOfTheServer(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/users", nil)
+	newApp(t, func(*Config) {}).writeError(recorder, request, context.DeadlineExceeded)
+
+	if recorder.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500: the client still waits", recorder.Code)
 	}
 }
