@@ -280,7 +280,7 @@ fetch('/openapi.json').then((response) => response.json()).then((document_) => {
   const wanted = decodeURIComponent(location.hash.slice(1));
   const first = buttons.find((button) => button.dataset.key === wanted) ?? buttons[0];
   if (first) first.click();
-  else document.getElementById('doc').replaceChildren(el('p', 'No routes yet: add one in routes/v1.go.', 'empty'));
+  else document.getElementById('doc').replaceChildren(el('p', 'No routes yet: add a domain with orbel make resource.', 'empty'));
 }).catch((error) => {
   document.getElementById('doc').replaceChildren(el('p', 'Cannot load /openapi.json: ' + error.message, 'empty'));
 });

@@ -7,7 +7,8 @@ Patch releases never need one.
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
 unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
-reaches the storage or returns a `problem`, or the cache gets a negative `ttl`: see below.
+reaches the storage or returns a `problem`, an input has rules in a list or a map of structs, or the cache gets a
+negative `ttl`: see below.
 
 The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
 `DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
@@ -24,6 +25,11 @@ The code of a domain, and the cache, may also have to change:
   `infrastructure`, replace `problem.New(409, "…")` with `failure.Refused("…")` and `problem.New(404, "…")` with
   `failure.NotFound("…")`: the responses stay the same. For another status, return an error there and build the
   `problem.New(status, …)` in the handler of `interfaces`.
+- An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them.
+  Remove those tags, and check these values in the handler.
+- `PATCH {"name": ""}` runs every rule of the field, since 1.1.1: add `min=1` to each required text of `UpdateParams`,
+  for the empty text to be refused.
+- `min` and `max` on an object count its entries, which nothing checked: a request that passed may answer `422`.
 - A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
 SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`
