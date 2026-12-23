@@ -81,6 +81,14 @@ func TestTheStartOfTheAPIListsTheRoutesOnly(t *testing.T) {
 	}})
 }
 
+func TestAMiddlewareOfTheProjectUsesNoStorageAndNoDomain(t *testing.T) {
+	expectRoles(t, map[string][]string{"bootstrap/middleware/audit.go": {
+		importing("middleware", "var all = users.NewHandler", "database/sql", "net/http", "shop/internal/users"),
+		"4:2: database/sql is refused in the start of the API (roles)",
+		"9:11: users.NewHandler is refused in the start of the API: list the routes or the module (roles)",
+	}})
+}
+
 func TestASeedCallsTheServiceOfADomain(t *testing.T) {
 	expectRoles(t, map[string][]string{"database/seeds/users.go": {
 		importing("seeds", "var used = []any{users.NewService, users.NewHandler}", "shop/internal/orders/infrastructure",

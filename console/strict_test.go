@@ -42,11 +42,11 @@ func mains(t *testing.T, paths ...string) {
 
 func TestCheckPassesOnPackagesOfTheStandardLibraryAndTheModuleCache(t *testing.T) {
 	inProjectRequiringTheCore(t)
-	file(t, "store/store.go", "// Package store opens a database.\npackage store\n\nimport (\n\t\"database/sql\"\n\n"+
+	file(t, "internal/books/db.go", "// Package books opens one.\npackage books\n\nimport (\n\t\"database/sql\"\n\n"+
 		"\t_ \"modernc.org/sqlite\"\n)\n\n// Open opens it.\n"+
 		"func Open() (*sql.DB, error) { return sql.Open(\"sqlite\", \":memory:\") }\n")
-	file(t, "store/store_test.go", "package store_test\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { t.Log(1) }\n")
-	mains(t, "main.go", "internal/vendor/main.go")
+	file(t, "tests/unit/one_test.go", "package unit\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { t.Log(1) }\n")
+	mains(t, "cmd/api/main.go", "internal/vendor/main.go")
 	command("check").through(passing).passes(t, "✓ strict")
 }
 
@@ -84,6 +84,20 @@ func TestCheckFailsOnAMainPackageThatAllPackagesLeaveOut(t *testing.T) {
 	left := ": ./... leaves this file out, unchecked: move it into a package of the project"
 	command("check").rejects(t, "✗ strict\n.cmd/api/main.go"+left+"\n_cmd/main.go"+left+
 		"\ncmd/extra/main.go"+left+"\nserver/main.go"+left+"\ntestdata/api/main.go"+left+"\nvendor/x/x.go"+left+"\n")
+}
+
+func TestCheckFailsOnAPackageOutOfTheFoldersOfAProject(t *testing.T) {
+	inProject(t)
+	mains(t, "main.go", "cmd/api/main.go")
+
+	for _, folder := range []string{"bootstrap", "bootstrap/clients", "bootstrap/middleware", "config", "database/seeds"} {
+		name := filepath.Base(folder)
+		file(t, folder+"/"+name+".go", "// Package "+name+" is one.\npackage "+name+"\n")
+	}
+
+	moved := ": Go code lives in bootstrap/, bootstrap/middleware/, cmd/, database/, internal/ or tests/: " +
+		"move this package\n"
+	command("check").rejects(t, "✗ strict\n./"+moved+"./bootstrap/clients"+moved+"./config"+moved+"✓ tests")
 }
 
 func TestCheckSkipsAGoFileThatCannotBeRead(t *testing.T) {

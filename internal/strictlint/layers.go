@@ -110,6 +110,9 @@ func (w *walker) checkEntries(file *ast.File) {
 	})
 }
 
+// bootstrapPath is the folder that starts the API, and that of its technical middlewares.
+var bootstrapPath = regexp.MustCompile(`(?:^|/)bootstrap(?:/middleware)?$`)
+
 // bootstrap is the role of the files that start the API.
 var bootstrap = role{name: "the start of the API", packages: []string{sqlPackage, databasePackage, storePackage}}
 

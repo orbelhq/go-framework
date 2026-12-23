@@ -86,23 +86,36 @@ gets a `503` when the wait is too long, 5 seconds on SQLite.
 
 ## Packages
 
+The names after ↳ are the modules of the [reference schema](https://github.com/orbelhq/.github/blob/HEAD/docs/architecture/REFERENCE-SCHEMA.md),
+the same in every language. `graph_test.go` declares which package uses which, and fails on any other import out of the tests.
+
 | Package | What it does |
 | --- | --- |
-| `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions with the store that keeps them, the answers of a request sent twice, and the rate limit by client IP behind trusted proxies |
+| `orbel` | The modules that share the request and the route, a file or a few each. Splitting them would take a cycle or exported internals, as `net/http` keeps its server, its mux and its cookies in one package |
+| ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
+| ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `proxy.go` |
+| ↳ Routing | The routes, their tree, the versions, the OpenAPI document and `/docs` (`docs/` holds the page): `route.go`, `path.go`, `tree.go`, `version.go`, `openapi.go`, `jsonschema.go`, `docs.go` |
+| ↳ Session | Bearer sessions, with the store that keeps them: `session.go`, `session_*.go` |
+| ↳ Throttle, Cors | The rate limit by client IP, and CORS: `throttle.go`, `cors.go` |
+| ↳ Idempotency | The answers of a request sent twice: `idempotency.go`, `idempotency_store.go` |
+| ↳ Config | The configuration of the app, read once from `.env` (`LoadConfig`): `config.go`, over the package `config` |
+| ↳ Log | One line per request, and the `request_id` of each record: `accesslog.go`, `requestid.go` |
+| ↳ Filesystem | The files that the clients sent: `upload.go` |
+| ↳ Mcp | `POST /mcp`, the routes as tools: `mcp.go`, `mcp_call.go`, over `internal/mcp` |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
-| `problem` | `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
-| `store` | `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
+| `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
+| `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
 | `database` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
-| `orbeltest` | Requests without a server, to an API whose cache and uploads live as long as the test; its database is a new SQLite file, or `app_test` on the server of `DATABASE_URL`, which `database.go` empties before each test |
-| `console` | The project command: `console.Run(bootstrap.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `stubs/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `bootstrap/routes.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check` |
+| `orbeltest` | The module Testing: requests without a server, to an API whose cache and uploads live as long as the test; its database is a new SQLite file, or `app_test` on the server of `DATABASE_URL`, which `database.go` empties before each test |
+| `console` | The project command: `console.Run(bootstrap.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `templates/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `bootstrap/routes.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check`, and `packages.go` the folders that may hold the Go code of a project |
 | `internal/validation` | Compiles the rules of an input struct from its types and `validate` tags into typed fields, once (a wrong rule stops the start), validates a value and gives the JSON Schema of the same rules to the OpenAPI document and the MCP tools |
 | `internal/mcp` | JSON-RPC of the Model Context Protocol, whatever the transport: the version 2026-07-28, whose requests each carry their version, and those before it, which start with `initialize`; `version.go` holds what differs |
 | `internal/atomicfile` | Writes a file whole through a flushed temporary file and a rename |
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
-| `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` (`layers.go`). Its test fails on any finding; `orbel check` runs it on a project |
+| `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` with its `middleware/` (`layers.go`). Its test fails on any finding; `orbel check` runs it on a project |
 
 The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.

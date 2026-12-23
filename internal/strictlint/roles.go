@@ -103,7 +103,7 @@ func (w *walker) checkRole(file *ast.File) {
 	}
 
 	switch {
-	case path.Base(folder) == "bootstrap":
+	case bootstrapPath.MatchString(folder):
 		w.checkBootstrap(file)
 	case strings.HasSuffix(folder, "database/seeds"):
 		w.checkSeed(file)
