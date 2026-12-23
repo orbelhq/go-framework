@@ -36,10 +36,11 @@ which more rows have no parent row than before it now fails, on a new database t
 every migration: apply the file that repairs it with `?_pragma=foreign_keys(0)` at the end of `DATABASE_URL`, the
 setting that also keeps the keys off for a project that needs them so.
 
-A seed that fails now leaves its table as it was: 1.1 kept the rows before the one that failed. A SQLite
-transaction begins with the write lock of the database, a transaction that only reads too, so two transactions wait
-for each other rather than fail; `?_txlock=deferred` in `DATABASE_URL` keeps the behaviour of 1.1, and then
-`Table.Lock` keeps no row.
+A seed that fails now leaves its table as it was: 1.1 kept the rows before the one that failed. A seed whose rows
+have a field with `unique=<table>` fails when it runs a second time, on JSON storage too: empty the table, or delete
+`storage/data`, before seeding again. A SQLite transaction begins with the write lock of the database, a transaction
+that only reads too, so two transactions wait for each other rather than fail; `?_txlock=deferred` in `DATABASE_URL`
+keeps the behaviour of 1.1, and then `Table.Lock` keeps no row.
 
 `orbel make resource` and `orbel make api` write the test of a new domain in
 `tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of

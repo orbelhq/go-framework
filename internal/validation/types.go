@@ -1,13 +1,13 @@
 package validation
 
 import (
-	"cmp"
 	"fmt"
 	"mime/multipart"
 	"reflect"
 	"slices"
 	"strings"
 
+	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/nullable"
 )
 
@@ -56,7 +56,7 @@ func structOf(input any) reflect.Type {
 
 // compileNamed is the compiled field, none for a field that JSON skips.
 func compileNamed(input reflect.Type, field reflect.StructField) []Field {
-	name := JSONName(field)
+	name := jsonconv.Name(field)
 	if name == "" {
 		return nil
 	}
@@ -191,14 +191,4 @@ func NullableOf(t reflect.Type) (reflect.Type, bool) {
 // isNullableValue tells whether t is an instance of nullable.Value.
 func isNullableValue(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && t.PkgPath() == nullablePath && strings.HasPrefix(t.Name(), "Value[")
-}
-
-// JSONName is the name of the field in JSON, as encoding/json reads it; "" for a field it skips.
-func JSONName(field reflect.StructField) string {
-	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-	if !field.IsExported() || name == "-" {
-		return ""
-	}
-
-	return cmp.Or(name, field.Name)
 }

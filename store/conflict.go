@@ -6,13 +6,19 @@ import (
 )
 
 // ErrConflict is the error of a write that a constraint refuses: of a SQL table (UNIQUE, foreign key, NOT NULL), or a
-// column of a JSON table that the unique rule checks. Two requests that create the same email at the same time both
-// pass the unique rule, and the later one is refused. The API answers it with 409.
+// column of a JSON table that the unique rule checks, or of a seed whose row holds such a value. Two requests that
+// create the same email at the same time both pass the unique rule, and the later one is refused. The API answers it
+// with 409.
 var ErrConflict = errors.New("the data conflicts with a stored row, such as a value that must be unique")
 
 // conflict wraps the error of a write that a constraint refused, so that errors.Is finds ErrConflict.
 func conflict(err error) error {
 	return fmt.Errorf("%w: %w", ErrConflict, err)
+}
+
+// held is the ErrConflict of a value of a unique column that another row of the table holds.
+func held(table, column string, value any) error {
+	return conflict(fmt.Errorf("another row of %s holds the %s %v", table, column, value))
 }
 
 // ErrFull is the error of an insert or an update that would give a JSON table a file above 8 MiB. Reads and deletes

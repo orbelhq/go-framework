@@ -2,14 +2,15 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // uniqueColumns are the columns that the unique rule checks, guarded by the lock of the storage, or of its transaction.
 // A column is known from the first check of its rule in the process, which comes before the first write that the rule
-// lets through: a write made before it, such as a seed, is not refused.
+// lets through: a write made before it is not refused. A seed checks the unique fields of its rows that hold a
+// value, and so makes their columns known.
 type uniqueColumns map[uniqueColumn]bool
 
 // uniqueColumn is a column of a JSON file.
@@ -39,7 +40,7 @@ func (t jsonTable) conflictOf(rows map[int]record, values record, id int) error 
 	columns := slices.Sorted(maps.Keys(values))
 
 	if i := slices.IndexFunc(columns, taken); i >= 0 {
-		return conflict(fmt.Errorf("another row of %s holds the %s %v", t.name, columns[i], values[columns[i]]))
+		return held(strings.TrimSuffix(t.name, ".json"), columns[i], values[columns[i]])
 	}
 
 	return nil
@@ -58,16 +59,16 @@ func isBlank(value any) bool {
 
 // anyRowHolds tells whether a row other than id holds the value in the column; a deleted row holds none.
 func anyRowHolds(rows map[int]record, column string, value any, id int) bool {
-	held := false
+	holds := false
 
 	for rowID, row := range rows {
-		held = held || holdsInstead(rowID, id, row[column], value)
+		holds = holds || holdsInstead(rowID, id, row[column], value)
 	}
 
-	return held
+	return holds
 }
 
-// holdsInstead tells whether the value of the column in the row rowID is the value, in a row other than id.
-func holdsInstead(rowID, id int, held, value any) bool {
-	return rowID != id && same(held, value)
+// holdsInstead tells whether current, the value of the column in the row rowID, is the value, in a row other than id.
+func holdsInstead(rowID, id int, current, value any) bool {
+	return rowID != id && same(current, value)
 }
