@@ -5,6 +5,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The last value of a query key, or of a field of a form, that is sent twice counts, unless the field is a list. A number
+  is written as in JSON: `1e3`, but no longer `01`, `.5` nor `0x1p3`.
+- `page` goes up to 1000000000, and `+1` is no page.
+- An email address has a domain with a dot: `ada@localhost` is refused, and so are quotes.
+
+### Fixed
+
+- A tool call whose path argument is missing or wrong gets a result that the agent reads, and no longer an error of the
+  protocol.
+- `/health/`, `/ready/` and the other entry points answer with a slash at the end, as a route does.
+- A query string that is badly encoded, such as `?q=%zz`, reaches its field: it was left out in silence.
+- A date and time whose offset is out of range, such as `+24:00`, is refused.
+- The `id` of a message to `/mcp` is a text or an integer, as the protocol says: a `null` one is an error, and no longer a
+  notification.
+
+### Security
+
+- A JSON body with bytes that are not UTF-8, or with half of a character such as `"\ud800"`, answers `400`: the text was
+  changed in silence.
+- A path parameter never holds a backslash, which some systems read as a slash.
+
 ## [2.1.0] - 2026-12-23
 
 What Node brought, so that the four languages answer the same way.

@@ -30,7 +30,7 @@ var graph = map[string]string{
 	"database":            "internal/noun database/sql",
 	"domain":              "",
 	"internal/atomicfile": "",
-	"internal/mcp":        "net/http",
+	"internal/mcp":        "internal/validation net/http",
 	"internal/noun":       "",
 	"internal/strictlint": "internal/noun",
 	"internal/validation": "nullable net/http",

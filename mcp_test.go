@@ -105,9 +105,22 @@ func TestThereIsNoMCPEndpointWithoutTools(t *testing.T) {
 }
 
 func TestTextThatIsNotJSONIsAParseError(t *testing.T) {
-	res := orbeltest.New(t, tools).Send(rawJSON(t, "/mcp", "{oops"))
+	for _, content := range []string{"{oops", `{"method":"\ud800"}`} {
+		res := orbeltest.New(t, tools).Send(rawJSON(t, "/mcp", content))
 
-	if want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`; string(res.Body) != want {
-		t.Errorf("POST /mcp {oops = %s, want %s", res.Body, want)
+		if want := `{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}`; string(res.Body) != want {
+			t.Errorf("POST /mcp %s = %s, want %s", content, res.Body, want)
+		}
 	}
+}
+
+func TestTheIDOfAMessageIsATextOrAnInteger(t *testing.T) {
+	client := orbeltest.New(t, tools)
+
+	for _, id := range []any{nil, true, 1.5, orbel.JSON{}} {
+		want(t, client.Post("/mcp/", orbel.JSON{"jsonrpc": "2.0", "id": id, "method": "ping"}),
+			status(http.StatusBadRequest), body("error.code", -32600))
+	}
+
+	want(t, client.Post("/mcp/", orbel.JSON{"jsonrpc": "2.0", "id": "a", "method": "ping"}), body("id", "a"))
 }

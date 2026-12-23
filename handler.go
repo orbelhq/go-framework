@@ -59,13 +59,18 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if entry, isBuiltin := a.entries[r.URL.Path]; isBuiltin && isReadMethod(r.Method) {
+	if entry, isBuiltin := a.entries[barePath(r)]; isBuiltin && isReadMethod(r.Method) {
 		entry(w, r)
 
 		return
 	}
 
 	a.handler.ServeHTTP(w, a.canonical(r))
+}
+
+// barePath is the path of the request, whose slash at the end counts for nothing.
+func barePath(r *http.Request) string {
+	return strings.TrimSuffix(r.URL.EscapedPath(), "/")
 }
 
 // serveRoutes answers with the route of the path and the method. The path comes first: 404 when no route has it, then
@@ -90,7 +95,7 @@ func (a *App) serveRoutes(w http.ResponseWriter, r *http.Request) {
 // serveMissing answers a request that no route takes: 404, or what a method that is not GET gets from an entry point of
 // the framework, such as POST /health.
 func (a *App) serveMissing(w http.ResponseWriter, r *http.Request) {
-	if a.entries[r.URL.Path] != nil {
+	if a.entries[barePath(r)] != nil {
 		a.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead, http.MethodOptions})
 
 		return

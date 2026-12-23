@@ -2,9 +2,10 @@ package orbel
 
 import (
 	"fmt"
-	"math"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -45,13 +46,13 @@ func isReadMethod(method string) bool {
 
 // readPage reads ?page= and ?per_page=, and answers 400 for a page out of range.
 func readPage(r *http.Request) (store.PageRequest, error) {
-	query := r.URL.Query()
+	query := queryOf(r)
 	page := store.PageRequest{
-		Number: positive(query.Get("page"), 1), Size: positive(query.Get("per_page"), store.DefaultPageSize),
+		Number: positive(query["page"], 1), Size: positive(query["per_page"], store.DefaultPageSize),
 	}
 
 	if outOfRange(page) {
-		detail := fmt.Sprintf("Use page >= 1 and per_page between 1 and %d.", store.MaxPageSize)
+		detail := fmt.Sprintf("Use page between 1 and %d and per_page between 1 and %d.", maxPage, store.MaxPageSize)
 
 		return store.PageRequest{}, problem.New(http.StatusBadRequest, detail)
 	}
@@ -59,24 +60,49 @@ func readPage(r *http.Request) (store.PageRequest, error) {
 	return page, nil
 }
 
-// outOfRange tells whether the page cannot be read: a number below 1, a size beyond the maximum, or a page whose offset
-// would overflow.
+// maxPage is the last page that a client may ask for: its offset fits in the integers of every database.
+const maxPage = 1_000_000_000
+
+// outOfRange tells whether the page cannot be read: a number or a size below 1 or beyond its maximum.
 func outOfRange(page store.PageRequest) bool {
-	return min(page.Number, page.Size) < 1 || page.Size > store.MaxPageSize || page.Number > math.MaxInt/page.Size
+	return min(page.Number, page.Size) < 1 || page.Size > store.MaxPageSize || page.Number > maxPage
 }
 
-// positive reads a whole number, the fallback for an empty value, and 0 for a value that is not a whole number.
-func positive(value string, fallback int) int {
-	if value == "" {
+// positive reads the last text as an integer from 1, the fallback without a text, and 0 for any other text.
+func positive(texts []string, fallback int) int {
+	if len(texts) == 0 || texts[len(texts)-1] == "" {
 		return fallback
 	}
 
-	number, err := strconv.Atoi(value)
-	if err != nil {
+	text := texts[len(texts)-1]
+	number, _ := strconv.Atoi(text)
+
+	if !isInteger(text) {
 		return 0
 	}
 
 	return number
+}
+
+// queryOf are the texts of each name of the query string. What is badly encoded stays as it was sent, for the field to
+// accept or refuse: url.ParseQuery would leave it out, as if the client had not sent it.
+func queryOf(r *http.Request) url.Values {
+	values := url.Values{}
+
+	for pair := range strings.SplitSeq(r.URL.RawQuery, "&") {
+		name, text, _ := strings.Cut(pair, "=")
+		values.Add(unescaped(name), unescaped(text))
+	}
+
+	return values
+}
+
+func unescaped(text string) string {
+	if decoded, err := url.QueryUnescape(text); err == nil {
+		return decoded
+	}
+
+	return text
 }
 
 // precondition is what a route does of If-Match.

@@ -191,7 +191,8 @@ func (t routeTools) tool(name string) (*Route, bool) {
 
 // Call runs the tool as the HTTP request of its path, through the middlewares of the route and of its groups: those of
 // the application already ran around the message. A path argument that is missing, empty or that leads to another route
-// (an id that is not an integer, a value with a slash) is an invalid argument: a tool only ever calls its own route.
+// (an id that is not an integer, a value with a slash) is a mistake that the agent reads: a tool only calls its own
+// route.
 func (t routeTools) Call(ctx context.Context, name string, arguments map[string]any) (mcp.Result, error) {
 	route, isAllowed := t.tool(name)
 	if !isAllowed {
@@ -202,7 +203,7 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 
 	parts, isPath := splitPath(request.URL.EscapedPath())
 	if end := t.app.tree.find(parts); !isPath || end == nil || end.route(route.Method) != route {
-		return mcp.Result{}, mcp.ErrInvalidArguments
+		return mcp.Result{Text: "Send a valid value for each parameter of the path.", IsError: true}, nil
 	}
 
 	response := &responseBuffer{header: http.Header{}, status: http.StatusOK}

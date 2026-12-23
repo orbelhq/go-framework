@@ -68,7 +68,8 @@ func TestTheDocumentDescribesProblemsPagesAndSessions(t *testing.T) {
 			`"errors":{"additionalProperties":{"items":{"type":"string"},"type":"array"},`,
 		`"required":["type","title","status"],"type":"object"}}`,
 		`"application/problem+json":{"schema":{"$ref":"#/components/schemas/Problem"}}`,
-		`{"in":"query","name":"page","required":false,"schema":{"default":1,"minimum":1,"type":"integer"}},`+
+		`{"in":"query","name":"page","required":false,"schema":{"default":1,"maximum":1000000000,"minimum":1,`+
+			`"type":"integer"}},`+
 			`{"in":"query","name":"per_page","required":false,`+
 			`"schema":{"default":20,"maximum":100,"minimum":1,"type":"integer"}}`,
 		`"400":{"$ref":"#/components/responses/Problem"}`,
@@ -89,6 +90,7 @@ func TestDocsAreServedInDebug(t *testing.T) {
 
 	for _, file := range []docsFile{
 		{path: "/docs", contentType: "text/html; charset=utf-8", holds: `<script src="/docs/docs.js">`},
+		{path: "/docs/", contentType: "text/html; charset=utf-8", holds: `<script src="/docs/docs.js">`},
 		{path: "/docs/docs.css", contentType: "text/css; charset=utf-8", holds: ":root"},
 		{path: "/docs/docs.js", contentType: "text/javascript; charset=utf-8", holds: "/openapi.json"},
 	} {
