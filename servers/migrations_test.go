@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // migrations writes the files in a new folder, and gives the folder.

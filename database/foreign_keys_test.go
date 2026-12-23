@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // orders and deliveries are a parent table and its child table, whose rows go with their order.

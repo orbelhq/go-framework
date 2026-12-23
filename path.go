@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
 )
 
 // segment is one part of the path of a route: a literal, or a parameter with its name and its type.

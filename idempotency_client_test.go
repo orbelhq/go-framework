@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // counted answers how many times its handler ran, for a route that keeps its answers.

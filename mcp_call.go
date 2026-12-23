@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/orbelhq/go-framework/v2/internal/mcp"
-	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v3/internal/mcp"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
 )
 
 // requestOf is the HTTP request of a tool call: each argument in the path, in the query string or in the JSON body, as

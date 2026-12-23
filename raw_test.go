@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // received is a standard handler, which answers the parameter of its path and its body.
@@ -55,7 +55,7 @@ func TestAStandardHandlerIsListedButNotDocumented(t *testing.T) {
 	}
 
 	got := strings.Join(names, ", ")
-	holdsAll(t, got, "GET /metrics orbel_test.metrics", "POST /hooks/{name} v2_test.received")
+	holdsAll(t, got, "GET /metrics orbel_test.metrics", "POST /hooks/{name} v3_test.received")
 
 	if document := documentOf(t, app); strings.Contains(document, "/metrics") || !strings.Contains(document, "/v1/a") {
 		t.Errorf("the document is %s, want the typed routes alone", document)

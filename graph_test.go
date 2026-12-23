@@ -16,7 +16,7 @@ import (
 // declaredImport reads an import, one per line, that the graph declares: a package of the core, whose root has no
 // name, or one of the two of the standard library or under them.
 var declaredImport = regexp.MustCompile(
-	`(?m)^(?:github\.com/orbelhq/go-framework/v2(?:/(.+))?|(net/http|database/sql)(?:/.+)?)$`)
+	`(?m)^(?:github\.com/orbelhq/go-framework/v3(?:/(.+))?|(net/http|database/sql)(?:/.+)?)$`)
 
 // graph declares what each package of the core uses out of its tests: the other packages, then net/http and
 // database/sql, with those under them, which tell the ones that know HTTP from the ones that know the database.

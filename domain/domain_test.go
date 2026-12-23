@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/domain"
+	"github.com/orbelhq/go-framework/v3/domain"
 )
 
 func TestARefusalSaysItsMessage(t *testing.T) {

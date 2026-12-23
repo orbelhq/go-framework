@@ -17,7 +17,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // Idempotent runs a POST or a PATCH once, however many times its client sends it with the same Idempotency-Key: the

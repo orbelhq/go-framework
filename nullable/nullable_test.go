@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/nullable"
+	"github.com/orbelhq/go-framework/v3/nullable"
 )
 
 // change is a body that may set the seat, clear it, or leave it as it is.

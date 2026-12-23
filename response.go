@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // document is a body with its status and its media type.

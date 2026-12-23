@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // rows is a table of the database, by its name.

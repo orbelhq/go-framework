@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 func TestAMiddlewareIsBuiltOnce(t *testing.T) {

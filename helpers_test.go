@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // check is one expectation on a response: a value of its JSON body or one of its headers.

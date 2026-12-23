@@ -10,9 +10,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/cache"
-	"github.com/orbelhq/go-framework/v2/database"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/cache"
+	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // SessionStore keeps the sessions for their time, under a key that is not their token. The cache of the API is one, in

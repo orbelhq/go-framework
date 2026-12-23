@@ -11,8 +11,8 @@ cp -R console/testdata/generated/. "$project"
 cp go.sum "$project"
 {
 	sed 's|^module .*|module shop|' go.mod
-	printf '\nrequire github.com/orbelhq/go-framework/v2 v2.0.0\n'
-	printf '\nreplace github.com/orbelhq/go-framework/v2 => %s\n' "$core"
+	printf '\nrequire github.com/orbelhq/go-framework/v3 v3.0.0\n'
+	printf '\nreplace github.com/orbelhq/go-framework/v3 => %s\n' "$core"
 } > "$project/go.mod"
 
 cd "$project"

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // hostName is a host name, such as api.example.com or a service of Docker Compose.

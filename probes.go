@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // readyTimeout is how long GET /ready and the start of the server wait for what the API needs.

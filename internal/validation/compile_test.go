@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/nullable"
+	"github.com/orbelhq/go-framework/v3/nullable"
 )
 
 // portrait is the form of an image and of a file.

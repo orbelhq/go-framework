@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // The statements of the lock of the migrations on MySQL.

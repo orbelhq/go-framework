@@ -3,7 +3,7 @@
 The single source of rules for every agent and every human. `CLAUDE.md`, `.github/copilot-instructions.md` and
 `.cursor/rules/project.mdc` only point here.
 
-This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework/v2`, root package `orbel`).
+This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework/v3`, root package `orbel`).
 Application code never lives here: it lives in a project started from the skeleton `orbelhq/go`.
 
 ## Verify

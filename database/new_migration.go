@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
 )
 
 // The modes of a migration and of the folders made for it, sources of the project: the umask of the developer

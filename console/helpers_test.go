@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/console"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/console"
 	_ "modernc.org/sqlite"
 )
 
@@ -153,7 +153,7 @@ func emptyFolder(t *testing.T) {
 // routesFile is the bootstrap/routes.go of a project with this body.
 func routesFile(body string) string {
 	return "// Package bootstrap declares the API.\npackage bootstrap\n\nimport (\n" +
-		"\torbel \"github.com/orbelhq/go-framework/v2\"\n\t_ \"modernc.org/sqlite\"\n)\n\n" +
+		"\torbel \"github.com/orbelhq/go-framework/v3\"\n\t_ \"modernc.org/sqlite\"\n)\n\n" +
 		"// API is the API.\nfunc API(app *orbel.App) {\n" + body + "}\n"
 }
 

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the

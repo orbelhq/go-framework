@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/cache"
+	"github.com/orbelhq/go-framework/v3/cache"
 )
 
 // pruneCase is a cache with an entry kept forever, one for an hour, one expired, one damaged, and a file that is not

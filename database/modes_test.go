@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 func TestANewMigrationHasTheModesOfAnEditor(t *testing.T) {

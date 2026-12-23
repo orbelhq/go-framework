@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // seated is a filter on the seat, null when it is nil, and on the name when there is one.

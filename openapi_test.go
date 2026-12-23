@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/nullable"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
-	"github.com/orbelhq/go-framework/v2/store"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/nullable"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {

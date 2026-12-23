@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 func TestFakeValuesAreTheSameEveryTime(t *testing.T) {

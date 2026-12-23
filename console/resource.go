@@ -9,7 +9,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 //go:embed templates/*.tmpl

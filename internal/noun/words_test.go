@@ -4,7 +4,7 @@ import (
 	"maps"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
 )
 
 func TestPlural(t *testing.T) {

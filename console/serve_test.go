@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/console"
+	"github.com/orbelhq/go-framework/v3/console"
 )
 
 // anyPort sets PORT to a free one, and returns the address of the server.

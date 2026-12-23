@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/config"
+	"github.com/orbelhq/go-framework/v3/config"
 )
 
 // pruneInterval is how often the cache removes its expired entries.

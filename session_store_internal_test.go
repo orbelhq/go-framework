@@ -3,7 +3,7 @@ package orbel
 import (
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // upserts are the statements that write a session, by the database.

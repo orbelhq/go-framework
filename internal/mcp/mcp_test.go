@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/internal/mcp"
+	"github.com/orbelhq/go-framework/v3/internal/mcp"
 )
 
 func TestARequestWithoutHTTPSaysItsVersionInItsBody(t *testing.T) {

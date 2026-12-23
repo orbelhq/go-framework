@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // trace is a middleware that adds its name to the X-Trace header of the response.
@@ -98,7 +98,7 @@ func TestARouteDescribesItsHandlerAndItsInput(t *testing.T) {
 	properties, _ := list.Input["properties"].(map[string]any)
 	required, _ := create.Input["required"].([]string)
 
-	if list.Handler != "v2_test.userHandler.list" || properties["sort"] == nil || !slices.Contains(required, "email") {
+	if list.Handler != "v3_test.userHandler.list" || properties["sort"] == nil || !slices.Contains(required, "email") {
 		t.Errorf("Describe() = %+v and %+v", list, create)
 	}
 }

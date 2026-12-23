@@ -2,7 +2,7 @@
 package bootstrap
 
 import (
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 	_ "modernc.org/sqlite" // the driver of sqlite:
 )
 

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/orbelhq/go-framework/v2/domain"
+	"github.com/orbelhq/go-framework/v3/domain"
 )
 
 // Key is the type of the id of a model: a number that the database gives, or a text that the domain gives, such as a

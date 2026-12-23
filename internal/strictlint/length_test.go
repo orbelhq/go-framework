@@ -7,7 +7,7 @@ import (
 
 // sourceOf is a file that imports the core under a name, with a function whose body is the lines.
 func sourceOf(name string, lines ...string) string {
-	return "package p\n\nimport " + name + " \"github.com/orbelhq/go-framework/v2\"\n\nfunc f() orbel.Routes {\n" +
+	return "package p\n\nimport " + name + " \"github.com/orbelhq/go-framework/v3\"\n\nfunc f() orbel.Routes {\n" +
 		strings.Join(lines, "\n") + "\n}\n"
 }
 

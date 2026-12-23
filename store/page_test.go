@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // listOfPages is a list of a total of items, read in pages, and the last page it has.

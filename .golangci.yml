@@ -42,7 +42,7 @@ linters:
           files: ["$test"]
           allow:
             - $gostd
-            - github.com/orbelhq/go-framework/v2
+            - github.com/orbelhq/go-framework/v3
             - modernc.org/sqlite
             - github.com/go-sql-driver/mysql
             - github.com/jackc/pgx/v5

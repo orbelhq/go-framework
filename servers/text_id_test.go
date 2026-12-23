@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/domain"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/domain"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // createShipments is a table whose id is a UUID that the domain gives.

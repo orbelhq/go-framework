@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // source is where a part of an input comes from: the path, the query string or the body. It holds the rules of its

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"regexp"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
 )
 
 // message is a JSON-RPC 2.0 request of a client: {"jsonrpc": "2.0", "id": 1, "method": "..."}. Without an id, it is a

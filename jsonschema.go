@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
 )
 
 // JSON is a JSON object of any shape, such as the data of a session: orbel.JSON{"user_id": 7}.

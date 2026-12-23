@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/internal/strictlint"
+	"github.com/orbelhq/go-framework/v3/internal/strictlint"
 )
 
 // ofCore reads a file of the core, from the folder of this package.

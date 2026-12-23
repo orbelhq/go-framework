@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/mcp"
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/internal/mcp"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // mcpPath is the endpoint that serves the routes marked with MCP() as tools.

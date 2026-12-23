@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/problem"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 var errStore = errors.New("no space left")

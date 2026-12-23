@@ -5,10 +5,10 @@ import (
 	"slices"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/console"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
-	"github.com/orbelhq/go-framework/v2/store"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/console"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // Note is a model that only one request can write: a second write would answer 422.

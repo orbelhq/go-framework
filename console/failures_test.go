@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/console"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/console"
 )
 
 // broken is an API whose declaration is wrong.

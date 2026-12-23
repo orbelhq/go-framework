@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
-	"github.com/orbelhq/go-framework/v2/internal/strictlint"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
+	"github.com/orbelhq/go-framework/v3/internal/strictlint"
 )
 
 // longestModel is the length of the longest name of a model, in snake_case: every line of its code then holds in 120

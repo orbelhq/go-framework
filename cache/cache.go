@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/internal/atomicfile"
+	"github.com/orbelhq/go-framework/v3/internal/atomicfile"
 )
 
 // entryName is the name of a file of the cache: the SHA-256 of its key, in hexadecimal.

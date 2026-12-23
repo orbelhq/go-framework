@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const orbel = `"github.com/orbelhq/go-framework/v2`
+const orbel = `"github.com/orbelhq/go-framework/v3`
 
 // domainFiles are the files of a project by path, each followed by its findings as line:column: message.
 var domainFiles = map[string][]string{
@@ -20,7 +20,7 @@ var domainFiles = map[string][]string{
 	},
 	"internal/users/params.go": {
 		"package users\n\nimport " + orbel + "/store\"\n\ntype CreateParams struct{ service Service }\n",
-		"3:8: github.com/orbelhq/go-framework/v2/store is refused in the params (roles)",
+		"3:8: github.com/orbelhq/go-framework/v3/store is refused in the params (roles)",
 		"5:35: Service is refused in the params (roles)",
 	},
 	"internal/users/response.go": {
@@ -30,7 +30,7 @@ var domainFiles = map[string][]string{
 	"internal/users/service.go": {
 		"package users\n\nimport (\n\tapi " + orbel + "\"\n\tsales \"shop/internal/orders\"\n)\n\n" +
 			"var page = api.Response\nvar one = Response{}\nvar two = sales.Response{}\n",
-		"4:2: github.com/orbelhq/go-framework/v2 is refused in the service (roles)",
+		"4:2: github.com/orbelhq/go-framework/v3 is refused in the service (roles)",
 		"9:11: Response is refused in the service (roles)",
 		"10:11: sales.Response is the entry of another domain: call its service instead (roles)",
 	},

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/orbelhq/go-framework/v2/domain"
+	"github.com/orbelhq/go-framework/v3/domain"
 )
 
 // conflictError is the error of a write that a constraint of the database refused: a unique value, or a foreign key.
