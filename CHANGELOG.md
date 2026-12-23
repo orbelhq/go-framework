@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### Added
 
 - `App.Version` takes the routes of several domains: `app.Version(1, users.Routes, products.Routes)`. Each function has
@@ -18,7 +20,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   has this email.")` answers `404`. Wrapped with `%w`, they answer the same, and the wrapping text never reaches the
   client, nor that of a tool call of `POST /mcp`. A `*problem.Error` in the chain wins; any other error stays a `500`.
 - The OpenAPI document lists `409` on every route that writes: a business rule or a stored row can refuse it.
-
 - `Storage.Transaction(ctx, work)` runs `work` in one transaction: every call of a table, of `Exists` and of `Unique`
   made with the `ctx` it receives is part of it, which commits when `work` returns nil and rolls back on an error or a
   panic. `Table.Lock(ctx, id)` reads a model and keeps it until the transaction ends, so that a rule such as "the
@@ -58,10 +59,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   file, and is rolled back. The check counts those rows: it misses a file that repairs one row and breaks another, a
   `REFERENCES` left to a dropped table that has no child row, and a row that another connection repairs while a file
   runs. The keys are on again when the run ends, or the connection is closed.
-
 - `orbel make migration` writes in the new file how each database writes the `id` column of a table, and that MySQL
   ignores a `REFERENCES` written on a column.
-
 - A SQLite transaction takes the write lock as it begins (`_txlock=immediate`, unless `DATABASE_URL` sets
   `_txlock`): one that read, then wrote, failed at once on the lock of another writer.
 - `Seeder.Table` inserts its rows in one transaction: all of them, or none when one fails, and a JSON table is written
@@ -73,10 +72,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
-  stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
-  query string, `?name=` is still no value. `orbel make resource` and `orbel make api` give `min=1` to a required text in
-  `UpdateParams`: add it to the ones that your project has already, for `{"name": ""}` to be refused too.
 - The OpenAPI document gives the status that a route answers: `204` for `None`, `200` for a value and `201` for a `POST`
   that returns `Created`. It said `201` for every `POST` and `204` for every `DELETE`.
 - An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them, and
@@ -93,6 +88,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
   records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
   A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
+
+## [1.1.1] - 2026-12-23
+
+### Fixed
+
+- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
+  stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
+  query string, `?name=` is still no value. `orbel make resource` and `orbel make api` give `min=1` to a required text in
+  `UpdateParams`: add it to the ones that your project has already, for `{"name": ""}` to be refused too.
 
 ## [1.1.0] - 2026-12-22
 
@@ -892,7 +896,9 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v1.2.0...1.x
+[1.2.0]: https://github.com/orbelhq/go-framework/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/orbelhq/go-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/orbelhq/go-framework/compare/v0.12.0...v1.0.0
 [0.12.0]: https://github.com/orbelhq/go-framework/compare/v0.11.1...v0.12.0

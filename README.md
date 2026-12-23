@@ -28,17 +28,17 @@ idioms of each language.
 
 ## Getting Started
 
-Start a project from the skeleton, [orbelhq/go](https://github.com/orbelhq/go), with the
-[orbel command](https://github.com/orbelhq/cli):
+Start a project of Orbel 1 from the branch `1.x` of the skeleton, [orbelhq/go](https://github.com/orbelhq/go), and run
+it with the [orbel command](https://github.com/orbelhq/cli):
 
 ```bash
-orbel new my-api --lang=go
+git clone --branch=1.x https://github.com/orbelhq/go my-api
 cd my-api
+cp .env.example .env
 orbel serve
 ```
 
-Without the orbel command, run `git clone https://github.com/orbelhq/go my-api`, copy `.env.example` to `.env`, then
-run `go run ./cmd/orbel serve`.
+Without the orbel command, run `go run ./cmd/orbel serve`. `orbel new my-api --lang=go` starts a project of Orbel 2.
 
 Your API answers on http://localhost:8000.
 
@@ -105,9 +105,9 @@ of your database, when you use one.
 
 ## Versions and Support
 
-Orbel follows [Semantic Versioning](https://semver.org). The default branch `1.x` holds the current version and `main`
-the next major one. The support policy is in [RELEASES.md](RELEASES.md), and the upgrade notes are in
-[UPGRADE.md](UPGRADE.md).
+Orbel follows [Semantic Versioning](https://semver.org). The branch `1.x` holds Orbel 1, which receives bug
+and security fixes for its support period, and the default branch `2.x` the current version. The support policy is in
+[RELEASES.md](RELEASES.md), and the upgrade notes are in [UPGRADE.md](UPGRADE.md).
 
 ## Contributing
 

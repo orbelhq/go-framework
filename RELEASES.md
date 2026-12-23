@@ -21,8 +21,9 @@ Every release is a Git tag `vX.Y.Z` with its GitHub release; the Go module proxy
 
 | Branch | Role | Receives |
 | --- | --- | --- |
-| `1.x` (default) | The current version: every 1.x release is tagged from it | Features, fixes, deprecations |
-| `main` | The next major version (`2.x-dev`) | Breaking changes planned for the next major |
+| `2.x` (default) | The current version: every 2.x release is tagged from it | Features, fixes, deprecations |
+| `1.x` | The previous version | Bug and security fixes for its support period |
+| `main` | The next major version (`3.x-dev`) | Breaking changes planned for the next major |
 | `0.x` | The 0.x versions, no longer supported | Nothing |
 
 The previous major branch keeps receiving bug and security fixes for its support period, and every fix is carried
@@ -34,6 +35,7 @@ to the newer branches and `main` without a merge commit, so the history stays li
 | --- | --- | --- |
 | 0.x | No longer supported | No longer supported |
 | 1.x (released 2026-12-21) | Until 2028-06-21 | Until 2028-12-21 |
+| 2.x (released 2026-12-23) | Until 2028-06-23 | Until 2028-12-23 |
 | Each next major | 18 months | 2 years |
 
 The supported Go versions of a release are those tested in its CI matrix (1.26 and 1.27 today), on a 64-bit
