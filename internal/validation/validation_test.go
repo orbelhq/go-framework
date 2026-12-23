@@ -112,6 +112,26 @@ func TestRequiredAndNullable(t *testing.T) {
 	}
 }
 
+func TestAnEmptyTextIsAValueThatEachRuleChecks(t *testing.T) {
+	got, want := map[string][]string{}, map[string][]string{
+		"min=1": {"The field field must be at least 1 characters."},
+		"email": {"The field field must be a valid email address."},
+		"url":   {"The field field must be a valid http or https URL."}, "uuid": {"The field field must be a UUID."},
+		"date": {"The field field must be a date such as 2026-12-31."}, "integer": {"The field field must be an integer."},
+		"oneof=a b": {"The field field must be one of: a, b."}, "required": {"The field field is required."},
+		"string,max=3": nil, "nullable,string": nil,
+	}
+
+	for rule := range want {
+		rules := ruleset(map[string]string{"field": rule})
+		got[rule] = fieldErrors(t, validation.Validator{}, rules, "field", "")
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("messages of an empty text = %q, want %q", got, want)
+	}
+}
+
 func TestUniqueAsksTheStorage(t *testing.T) {
 	var asked []any
 

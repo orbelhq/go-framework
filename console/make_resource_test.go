@@ -42,6 +42,14 @@ func TestMakeResourceWritesADomain(t *testing.T) {
 	})
 }
 
+func TestAChangeNeverEmptiesATextThatACreationRequires(t *testing.T) {
+	resourceProject(t)
+	hasText(t, map[string][]string{"internal/orderitems/application/params.go": {
+		"Name   string  `json:\"name\" validate:\"required\"`",
+		"Name   *string  `json:\"name,omitempty\" validate:\"min=1\"`",
+	}})
+}
+
 func TestMakeResourceAnswersInJSON(t *testing.T) {
 	resourceProject(t)
 
