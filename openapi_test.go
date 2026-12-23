@@ -48,7 +48,7 @@ func TestTheDocumentGivesAnActionTheETagOfAVersionedResponse(t *testing.T) {
 
 	holdsAll(t, documented(t, orbel.Post("/pay", answering(Purchase{}))), tag)
 
-	for _, route := range []*orbel.Route{
+	for _, route := range []orbel.Route{
 		orbel.Post("/greet", answering(User{})), orbel.Delete("/orders", answering(Purchase{})),
 		orbel.Post("/exports", answering(orbel.Accepted[Purchase]{})),
 	} {

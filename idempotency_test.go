@@ -263,7 +263,7 @@ func TestTheDocumentSaysTheKeyAndItsProblems(t *testing.T) {
 }
 
 func TestARouteWhoseKeyNoClientSendsStopsTheStart(t *testing.T) {
-	for part, route := range map[string]*orbel.Route{
+	for part, route := range map[string]orbel.Route{
 		"only a POST or a PATCH":               orbel.Put("/notes", noNote).Idempotent(),
 		"an AI agent sends no Idempotency-Key": orbel.Post("/notes", noNote).Idempotent().MCP(),
 	} {

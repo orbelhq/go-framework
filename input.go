@@ -103,7 +103,7 @@ func (s *source) add(field validation.Field, place []int) {
 
 // check compares the input with the route: the method must take a body for a json field, a query string holds no
 // object, and the path must have a parameter of the type of each path field.
-func (in *input) check(route *Route) error {
+func (in *input) check(route *mountedRoute) error {
 	if in.err != nil {
 		return in.err
 	}
@@ -150,7 +150,7 @@ func (s *source) checkPath(segments []segment) error {
 }
 
 // read is the input of a request: each source checked, its errors together in one 422, then the struct filled.
-func (route *Route) read(w http.ResponseWriter, r *http.Request) (reflect.Value, error) {
+func (route *mountedRoute) read(w http.ResponseWriter, r *http.Request) (reflect.Value, error) {
 	target := reflect.New(route.input.kind).Elem()
 
 	body, err := route.readBody(w, r)
@@ -183,7 +183,7 @@ func (s *source) readQuery(r *http.Request) map[string]any {
 }
 
 // pathValues are the parameters of the path, as a query string gives its own.
-func (route *Route) pathValues(r *http.Request) map[string][]string {
+func (route *mountedRoute) pathValues(r *http.Request) map[string][]string {
 	values := map[string][]string{}
 
 	for _, parameter := range parametersOf(route.segments) {

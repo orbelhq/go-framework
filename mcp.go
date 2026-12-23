@@ -18,7 +18,7 @@ import (
 const mcpPath = "/mcp"
 
 // addTool keeps a route marked with MCP() under the name of its tool.
-func (a *App) addTool(route *Route) {
+func (a *App) addTool(route *mountedRoute) {
 	if !route.isTool {
 		return
 	}
@@ -36,7 +36,7 @@ func (a *App) addTool(route *Route) {
 }
 
 // sharedArgument is the first name that two parts of the input give, the path, the query or the body; empty for none.
-func (route *Route) sharedArgument() string {
+func (route *mountedRoute) sharedArgument() string {
 	names := route.queryNames()
 
 	for _, parameter := range parametersOf(route.segments) {
@@ -155,7 +155,7 @@ type routeTools struct {
 }
 
 // allows tells whether the request may call the tool of the route.
-func (t routeTools) allows(route *Route) bool {
+func (t routeTools) allows(route *mountedRoute) bool {
 	return t.signedIn || !route.guards.requiresSession
 }
 
@@ -173,7 +173,7 @@ func (t routeTools) List() []mcp.Tool {
 }
 
 // tool describes the route to the agent.
-func (route *Route) tool(name string) mcp.Tool {
+func (route *mountedRoute) tool(name string) mcp.Tool {
 	reads := route.Method == http.MethodGet
 
 	return mcp.Tool{
@@ -183,7 +183,7 @@ func (route *Route) tool(name string) mcp.Tool {
 }
 
 // tool is the route of the tool, if the request may call it.
-func (t routeTools) tool(name string) (*Route, bool) {
+func (t routeTools) tool(name string) (*mountedRoute, bool) {
 	route, isTool := t.app.tools[name]
 
 	return route, isTool && t.allows(route)
@@ -214,7 +214,7 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 
 // argumentsSchema is the JSON Schema of what the route takes, the arguments of its tool: the parameters of the path,
 // required, the query and the body.
-func (route *Route) argumentsSchema() map[string]any {
+func (route *mountedRoute) argumentsSchema() map[string]any {
 	schema := slices.Concat(route.input.query.rules, route.input.body.rules).Schema()
 	properties, _ := schema["properties"].(map[string]any)
 	required, _ := schema["required"].([]string)

@@ -1,8 +1,10 @@
 package orbel_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,23 +85,23 @@ func TestTwoVersionsShareTheRoutesOfADomain(t *testing.T) {
 
 	var got []string
 	for route := range app.Endpoints() {
-		got = append(got, route.String()+" "+route.Describe().Summary)
+		got = append(got, fmt.Sprint(route.Version, " ", route.Method, " ", route.Path, " ", route.Summary))
 	}
 
-	if want := []string{"GET /v1/stats Show the stats", "GET /v2/stats Show the stats"}; !slices.Equal(got, want) {
+	if want := []string{"1 GET /v1/stats Show the stats", "2 GET /v2/stats Show the stats"}; !slices.Equal(got, want) {
 		t.Errorf("Endpoints() = %q, want %q", got, want)
 	}
 }
 
 func TestARouteDescribesItsHandlerAndItsInput(t *testing.T) {
 	routes := slices.Collect(built(t, api).Endpoints())
-	list, create := routes[0].Describe(), routes[1].Describe()
+	list, create := routes[0], routes[1]
 
 	properties, _ := list.Input["properties"].(map[string]any)
 	required, _ := create.Input["required"].([]string)
 
 	if list.Handler != "v3_test.userHandler.list" || properties["sort"] == nil || !slices.Contains(required, "email") {
-		t.Errorf("Describe() = %+v and %+v", list, create)
+		t.Errorf("Endpoints() = %+v and %+v", list, create)
 	}
 }
 
@@ -235,4 +237,48 @@ func TestADeprecatedVersionLinksItsPage(t *testing.T) {
 			t.Errorf("Link = %s, want %s", link, want)
 		}
 	}
+}
+
+// derived is an API whose routes and groups start from the same ones, which have three middlewares: enough for an
+// append to leave room that two copies would share.
+func derived(app *orbel.App) {
+	base := orbel.Get("/first", ok).Use(trace("a")).Use(trace("b")).Use(trace("c")).Header("X-Base", "Of both.")
+	second := base.Use(trace("second")).Header("X-Second", "Of the second.")
+	first := base.Use(trace("first")).Header("X-First", "Of the first.")
+	second.Path = "/second"
+
+	group := orbel.Group("/group").Use(trace("a")).Use(trace("b")).Use(trace("c"))
+	guarded := group.Use(trace("guarded")).RequireSession().Routes(orbel.Get("/guarded", ok))
+	open := group.Use(trace("open")).Routes(orbel.Get("/open", ok))
+
+	app.Version(1, orbel.Routes{first, second, guarded, open})
+}
+
+func TestRoutesThatStartFromTheSameOneKeepTheirOwnMiddlewares(t *testing.T) {
+	client := orbeltest.New(t, derived)
+
+	traced(t, client.Get("/v1/first"), "a", "b", "c", "first")
+	traced(t, client.Get("/v1/second"), "a", "b", "c", "second")
+	traced(t, client.Get("/v1/group/open"), "a", "b", "c", "open")
+	want(t, client.Get("/v1/group/open"), status(http.StatusOK))
+	want(t, client.Get("/v1/group/guarded"), status(http.StatusUnauthorized))
+}
+
+func TestRoutesThatStartFromTheSameOneKeepTheirOwnHeaders(t *testing.T) {
+	document := documentOf(t, built(t, derived))
+
+	for header, times := range map[string]int{"X-Base": 2, "X-First": 1, "X-Second": 1} {
+		if got := strings.Count(document, `"`+header+`"`); got != times {
+			t.Errorf("the document names %s %d times, want %d", header, got, times)
+		}
+	}
+}
+
+func TestAMethodLeavesItsRouteAsItWas(t *testing.T) {
+	base := orbel.Post("/stats", ok)
+	_ = base.Summary("Lost").MCP().Idempotent().RequirePrecondition().MaxBody(1).RequireSession()
+
+	client := orbeltest.New(t, serving(base))
+	want(t, client.Post("/v1/stats", nil), status(http.StatusOK))
+	want(t, client.Post("/mcp", nil), status(http.StatusNotFound))
 }

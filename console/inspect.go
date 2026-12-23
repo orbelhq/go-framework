@@ -78,10 +78,9 @@ func runRoutes(_ context.Context, c *cli) (result, error) {
 	var list routes
 
 	for declared := range c.app.Endpoints() {
-		description := declared.Describe()
 		described := route{
-			Method: declared.Method, Path: declared.Path, Handler: description.Handler, Summary: description.Summary,
-			Tool: description.IsTool, Input: description.Input,
+			Method: declared.Method, Path: declared.Path, Handler: declared.Handler, Summary: declared.Summary,
+			Tool: declared.IsTool, Input: declared.Input,
 		}
 
 		if declared.Version > 0 {

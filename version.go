@@ -73,7 +73,7 @@ func (a *App) Handle(method, path string, handler http.Handler) {
 		return
 	}
 
-	a.add(&Route{Method: method, Path: path, name: rawName(handler), raw: handler})
+	a.add(&mountedRoute{Route: Route{Method: method, Path: path, name: rawName(handler)}, raw: handler})
 }
 
 // rawName is the name of a function, or the type of another handler.
@@ -83,6 +83,17 @@ func rawName(handler http.Handler) string {
 	}
 
 	return reflect.TypeOf(handler).String()
+}
+
+// mountedRoute is a route at its place in the API, its path whole: what the tree, the server and the tools hold.
+type mountedRoute struct {
+	Route
+
+	version int
+	// raw is the handler of App.Handle, which writes its answer itself: it has neither input nor output.
+	raw      http.Handler
+	segments []segment
+	chain    http.Handler
 }
 
 // mount adds the routes of the domains at a place of the API.
@@ -163,7 +174,7 @@ func (v *version) announce(header http.Header) {
 }
 
 // add checks a mounted route and adds it to the tree: what is wrong with it stops the start.
-func (a *App) add(route *Route) {
+func (a *App) add(route *mountedRoute) {
 	err := route.prepare()
 	err = cmp.Or(err, a.tree.insert(route))
 
@@ -177,7 +188,7 @@ func (a *App) add(route *Route) {
 }
 
 // prepare reads the path of a mounted route and checks the types of its handler against it.
-func (route *Route) prepare() error {
+func (route *mountedRoute) prepare() error {
 	segments, err := readPath(route.Path)
 	route.segments = segments
 
@@ -190,7 +201,7 @@ func (route *Route) prepare() error {
 }
 
 // checkPrecondition refuses a precondition that no request could meet.
-func (route *Route) checkPrecondition() error {
+func (route *mountedRoute) checkPrecondition() error {
 	if route.Method == http.MethodGet && route.precondition != unchecked {
 		return errors.New("only a write checks If-Match")
 	}

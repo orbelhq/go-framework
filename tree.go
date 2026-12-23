@@ -16,7 +16,7 @@ type node struct {
 	// segment is the parameter that leads to this node.
 	segment segment
 	// routes are the routes that end at this node, in their order of declaration.
-	routes []*Route
+	routes []*mountedRoute
 }
 
 func newNode(segment segment) *node {
@@ -25,7 +25,7 @@ func newNode(segment segment) *node {
 
 // insert adds the route at the end of its segments, creating the nodes it needs. It refuses a route that another one
 // hides: the same method and path, or another parameter at the same place.
-func (n *node) insert(route *Route) error {
+func (n *node) insert(route *mountedRoute) error {
 	end := n
 
 	for _, segment := range route.segments {
@@ -107,12 +107,12 @@ func (n *node) takes(part string) bool {
 }
 
 // route is the route of the method; HEAD falls back to GET.
-func (n *node) route(method string) *Route {
+func (n *node) route(method string) *mountedRoute {
 	if method == http.MethodHead {
 		method = http.MethodGet
 	}
 
-	if i := slices.IndexFunc(n.routes, func(route *Route) bool { return route.Method == method }); i >= 0 {
+	if i := slices.IndexFunc(n.routes, func(route *mountedRoute) bool { return route.Method == method }); i >= 0 {
 		return n.routes[i]
 	}
 

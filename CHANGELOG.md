@@ -10,12 +10,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Breaking:** the module is `github.com/orbelhq/go-framework/v3`.
 - **Breaking:** `database.OnConflict(dialect, "id", ...)` is `dialect.OnConflict("id", ...)`.
 - **Breaking:** only the dialects of the core implement `database.Dialect`, so that a new method breaks no project.
-
-### Planned for 3.0
-
-[UPGRADE.md](UPGRADE.md#planned-for-30) says how to be ready.
-
-- The methods of `orbel.Route`, such as `Summary` and `Use`, change the route in place: they will return a changed copy.
+- **Breaking:** `orbel.Route` and `orbel.RouteGroup` are values: each of their methods returns a changed copy, so that two
+  routes may start from the same one. `Get`, `Post` and the others return a `Route`, and `Group` a `RouteGroup`.
+- **Breaking:** `app.Endpoints()` gives an `orbel.Description` of each route, with its `Method`, its whole `Path` and its
+  `Version`; `Route.Describe` and `Route.Version` are gone.
 
 ## [2.2.0] - 2026-12-23
 

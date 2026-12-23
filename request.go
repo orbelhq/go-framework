@@ -17,7 +17,7 @@ import (
 type Request struct {
 	*http.Request
 
-	route *Route
+	route *mountedRoute
 	// compared tells whether the handler compared If-Match.
 	compared atomic.Bool
 	page     store.PageRequest
@@ -120,7 +120,7 @@ const (
 )
 
 // refuseIfMatch answers a write that sends If-Match, or not, against what its route does of it.
-func (route *Route) refuseIfMatch(r *http.Request) error {
+func (route *mountedRoute) refuseIfMatch(r *http.Request) error {
 	switch {
 	case isReadMethod(r.Method):
 		return nil

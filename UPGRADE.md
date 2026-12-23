@@ -13,22 +13,26 @@ The upsert is a method of the dialect: `database.OnConflict(dialect, "id", "coun
 `dialect.OnConflict("id", "count = ?")`. No type of a project can implement `database.Dialect` any more: use
 `database.SQLite`, `database.Postgres` or `database.MySQL`, or `app.DB().Dialect`.
 
-## Planned for 3.0
+### Routes
 
-Nothing to change in 2.x: this code keeps working until 3.0. Written this way, it is ready for it:
+A route and a group are values: each of their methods returns a changed copy. A chain in `orbel.Routes{...}` stays as it
+is; elsewhere, keep what the last call returns. The compiler does not see a result that is lost:
 
-- **`orbel.Route` becomes an immutable value.** Its methods change the `*Route` in place today; in 3.0 each one returns a
-  changed copy. Keep what they return, as a chain in `orbel.Routes{...}` does already:
+```go
+// 2.x
+route := orbel.Get("/users", users.List)
+route.Summary("List the users")
 
-  ```go
-  // Works in 2.x only: the result is lost in 3.0.
-  route := orbel.Get("/users", users.List)
-  route.Summary("List the users")
+// 3.0
+route := orbel.Get("/users", users.List)
+route = route.Summary("List the users")
+```
 
-  // Works in both.
-  route := orbel.Get("/users", users.List)
-  route = route.Summary("List the users")
-  ```
+| 2.x | 3.0 |
+| --- | --- |
+| `*orbel.Route`, `*orbel.RouteGroup` | `orbel.Route`, `orbel.RouteGroup` |
+| `for route := range app.Endpoints()`, a `*orbel.Route` | An `orbel.Description` |
+| `route.Describe().Summary`, `route.String()` | `route.Summary`, `route.Method + " " + route.Path` |
 
 ## From 2.1 to 2.2
 

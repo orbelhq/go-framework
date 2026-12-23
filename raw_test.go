@@ -51,7 +51,7 @@ func TestAStandardHandlerIsListedButNotDocumented(t *testing.T) {
 	var names []string
 
 	for route := range app.Endpoints() {
-		names = append(names, route.String()+" "+route.Describe().Handler)
+		names = append(names, route.Method+" "+route.Path+" "+route.Handler)
 	}
 
 	got := strings.Join(names, ", ")

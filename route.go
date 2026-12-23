@@ -24,9 +24,9 @@ import (
 //	}
 type Routes []Endpoint
 
-// Endpoint is an entry of Routes: a *Route or a *RouteGroup.
+// Endpoint is an entry of Routes: a Route or a RouteGroup.
 type Endpoint interface {
-	mount(at scope) []*Route
+	mount(at scope) []*mountedRoute
 }
 
 // scope is where routes are mounted: what the version and the groups around them give them.
@@ -45,16 +45,14 @@ type scope struct {
 type HandlerFunc[In, Out any] func(r *Request, in In) (Out, error)
 
 // Route is one method and path of the API, and the handler that answers it. Get, Post and the others make one. Its
-// methods say what the types of its handler cannot say. app.Version and app.Routes mount a copy of it.
+// methods say what the types of its handler cannot say.
 //
-// Every method that returns a *Route, such as Summary or Use, changes this route in place and returns the same pointer,
-// for the next call. In 3.0 a route becomes an immutable value, and they return a changed copy: keep what they return.
+// It is a value: each of its methods returns a changed copy and leaves the route as it was, so that two routes may
+// start from the same one. Keep what the last call returns.
 type Route struct {
 	Method string
-	// Path is the path as it is written, "/users/{id:int}"; with its version and its groups in App.Endpoints.
+	// Path is the path as it is written, "/users/{id:int}"; App.Endpoints gives it with its version and its groups.
 	Path string
-	// Version is the version of the API that mounts the route, 0 without one.
-	Version int
 
 	summary string
 	maxBody int64
@@ -62,8 +60,6 @@ type Route struct {
 	// isIdempotent tells whether a request that its client sends again gets the first answer.
 	isIdempotent bool
 	caching      caching
-	// raw is the handler of App.Handle, which writes its answer itself: it has neither input nor output.
-	raw http.Handler
 	// precondition is what the route does of If-Match, and headers what it says of the headers of its success.
 	precondition precondition
 	headers      map[string]string
@@ -72,40 +68,38 @@ type Route struct {
 	name         string
 	input        input
 	output       output
-	segments     []segment
-	chain        http.Handler
 }
 
 // Get is a GET route: orbel.Get("/users/{id:int}", users.Show). It answers HEAD too.
 //
 // A parameter of the path is a text, {name}, an integer from 0, {id:int}, or a UUID, {key:uuid}.
-func Get[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
+func Get[In, Out any](path string, handler HandlerFunc[In, Out]) Route {
 	return newRoute(http.MethodGet, path, handler)
 }
 
 // Post is a POST route; a handler that creates a resource returns a Created.
-func Post[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
+func Post[In, Out any](path string, handler HandlerFunc[In, Out]) Route {
 	return newRoute(http.MethodPost, path, handler)
 }
 
 // Put is a PUT route.
-func Put[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
+func Put[In, Out any](path string, handler HandlerFunc[In, Out]) Route {
 	return newRoute(http.MethodPut, path, handler)
 }
 
 // Patch is a PATCH route.
-func Patch[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
+func Patch[In, Out any](path string, handler HandlerFunc[In, Out]) Route {
 	return newRoute(http.MethodPatch, path, handler)
 }
 
 // Delete is a DELETE route.
-func Delete[In, Out any](path string, handler HandlerFunc[In, Out]) *Route {
+func Delete[In, Out any](path string, handler HandlerFunc[In, Out]) Route {
 	return newRoute(http.MethodDelete, path, handler)
 }
 
 // newRoute reads the types of the handler once; App.Version reports what is wrong with them.
-func newRoute[In, Out any](method, path string, handler HandlerFunc[In, Out]) *Route {
-	return &Route{
+func newRoute[In, Out any](method, path string, handler HandlerFunc[In, Out]) Route {
+	return Route{
 		Method: method, Path: path, name: nameOf(handler),
 		input: inputOf(reflect.TypeFor[In]()), output: outputOf(reflect.TypeFor[Out]()),
 		handler: func(r *Request, input reflect.Value) (reply, error) {
@@ -129,13 +123,13 @@ func nameOf(handler any) string {
 	return strings.NewReplacer("(*", "", ")", "").Replace(name)
 }
 
-// String is the route as orbel routes writes it: GET /v1/users/{id:int}.
-func (route *Route) String() string {
+// String is the method and the path of the route: GET /users/{id:int}, or GET /v1/users/{id:int} once it is mounted.
+func (route Route) String() string {
 	return route.Method + " " + route.Path
 }
 
 // Summary describes the route in one line, for the documentation, orbel routes and the agents.
-func (route *Route) Summary(summary string) *Route {
+func (route Route) Summary(summary string) Route {
 	route.summary = summary
 
 	return route
@@ -143,15 +137,15 @@ func (route *Route) Summary(summary string) *Route {
 
 // Use adds middlewares around this route only, inside those of the application and of its groups, the first one
 // outermost: orbel.Post("/sessions", sessions.Create).Use(app.Throttle(5, time.Minute)).
-func (route *Route) Use(middlewares ...Middleware) *Route {
-	route.guards.middlewares = append(route.guards.middlewares, middlewares...)
+func (route Route) Use(middlewares ...Middleware) Route {
+	route.guards.middlewares = slices.Concat(route.guards.middlewares, middlewares)
 
 	return route
 }
 
 // RequireSession lets a request reach the handler only with a valid session, otherwise 401. The handler reads it with
 // r.Session().
-func (route *Route) RequireSession() *Route {
+func (route Route) RequireSession() Route {
 	route.guards.requiresSession = true
 
 	return route
@@ -159,7 +153,7 @@ func (route *Route) RequireSession() *Route {
 
 // MaxBody takes a body of up to this number of bytes: MaxBody(1 << 20) for 1 MiB. It is 128 KiB by default, and 10 MB
 // for a form with files.
-func (route *Route) MaxBody(bytes int64) *Route {
+func (route Route) MaxBody(bytes int64) Route {
 	route.maxBody = bytes
 
 	return route
@@ -168,7 +162,7 @@ func (route *Route) MaxBody(bytes int64) *Route {
 // MCP makes the route a tool of POST /mcp too, for AI agents. A call runs the same checks as a request: the session,
 // the middlewares of the route and of its groups, the validation. The middlewares of the application run once, around
 // the message: guard a part of the API with a group, not with a middleware that reads the path.
-func (route *Route) MCP() *Route {
+func (route Route) MCP() Route {
 	route.isTool = true
 
 	return route
@@ -176,7 +170,7 @@ func (route *Route) MCP() *Route {
 
 // Precondition gives If-Match to the handler, which checks it with orbel.Precondition or orbel.VersionPrecondition: one
 // that forgets it answers 500. A write that does not say so answers 412: the client would believe that it was checked.
-func (route *Route) Precondition() *Route {
+func (route Route) Precondition() Route {
 	route.precondition = checked
 
 	return route
@@ -184,7 +178,7 @@ func (route *Route) Precondition() *Route {
 
 // RequirePrecondition is Precondition, and answers 428 to a request without If-Match (RFC 6585 §3): no client writes
 // over a change that it has not seen.
-func (route *Route) RequirePrecondition() *Route {
+func (route Route) RequirePrecondition() Route {
 	route.precondition = required
 
 	return route
@@ -192,7 +186,7 @@ func (route *Route) RequirePrecondition() *Route {
 
 // Header describes a header of the success in the OpenAPI document, where those of Orbel, such as ETag, already are:
 // Header("X-Total-Count", "The number of entries.").
-func (route *Route) Header(name, description string) *Route {
+func (route Route) Header(name, description string) Route {
 	route.headers = maps.Clone(route.headers)
 	if route.headers == nil {
 		route.headers = map[string]string{}
@@ -203,13 +197,11 @@ func (route *Route) Header(name, description string) *Route {
 	return route
 }
 
-// mount is a copy of the route at its place in the API, so that two versions can hold the same routes.
-func (route *Route) mount(at scope) []*Route {
-	mounted := *route
-	mounted.Path, mounted.Version = at.prefix+route.Path, at.version
-	mounted.guards = at.around(route.guards)
+// mount is the route at its place in the API.
+func (route Route) mount(at scope) []*mountedRoute {
+	route.Path, route.guards = at.prefix+route.Path, at.around(route.guards)
 
-	return []*Route{&mounted}
+	return []*mountedRoute{{Route: route, version: at.version}}
 }
 
 // around is the scope inside this one: its prefix after, its middlewares inside.
@@ -222,6 +214,7 @@ func (at scope) around(inner scope) scope {
 }
 
 // RouteGroup is a prefix and its guards around a list of routes, written once so that no route inside can miss them.
+// It is a value, as a Route is: each of its methods returns a changed copy.
 type RouteGroup struct {
 	guards scope
 	routes Routes
@@ -232,39 +225,39 @@ type RouteGroup struct {
 //	orbel.Group("/admin").RequireSession().Use(adminOnly).Routes(
 //		orbel.Get("/stats", stats.Show), // GET /v1/admin/stats
 //	)
-func Group(prefix string) *RouteGroup {
-	return &RouteGroup{guards: scope{prefix: prefix}}
+func Group(prefix string) RouteGroup {
+	return RouteGroup{guards: scope{prefix: prefix}}
 }
 
 // Use adds middlewares around the routes of the group, the first one outermost.
-func (g *RouteGroup) Use(middlewares ...Middleware) *RouteGroup {
-	g.guards.middlewares = append(g.guards.middlewares, middlewares...)
+func (g RouteGroup) Use(middlewares ...Middleware) RouteGroup {
+	g.guards.middlewares = slices.Concat(g.guards.middlewares, middlewares)
 
 	return g
 }
 
 // RequireSession lets a request reach the handlers of the group only with a valid session, otherwise 401.
-func (g *RouteGroup) RequireSession() *RouteGroup {
+func (g RouteGroup) RequireSession() RouteGroup {
 	g.guards.requiresSession = true
 
 	return g
 }
 
 // Routes gives the group its routes and its groups.
-func (g *RouteGroup) Routes(routes ...Endpoint) *RouteGroup {
+func (g RouteGroup) Routes(routes ...Endpoint) RouteGroup {
 	g.routes = routes
 
 	return g
 }
 
 // mount mounts the routes of the group inside its prefix and its guards.
-func (g *RouteGroup) mount(at scope) []*Route {
+func (g RouteGroup) mount(at scope) []*mountedRoute {
 	return g.routes.mount(at.around(g.guards))
 }
 
 // mount mounts each entry in order.
-func (r Routes) mount(at scope) []*Route {
-	var mounted []*Route
+func (r Routes) mount(at scope) []*mountedRoute {
+	var mounted []*mountedRoute
 
 	for _, endpoint := range r {
 		mounted = append(mounted, endpoint.mount(at)...)
@@ -273,8 +266,13 @@ func (r Routes) mount(at scope) []*Route {
 	return mounted
 }
 
-// Description tells what a route does, for orbel routes.
+// Description tells what a mounted route is and does.
 type Description struct {
+	Method string
+	// Path is the whole path, with its version and its groups: /v1/users/{id:int}.
+	Path string
+	// Version is the version of the API that mounts the route, 0 without one.
+	Version int
 	// Summary is the line given to Route.Summary.
 	Summary string
 	// Handler is the name of the function that answers, such as users.Handler.Show.
@@ -285,9 +283,10 @@ type Description struct {
 	Input map[string]any
 }
 
-// Describe tells what the route does, for orbel routes.
-func (route *Route) Describe() Description {
+// describe tells what the route is and does.
+func (route *mountedRoute) describe() Description {
 	return Description{
+		Method: route.Method, Path: route.Path, Version: route.version,
 		Summary: route.summary, Handler: route.name, IsTool: route.isTool, Input: route.argumentsSchema(),
 	}
 }
