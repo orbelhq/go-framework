@@ -56,6 +56,9 @@ type Config struct {
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
 	// by default. A record logged with the context of a request carries its request_id.
 	Logger *slog.Logger
+	// AccessLogLevel is the level of the line that each request writes in the log (ACCESS_LOG_LEVEL), debug by default,
+	// which the log of a server leaves out.
+	AccessLogLevel slog.Leveler
 	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
 	RateCounter RateCounter
 }
@@ -136,8 +139,8 @@ func isPort(port string) bool {
 	return err == nil && number >= 0 && number <= math.MaxUint16
 }
 
-// readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, LOG_LEVEL,
-// TRUSTED_PROXIES, the database, the sessions and the timeouts.
+// readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, the levels
+// of the log, TRUSTED_PROXIES, the database, the sessions and the timeouts.
 func (c *Config) readChecked(env config.Env) error {
 	steps := []func(env config.Env) error{
 		c.readDebug, c.readLogger, c.readProxies, c.readPool, c.readSessions, c.readTimeouts,
@@ -164,13 +167,13 @@ func (c *Config) readDebug(env config.Env) error {
 	return err
 }
 
-// readLogger reads LOG_LEVEL.
+// readLogger reads LOG_LEVEL and ACCESS_LOG_LEVEL.
 func (c *Config) readLogger(env config.Env) error {
-	var err error
+	logger, err := newLogger(env.Get("LOG_LEVEL", "info"))
+	line, lineErr := parseLevel("ACCESS_LOG_LEVEL", env.Get("ACCESS_LOG_LEVEL", "debug"))
+	c.Logger, c.AccessLogLevel = logger, line
 
-	c.Logger, err = newLogger(env.Get("LOG_LEVEL", "info"))
-
-	return err
+	return cmp.Or(err, lineErr)
 }
 
 // readProxies reads TRUSTED_PROXIES.
@@ -254,6 +257,7 @@ func (c Config) withRuntimeDefaults() Config {
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
 	c.Hosts = canonicalHosts(c.Hosts)
 	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
+	c.AccessLogLevel = cmp.Or[slog.Leveler](c.AccessLogLevel, slog.LevelDebug)
 
 	return c
 }

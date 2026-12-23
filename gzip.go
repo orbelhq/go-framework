@@ -19,22 +19,21 @@ var compressible = regexp.MustCompile(`(?i)^(application/([a-z0-9.-]+\+)?json|te
 // gzipWriters keeps the writers of past responses: each one holds hundreds of KB of state.
 var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
 
-// negotiateGzip tells whether to gzip a body of that size for the client. A body that could be gzipped depends on
-// Accept-Encoding, so Vary names it.
+// negotiateGzip tells whether to gzip a body of that size for the client, from 1 KB. Vary names Accept-Encoding for a
+// shorter one too: the next version of the resource may be longer.
 func negotiateGzip(header http.Header, r *http.Request, size int) bool {
-	if !compressibleBody(header, size) {
+	if !isCompressible(header) {
 		return false
 	}
 
 	header.Add("Vary", "Accept-Encoding")
 
-	return acceptsGzip(r.Header.Get("Accept-Encoding"))
+	return size >= minGzip && acceptsGzip(r.Header.Get("Accept-Encoding"))
 }
 
-// compressibleBody tells whether a body is worth gzipping (RFC 9110 §12.5.3): a JSON or text body of 1 KB or more,
-// not encoded yet.
-func compressibleBody(header http.Header, size int) bool {
-	return size >= minGzip && header.Get("Content-Encoding") == "" &&
+// isCompressible tells whether gzip shrinks a body (RFC 9110 §12.5.3): JSON or a text, not encoded yet.
+func isCompressible(header http.Header) bool {
+	return header.Get("Content-Encoding") == "" &&
 		compressible.MatchString(header.Get("Content-Type"))
 }
 

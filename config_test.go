@@ -81,6 +81,7 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"SESSION_COOKIE", "ture", `config: SESSION_COOKIE must be true or false, not "ture"`},
 		{"SESSION_LIFETIME", "two hours", `config: SESSION_LIFETIME must be an integer, not "two hours"`},
 		{"LOG_LEVEL", "loud", `orbel: unknown LOG_LEVEL "loud": use debug, info, warn or error`},
+		{"ACCESS_LOG_LEVEL", "loud", `orbel: unknown ACCESS_LOG_LEVEL "loud": use debug, info, warn or error`},
 		{"TRUSTED_PROXIES", "proxy.local", `orbel: TRUSTED_PROXIES holds "proxy.local"`},
 		{"PORT", "http", `orbel: PORT is a number from 0 to 65535, not "http"`},
 		{"PORT", "65536", `orbel: PORT is a number from 0 to 65535, not "65536"`},

@@ -89,6 +89,19 @@ func TestTheInfoLevelLogsNoRequest(t *testing.T) {
 	}
 }
 
+func TestTheLineOfARequestHasTheLevelOfItsSetting(t *testing.T) {
+	t.Setenv("ACCESS_LOG_LEVEL", "warn")
+
+	settings := loaded(t)
+
+	var log bytes.Buffer
+
+	atLevel := func(cfg *orbel.Config) { cfg.AccessLogLevel = settings.AccessLogLevel }
+	client := orbeltest.New(t, api, logging(&log), atLevel)
+	want(t, client.Get("/health"), status(http.StatusOK))
+	holdsAll(t, log.String(), "level=WARN msg=request method=GET path=/health status=200")
+}
+
 func TestARequestIDHoldsSafeBytesOnly(t *testing.T) {
 	client := orbeltest.New(t, api)
 

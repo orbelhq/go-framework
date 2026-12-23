@@ -3,6 +3,7 @@
 package orbel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -35,6 +36,7 @@ type App struct {
 	tools       map[string]*Route
 	seeds       []Seed
 	problems    []ProblemRule
+	checks      []Check
 	throttles   int
 
 	// errs are the mistakes of the declaration, which stop the start; the API is built once it ended.
@@ -121,7 +123,7 @@ func (a *App) build() error {
 	a.isBuilt = true
 	a.entries = a.builtins()
 	a.handler = wrap(http.HandlerFunc(a.serveRoutes), a.middlewares)
-	a.access = accessLog{logger: a.config.Logger, next: a.dispatch}
+	a.access = accessLog{logger: a.config.Logger, level: a.config.AccessLogLevel.Level(), next: a.dispatch}
 
 	return errors.Join(append(a.errs, a.checkKeys())...)
 }
@@ -193,12 +195,12 @@ func (a *App) Problems(rules ...ProblemRule) {
 	a.mustDeclare("Problems")
 
 	for _, rule := range rules {
-		if err := rule.check(); err != nil {
+		if err := cmp.Or(rule.check(), rule.checkTwin(a.problems)); err != nil {
 			a.refuse("%w", err)
 		}
-	}
 
-	a.problems = append(a.problems, rules...)
+		a.problems = append(a.problems, rule)
+	}
 }
 
 // Seeds adds the seeds that orbel db seed runs, in their order.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime/debug"
+	"slices"
 
 	"github.com/orbelhq/go-framework/v2/domain"
 	"github.com/orbelhq/go-framework/v2/internal/validation"
@@ -137,6 +138,8 @@ type ProblemRule struct {
 	title   string
 	name    string
 	message func(err error) (string, bool)
+	// answers is the error or the type of errors that the rule answers.
+	answers any
 	// mistake is why no API can have the rule, empty for a right one.
 	mistake string
 }
@@ -145,6 +148,7 @@ type ProblemRule struct {
 func ProblemOf[E error](status int) ProblemRule {
 	return ProblemRule{
 		status: status, name: reflect.TypeFor[E]().String(), mistake: widthOf(reflect.TypeFor[E]()),
+		answers: reflect.TypeFor[E](),
 		message: func(err error) (string, bool) {
 			known, ok := errors.AsType[E](err)
 			if !ok {
@@ -176,7 +180,7 @@ func ProblemIs(target error, status int) ProblemRule {
 	}
 
 	return ProblemRule{
-		status: status, name: fmt.Sprintf("the error %q", target),
+		status: status, name: fmt.Sprintf("the error %q", target), answers: target,
 		message: func(err error) (string, bool) {
 			if !errors.Is(err, target) {
 				return "", false
@@ -198,6 +202,18 @@ func (rule ProblemRule) check() error {
 	}
 
 	return nil
+}
+
+// checkTwin refuses a rule that would never answer: the first one of its error does.
+func (rule ProblemRule) checkTwin(others []ProblemRule) error {
+	isTwin := func(other ProblemRule) bool { return rule.answers == other.answers }
+
+	// An error whose value cannot be compared has no twin that errors.Is would know.
+	if !reflect.ValueOf(rule.answers).Comparable() || !slices.ContainsFunc(others, isTwin) {
+		return nil
+	}
+
+	return fmt.Errorf("%s has two problems: give it one", rule.name)
 }
 
 // WithType names the problem (RFC 9457 §3.1) by a URI and a title, each empty for its default:
