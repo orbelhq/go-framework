@@ -76,6 +76,8 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 
 ### Fixed
 
+- The packages of a project test at once on MySQL: some failed with `Unknown database`, while another one emptied the
+  database of the tests.
 - Several processes that open a new SQLite file together no longer fail with `database is locked`.
 - A field with two tags, such as `query` and `json`, is always read from the path first, then the query, then the body.
 - `Accept-Version` never changes the path of a route that exists as it was sent.
