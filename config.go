@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/orbelhq/go-framework/v2/config"
@@ -115,6 +117,22 @@ func readConfig(env config.Env) (Config, error) {
 	}
 
 	return cfg, errors.Join(err, cfg.readChecked(env))
+}
+
+// listenAddress joins HOST and PORT, a port number from 0 to 65535.
+func listenAddress(host, port string) (string, error) {
+	if !isPort(port) {
+		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+	}
+
+	return net.JoinHostPort(host, port), nil
+}
+
+// isPort tells whether the text is a port number, from 0 to 65535.
+func isPort(port string) bool {
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 0 && number <= math.MaxUint16
 }
 
 // readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
