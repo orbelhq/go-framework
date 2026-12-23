@@ -6,18 +6,10 @@ import (
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/console"
 	"github.com/orbelhq/go-framework/v2/orbeltest"
 	"github.com/orbelhq/go-framework/v2/store"
 )
-
-// createKeys is the migration that Route.Idempotent documents.
-const createKeys = `CREATE TABLE idempotency_keys (
-	id VARCHAR(64) PRIMARY KEY, fingerprint VARCHAR(64) NOT NULL, owner VARCHAR(32) NOT NULL, response TEXT NOT NULL,
-	expires_at BIGINT NOT NULL
-);
-CREATE INDEX idempotency_keys_expires_at ON idempotency_keys (expires_at);
-CREATE TABLE notes (id CHAR(1) PRIMARY KEY);
-`
 
 // Note is a model that only one request can write: a second write would answer 422.
 type Note struct {
@@ -35,10 +27,20 @@ func writeOnce(app *orbel.App) {
 	}).Idempotent()})
 }
 
-func TestRequestsWithOneKeyWriteOnce(t *testing.T) {
-	inProject(t, createKeys)
+// withKeys is the API in a project whose table of the keys the console wrote.
+func withKeys(t *testing.T) *orbeltest.Client {
+	t.Helper()
+	inProject(t, "CREATE TABLE notes (id CHAR(1) PRIMARY KEY);")
 
-	api := orbeltest.New(t, writeOnce)
+	if code := console.Run(writeOnce, []string{"make", "migration", "idempotency"}); code != 0 {
+		t.Fatalf("make migration idempotency = %d, want 0", code)
+	}
+
+	return orbeltest.New(t, writeOnce)
+}
+
+func TestRequestsWithOneKeyWriteOnce(t *testing.T) {
+	api := withKeys(t)
 	send := func() int { return api.Post("/notes", nil, "Idempotency-Key", "k").Status }
 
 	expected := []int{http.StatusCreated, http.StatusConflict}

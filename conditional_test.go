@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/domain"
 	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
@@ -178,6 +180,22 @@ func TestAMistakeOfAPreconditionIsAnErrorOfTheServer(t *testing.T) {
 	want(t, broken.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), body("detail", detail))
 	want(t, broken.Post("/v1/orders/7/cancel", nil), body("detail",
 		"orbel: POST /v1/orders/{id:int}/cancel checks If-Match: declare it with .Precondition()"))
+}
+
+func TestAHandlerThatForgetsItsPreconditionIsAnErrorOfTheServer(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, serving(
+		orbel.Patch("/a", ok).Precondition(), orbel.Put("/a", ok).RequirePrecondition(),
+		orbel.Delete("/a", failing(domain.NotFound("Nothing is here."))).Precondition(),
+	), logging(&log))
+
+	for method, answer := range map[string]int{http.MethodPatch: 500, http.MethodPut: 500, http.MethodDelete: 404} {
+		want(t, client.Send(bare(t, method, "/v1/a"), "If-Match", `"3"`), status(answer))
+	}
+
+	want(t, client.Patch("/v1/a", nil), status(http.StatusOK))
+	holdsAll(t, log.String(), "orbel: PATCH /v1/a declares Precondition() but never compared If-Match")
 }
 
 func TestAPreconditionThatNoRequestCouldMeetStopsTheStart(t *testing.T) {

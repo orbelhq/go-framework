@@ -164,7 +164,7 @@ func (s *schema) readElement(value any) bool {
 // refuseEmpty gives a required text a least length, unless its schema refuses the empty text already or takes null: a
 // change then refuses what a creation does.
 func (s *schema) refuseEmpty() {
-	if s.takesAnyText() && !s.isNullable && s.least == nil {
+	if s.takesAnyText() && !s.isNullable && (s.least == nil || *s.least == 0) {
 		least := 1.0
 		s.least = &least
 	}

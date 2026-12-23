@@ -64,7 +64,7 @@ func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
 func TestARequiredTextOfADocumentIsNeverEmpty(t *testing.T) {
 	inShop(t, one)
 	file(t, "openapi.json", document(map[string]string{"/v1/tags": `{"required": ["label", "note"], "properties": {
-		"label": {"type": "string"}, "note": {"type": ["string", "null"]}, "hint": {"type": "string"}}}`}))
+		"label": {"type": "string", "minLength": 0}, "note": {"type": ["string", "null"]}, "hint": {"type": "string"}}}`}))
 	command("make api").passes(t)
 	holds(t, "internal/tags/params.go", "`json:\"label\" validate:\"required,min=1\"`",
 		"`json:\"label,omitzero\" validate:\"min=1\"`", "`json:\"note,omitzero\"`", "`json:\"hint,omitzero\"`")

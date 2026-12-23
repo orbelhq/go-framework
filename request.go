@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/v2/problem"
 	"github.com/orbelhq/go-framework/v2/store"
@@ -14,9 +15,11 @@ import (
 type Request struct {
 	*http.Request
 
-	route   *Route
-	page    store.PageRequest
-	session *Session
+	route *Route
+	// compared tells whether the handler compared If-Match.
+	compared atomic.Bool
+	page     store.PageRequest
+	session  *Session
 }
 
 // Page is the page asked by ?page=2&per_page=20 on a route that answers a store.Page: 20 entries by default, 100 at

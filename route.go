@@ -169,8 +169,8 @@ func (route *Route) MCP() *Route {
 	return route
 }
 
-// Precondition gives If-Match to the handler, which checks it with orbel.Precondition or orbel.VersionPrecondition. A
-// write that does not say so answers 412 to it: the client would believe that it was checked.
+// Precondition gives If-Match to the handler, which checks it with orbel.Precondition or orbel.VersionPrecondition: one
+// that forgets it answers 500. A write that does not say so answers 412: the client would believe that it was checked.
 func (route *Route) Precondition() *Route {
 	route.precondition = checked
 

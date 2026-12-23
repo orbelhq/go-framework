@@ -1,6 +1,10 @@
 package console_test
 
-import "testing"
+import (
+	"testing"
+
+	orbel "github.com/orbelhq/go-framework/v2"
+)
 
 const createUsers = "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);"
 
@@ -13,6 +17,47 @@ func TestMigrateAppliesAMigrationOnce(t *testing.T) {
 	command("migrate").passes(t, "^Nothing to migrate.\n$")
 	command("migrate --json").passes(t, `^{"applied":[]}`+"\n$")
 	command("migrate status --json").passes(t, `"name":"0001_create_users.sql","applied_at":"20`)
+}
+
+func TestTheTableOfTheIdempotentRoutesIsWrittenForTheDatabase(t *testing.T) {
+	for url, want := range map[string]string{
+		"sqlite:shop.sqlite": "\n    response TEXT NOT NULL\n);\nCREATE INDEX idempotency_keys_expires_at ON",
+		"mysql://localhost/shop": "\n    response MEDIUMTEXT NOT NULL,\n" +
+			"    INDEX idempotency_keys_expires_at (expires_at)\n);\n",
+	} {
+		emptyFolder(t)
+		t.Setenv("DATABASE_URL", url)
+		command("make migration idempotency").passes(t,
+			"^Created: database/migrations/0001_create_idempotency_keys.sql\nCreate its table: orbel migrate\n$")
+		holds(t, "database/migrations/0001_create_idempotency_keys.sql", "CREATE TABLE idempotency_keys (", want)
+	}
+}
+
+func TestMigrateCreatesTheTableThatTheAPINeedsToStart(t *testing.T) {
+	emptyFolder(t)
+
+	once := func(app *orbel.App) { app.Routes(orbel.Routes{orbel.Post("/pay", show).Idempotent()}) }
+
+	command("routes").on(once).fails(t, 1, "POST /pay is Idempotent", "orbel make migration idempotency")
+	command("make migration idempotency").on(once).passes(t)
+	command("make migration idempotency").on(once).fails(t, 1, "0001_create_idempotency_keys.sql exists already")
+	command("migrate").on(once).passes(t, "^Applied: 0001_create_idempotency_keys.sql\n$")
+	command("migrate status").on(once).passes(t, "0001_create_idempotency_keys.sql  20")
+	command("routes").on(once).passes(t, "/pay")
+}
+
+func TestATableOfTheIdempotentRoutesThatCannotBeWrittenIsAnError(t *testing.T) {
+	emptyFolder(t)
+	file(t, "database/migrations", "")
+	command("make migration idempotency").fails(t, 1, "database/migrations")
+
+	for _, line := range []string{"make migration idempotency", "migrate", "migrate status"} {
+		t.Setenv("DATABASE_URL", "oracle:x")
+		command(line).fails(t, 1, "DATABASE_URL")
+		t.Setenv("PORT", "x")
+		command(line).fails(t, 1, "PORT")
+		t.Setenv("PORT", "80")
+	}
 }
 
 func TestMigrationsThatCannotBeListedAreAnError(t *testing.T) {

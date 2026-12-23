@@ -198,7 +198,19 @@ func (r *Request) checksVersion() error {
 	return nil
 }
 
+// checkCompared is the mistake of a handler that never compared the If-Match of a route which declares it: the client
+// would believe that nobody else changed the resource.
+func (r *Request) checkCompared() error {
+	if r.route.precondition == unchecked || r.Header.Get("If-Match") == "" || r.compared.Load() {
+		return nil
+	}
+
+	return fmt.Errorf("orbel: %s declares Precondition() but never compared If-Match", r.route)
+}
+
 func (r *Request) compareTag(tag string) error {
+	r.compared.Store(true)
+
 	return cmp.Or(r.checksVersion(), compareTags(r.Header.Get("If-Match"), r.Header.Get("If-None-Match"), tag))
 }
 

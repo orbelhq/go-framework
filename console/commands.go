@@ -86,12 +86,11 @@ func storageCommands() []command {
 			run: runCachePrune, needsApp: true},
 		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.Seeds(...)", run: runSeed,
 			needsApp: true},
-		{name: "make migration", description: "Create the next migration of database/migrations: make migration create_posts",
+		{name: "make migration", description: "Create the next migration of database/migrations: make migration " +
+			"create_posts, or idempotency for the table of the Idempotent routes",
 			run: runMakeMigration},
-		{name: "migrate", description: "Apply the migrations of database/migrations not applied yet", run: runMigrate,
-			needsApp: true},
-		{name: "migrate status", description: "List the migrations, with when each was applied", run: runMigrateStatus,
-			needsApp: true},
+		{name: "migrate", description: "Apply the migrations of database/migrations not applied yet", run: runMigrate},
+		{name: "migrate status", description: "List the migrations, with when each was applied", run: runMigrateStatus},
 	}
 }
 

@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -158,7 +159,7 @@ func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error
 // run calls the handler with its checked input.
 func (a *App) run(r *Request, in reflect.Value) (*representation, error) {
 	answer, err := r.route.handler(r, in)
-	if err != nil {
+	if err := cmp.Or(err, r.checkCompared()); err != nil {
 		return nil, err
 	}
 
