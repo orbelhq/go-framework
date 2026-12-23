@@ -78,3 +78,47 @@ func positive(value string, fallback int) int {
 
 	return number
 }
+
+// precondition is what a route does of If-Match.
+type precondition int
+
+const (
+	// unchecked refuses it with 412: a client that sends it would believe that it was checked.
+	unchecked precondition = iota
+	// checked gives it to the handler.
+	checked
+	// required is checked, and answers 428 to a request without it (RFC 6585 §3).
+	required
+)
+
+// refuseIfMatch answers a write that sends If-Match, or not, against what its route does of it.
+func (route *Route) refuseIfMatch(r *http.Request) error {
+	switch {
+	case isReadMethod(r.Method):
+		return nil
+	case r.Header.Get("If-Match") == "":
+		return route.precondition.refuseWithout()
+	}
+
+	return route.precondition.refuseWith()
+}
+
+// refuseWithout is the 428 of a route that needs If-Match.
+func (p precondition) refuseWithout() error {
+	if p != required {
+		return nil
+	}
+
+	return problem.New(http.StatusPreconditionRequired,
+		"Send If-Match with the ETag that a GET of the resource gives.")
+}
+
+// refuseWith is the 412 of a route that does not check If-Match.
+func (p precondition) refuseWith() error {
+	if p != unchecked {
+		return nil
+	}
+
+	return problem.New(http.StatusPreconditionFailed,
+		"This route does not check If-Match: send the request without it.")
+}

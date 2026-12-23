@@ -174,9 +174,11 @@ func TestARequiredPreconditionAnswers428WithoutIfMatch(t *testing.T) {
 
 func TestAMistakeOfAPreconditionIsAnErrorOfTheServer(t *testing.T) {
 	broken := orbeltest.New(t, ordersAt("a b"), inDebug)
-	detail := `orbel: the version "a b" is not printable ASCII without a space nor a quote`
+	detail := `orbel: the version "a b" holds a space, a quote or no ASCII, or ends with -gzip`
 
 	want(t, broken.Get("/v1/orders/7"), status(http.StatusInternalServerError), body("detail", detail))
+	want(t, orbeltest.New(t, ordersAt("a-gzip"), inDebug).Get("/v1/orders/7"),
+		body("detail", `orbel: the version "a-gzip" holds a space, a quote or no ASCII, or ends with -gzip`))
 	want(t, broken.Post("/v1/orders/7/pay", nil, "If-Match", `"3"`), body("detail", detail))
 	want(t, broken.Post("/v1/orders/7/cancel", nil), body("detail",
 		"orbel: POST /v1/orders/{id:int}/cancel checks If-Match: declare it with .Precondition()"))
@@ -202,4 +204,52 @@ func TestAPreconditionThatNoRequestCouldMeetStopsTheStart(t *testing.T) {
 	holdsAll(t, refusal(t, serving(orbel.Get("/a", ok).Precondition())), "GET /v1/a: only a write checks If-Match")
 	holdsAll(t, refusal(t, serving(orbel.Post("/a", ok).RequirePrecondition().MCP())),
 		"POST /v1/a: an AI agent sends no If-Match")
+}
+
+// expecting is an API whose use case compares the version that the client saw with 3, or "a" for a text.
+func expecting(app *orbel.App) {
+	app.Problems(orbel.ProblemIs(errStale, http.StatusPreconditionFailed))
+	app.Routes(orbel.Routes{
+		orbel.Patch("/numbers", expectVersion(3)).Precondition(), orbel.Patch("/texts", expectVersion("a")).Precondition(),
+		orbel.Patch("/undeclared", expectVersion(3)),
+	})
+}
+
+// expectVersion is a handler whose use case refuses another version than the current one.
+func expectVersion[Version int | string](current Version) orbel.HandlerFunc[orbel.None, orbel.JSON] {
+	return func(r *orbel.Request, _ orbel.None) (orbel.JSON, error) {
+		seen, sent, err := orbel.IfMatchVersion[Version](r)
+		if err == nil && sent && seen != current {
+			err = fmt.Errorf("pay: %w", errStale)
+		}
+
+		return orbel.JSON{"sent": sent}, err
+	}
+}
+
+func TestAUseCaseComparesTheVersionOfIfMatchItself(t *testing.T) {
+	client := orbeltest.New(t, expecting)
+
+	want(t, client.Patch("/numbers", nil, "If-Match", `"3"`), status(http.StatusOK), body("data.sent", true))
+	want(t, client.Patch("/numbers", nil, "If-Match", `"3-gzip"`), status(http.StatusOK), body("data.sent", true))
+	want(t, client.Patch("/numbers", nil, "If-Match", "*"), status(http.StatusOK), body("data.sent", false))
+	want(t, client.Patch("/numbers", nil), status(http.StatusOK), body("data.sent", false))
+	want(t, client.Patch("/numbers", nil, "If-Match", `"2"`), status(http.StatusPreconditionFailed),
+		body("detail", "the order has changed"))
+	want(t, client.Patch("/texts", nil, "If-Match", `"a"`), status(http.StatusOK), body("data.sent", true))
+	want(t, client.Patch("/texts", nil, "If-Match", `"b"`), status(http.StatusPreconditionFailed))
+}
+
+func TestAnIfMatchThatNamesNoVersionIsRefused(t *testing.T) {
+	client := orbeltest.New(t, expecting, inDebug)
+
+	for _, tag := range []string{`"x"`, `"03"`, `W/"3"`, "3"} {
+		want(t, client.Patch("/numbers", nil, "If-Match", tag), status(http.StatusPreconditionFailed),
+			body("detail", "If-Match does not name the current version of the resource: read it again, then retry."))
+	}
+
+	want(t, client.Patch("/numbers", nil, "If-Match", `"2", "3"`), status(http.StatusBadRequest),
+		body("detail", "Send one ETag in If-Match: this route compares one version."))
+	want(t, client.Patch("/undeclared", nil), status(http.StatusInternalServerError),
+		body("detail", "orbel: PATCH /undeclared checks If-Match: declare it with .Precondition()"))
 }

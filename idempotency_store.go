@@ -29,6 +29,8 @@ type idempotencyKeys struct {
 // keptRow is a row of the table.
 type keptRow struct {
 	fingerprint, owner, response string
+	// expiresAt is when the row stops counting, in Unix seconds: the end of the lease while the request runs.
+	expiresAt int64
 }
 
 // claim takes the key for the attempt, or gives the answer that it already got: nil when the attempt has the key. The
@@ -51,14 +53,14 @@ func (k *idempotencyKeys) claim(ctx context.Context, current attempt) (*represen
 func (row *keptRow) answer(current attempt) (*representation, error) {
 	switch {
 	case row == nil:
-		return nil, stillRuns()
+		return nil, stillRuns(time.Second)
 	case row.owner == current.owner:
 		return nil, nil
 	case row.fingerprint != current.fingerprint:
 		return nil, problem.New(http.StatusUnprocessableEntity,
 			"This Idempotency-Key came with another request: send a new one.")
 	case row.response == "":
-		return nil, stillRuns()
+		return nil, stillRuns(time.Until(time.Unix(row.expiresAt, 0)))
 	}
 
 	kept := &representation{}
@@ -66,10 +68,11 @@ func (row *keptRow) answer(current attempt) (*representation, error) {
 	return kept, json.Unmarshal([]byte(row.response), kept)
 }
 
-// stillRuns is the 409 of a key that another attempt has.
-func stillRuns() error {
+// stillRuns is the 409 of a key that another attempt has, for what is left of its lease.
+func stillRuns(left time.Duration) error {
 	return problem.New(http.StatusConflict,
-		"The first request with this Idempotency-Key still runs. Try again in a moment.").WithHeader("Retry-After", "1")
+		"The first request with this Idempotency-Key still runs. Try again in a moment.").
+		WithHeader("Retry-After", wholeSeconds(max(left, time.Second)))
 }
 
 // work is what an attempt does once, with the context of its transaction.
@@ -137,11 +140,12 @@ func (k *idempotencyKeys) deleteExpired(ctx context.Context) error {
 
 // row reads the row of a key, nil without one that has not expired.
 func (k *idempotencyKeys) row(ctx context.Context, id string) (*keptRow, error) {
-	statement := k.statement("SELECT fingerprint, owner, response FROM idempotency_keys WHERE id = ? AND expires_at > ?")
+	statement := k.statement("SELECT fingerprint, owner, response, expires_at FROM idempotency_keys " +
+		"WHERE id = ? AND expires_at > ?")
 	row := &keptRow{}
 
 	err := k.storage.Connection(ctx).QueryRowContext(ctx, statement, id, time.Now().Unix()).
-		Scan(&row.fingerprint, &row.owner, &row.response)
+		Scan(&row.fingerprint, &row.owner, &row.response, &row.expiresAt)
 	if err != nil {
 		return nil, ignoreNoRow(err)
 	}
@@ -182,7 +186,7 @@ func (k *idempotencyKeys) hold(ctx context.Context, current attempt) error {
 	held, err := k.run(ctx, "UPDATE idempotency_keys SET expires_at = expires_at + 1 WHERE id = ? AND owner = ?",
 		current.id, current.owner)
 	if err == nil && held != 1 {
-		return stillRuns()
+		return stillRuns(time.Second)
 	}
 
 	return err

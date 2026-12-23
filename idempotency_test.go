@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,6 +22,9 @@ const createKeys = "CREATE TABLE idempotency_keys (id VARCHAR(64) PRIMARY KEY, f
 
 // firstKey is the header of a key, as the draft writes it.
 var firstKey = []string{"Idempotency-Key", `"8e03978e-40d5-43e8-bc93-6894a57f9324"`}
+
+// replayed is the header of an answer that the key already got.
+const replayed = "Idempotent-Replayed"
 
 type note struct {
 	ID    int    `json:"id"`
@@ -118,8 +122,11 @@ func TestTheSameRequestGetsTheFirstAnswerAndWritesOnce(t *testing.T) {
 
 	for _, key := range []string{firstKey[1], "8e03978e-40d5-43e8-bc93-6894a57f9324"} {
 		want(t, client.Post("/notes", orbel.JSON{"title": "a"}, "Idempotency-Key", key), status(first.Status),
-			header("X-Why", "a"), header("Content-Type", "application/json"), body("data", jsonPath(t, first, "data")))
+			header(replayed, "true"), header("X-Why", "a"), header("Content-Type", "application/json"),
+			body("data", jsonPath(t, first, "data")))
 	}
+
+	want(t, first, values(replayed))
 
 	if got := rows(); got != [2]int{1, 1} || first.Status != http.StatusCreated {
 		t.Errorf("first = %d, notes and keys = %v, want 201 and one of each", first.Status, got)
@@ -169,8 +176,14 @@ func TestTheSameRequestIsRefusedWhileTheFirstOneRuns(t *testing.T) {
 	var client *orbeltest.Client
 
 	client, rows := notes(t, func(*orbel.Request) (int, error) {
-		want(t, client.Post("/notes", nil, firstKey...), status(http.StatusConflict), header("Retry-After", "1"),
+		refused := client.Post("/notes", nil, firstKey...)
+		want(t, refused, status(http.StatusConflict),
 			body("detail", "The first request with this Idempotency-Key still runs. Try again in a moment."))
+
+		// What is left of the lease of a minute.
+		if wait, err := strconv.Atoi(refused.Header.Get("Retry-After")); err != nil || wait < 50 || wait > 60 {
+			t.Errorf("Retry-After = %d, %v, want about 60", wait, err)
+		}
 
 		return 0, nil
 	})

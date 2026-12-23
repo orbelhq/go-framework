@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -102,9 +103,6 @@ func namesTag(candidate, tag, gzipped string) bool {
 	return candidate == "*" || candidate == tag || candidate == gzipped
 }
 
-// representationHeaders describe a body, which a 304 does not send (RFC 9110 §15.4.5).
-var representationHeaders = []string{"Content-Type", "Content-Language"}
-
 // shownTag is the ETag of the body as it is sent: its gzip tag when it is gzipped.
 func shownTag(tag string, isGzipped bool) string {
 	if isGzipped {
@@ -112,15 +110,6 @@ func shownTag(tag string, isGzipped bool) string {
 	}
 
 	return tag
-}
-
-// writeNotModified answers 304 with the headers of the response, but none that describes a body.
-func writeNotModified(w http.ResponseWriter) {
-	for _, name := range representationHeaders {
-		w.Header().Del(name)
-	}
-
-	w.WriteHeader(http.StatusNotModified)
 }
 
 // Precondition checks the If-Match and the If-None-Match of a request against the row that a write changes, as a GET
@@ -164,8 +153,72 @@ func VersionPrecondition[Version int | string](r *Request) func(version Version)
 	}
 }
 
+// IfMatchVersion is the version that the client saw, for a use case that compares it itself and refuses with an error
+// of its own domain:
+//
+//	expected, sent, err := orbel.IfMatchVersion[int](r)
+//	if err != nil {
+//		return Response{}, err
+//	}
+//
+// sent is false without If-Match, and for If-Match: *, which any version matches. The error is a 412 for a tag that no
+// version has, and a 400 for a list of versions, which a use case cannot compare as one. The route declares
+// .Precondition(), and its response is Versioned.
+func IfMatchVersion[Version int | string](r *Request) (version Version, sent bool, err error) {
+	r.compared.Store(true)
+
+	header := r.Header.Get("If-Match")
+	if err := r.checksVersion(); err != nil || header == "" {
+		return version, false, err
+	}
+
+	tag, err := onlyTag(entityTags(header))
+	if err != nil || tag == "*" {
+		return version, false, err
+	}
+
+	version, err = versionOf[Version](tag)
+
+	return version, err == nil, err
+}
+
+// onlyTag is the tag of an If-Match that names one. A weak tag never matches (RFC 9110 §13.1.1).
+func onlyTag(tags []listedTag) (string, error) {
+	if len(tags) > 1 {
+		return "", problem.New(http.StatusBadRequest, "Send one ETag in If-Match: this route compares one version.")
+	}
+
+	if len(tags) == 0 || tags[0].weak {
+		return "", staleVersion()
+	}
+
+	return tags[0].value, nil
+}
+
+// versionOf is the version that a tag names, gzipped or not: a 412 when no version is written so.
+func versionOf[Version int | string](tag string) (version Version, err error) {
+	text := strings.TrimSuffix(strings.Trim(tag, `"`), "-gzip")
+
+	switch read := any(&version).(type) {
+	case *int:
+		*read, _ = strconv.Atoi(text)
+	case *string:
+		*read = text
+	}
+
+	if fmt.Sprint(version) != text {
+		return version, staleVersion()
+	}
+
+	return version, nil
+}
+
 // Versioned is a response whose resource has a version of its own: its ETag is this version, "3", and not the hash of
 // its JSON. A field tagged json:"-" keeps the version out of the JSON.
+//
+// The tag is then as strong as the version: a release that writes other JSON for the same version keeps the tag, and a
+// client that sends it in If-None-Match gets 304 until the resource changes. Raise the versions in a migration when the
+// clients must read the new JSON at once.
 type Versioned interface {
 	ResourceVersion() string
 }
@@ -179,10 +232,12 @@ func resourceTag(shown any, content []byte) (string, error) {
 	return entityTag(content), nil
 }
 
-// versionTag is the ETag of a version, which holds what a tag may: printable ASCII without a space nor a quote.
+// versionTag is the ETag of a version, which holds what a tag may: printable ASCII without a space nor a quote. The end
+// "-gzip" is that of the tag of a compressed answer.
 func versionTag(version string) (string, error) {
-	if strings.ContainsFunc(version, func(r rune) bool { return r <= ' ' || r == '"' || r > '~' }) {
-		return "", fmt.Errorf("orbel: the version %q is not printable ASCII without a space nor a quote", version)
+	isRefused := strings.ContainsFunc(version, func(r rune) bool { return r <= ' ' || r == '"' || r > '~' })
+	if isRefused || strings.HasSuffix(version, "-gzip") {
+		return "", fmt.Errorf("orbel: the version %q holds a space, a quote or no ASCII, or ends with -gzip", version)
 	}
 
 	return `"` + version + `"`, nil
@@ -214,55 +269,10 @@ func (r *Request) compareTag(tag string) error {
 	return cmp.Or(r.checksVersion(), compareTags(r.Header.Get("If-Match"), r.Header.Get("If-None-Match"), tag))
 }
 
-// precondition is what a route does of If-Match.
-type precondition int
-
-const (
-	// unchecked refuses it with 412: a client that sends it would believe that it was checked.
-	unchecked precondition = iota
-	// checked gives it to the handler.
-	checked
-	// required is checked, and answers 428 to a request without it (RFC 6585 §3).
-	required
-)
-
-// refuseIfMatch answers a write that sends If-Match, or not, against what its route does of it.
-func (route *Route) refuseIfMatch(r *http.Request) error {
-	switch {
-	case isReadMethod(r.Method):
-		return nil
-	case r.Header.Get("If-Match") == "":
-		return route.precondition.refuseWithout()
-	}
-
-	return route.precondition.refuseWith()
-}
-
-// refuseWithout is the 428 of a route that needs If-Match.
-func (p precondition) refuseWithout() error {
-	if p != required {
-		return nil
-	}
-
-	return problem.New(http.StatusPreconditionRequired,
-		"Send If-Match with the ETag that a GET of the resource gives.")
-}
-
-// refuseWith is the 412 of a route that does not check If-Match.
-func (p precondition) refuseWith() error {
-	if p != unchecked {
-		return nil
-	}
-
-	return problem.New(http.StatusPreconditionFailed,
-		"This route does not check If-Match: send the request without it.")
-}
-
 // compareTags is the 412 of a write whose If-Match does not name the tag of the resource, or whose If-None-Match does.
 func compareTags(ifMatch, ifNoneMatch, tag string) error {
 	if ifMatch != "" && !matchesTag(ifMatch, tag, true) {
-		return problem.New(http.StatusPreconditionFailed,
-			"If-Match does not name the current version of the resource: read it again, then retry.")
+		return staleVersion()
 	}
 
 	if matchesTag(ifNoneMatch, tag, false) {
@@ -271,4 +281,10 @@ func compareTags(ifMatch, ifNoneMatch, tag string) error {
 	}
 
 	return nil
+}
+
+// staleVersion is the 412 of an If-Match that does not name the resource as it is.
+func staleVersion() error {
+	return problem.New(http.StatusPreconditionFailed,
+		"If-Match does not name the current version of the resource: read it again, then retry.")
 }

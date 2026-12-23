@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -156,4 +157,15 @@ func requiredName(field reflect.StructField, name string) []string {
 	}
 
 	return []string{name}
+}
+
+// notWord is what the name of an operation cannot hold.
+var notWord = regexp.MustCompile(`[^a-z0-9]+`)
+
+// operationName is the name of the route in the OpenAPI document and as a tool: get_v1_users_id for GET
+// /v1/users/{id:int}.
+func (route *Route) operationName() string {
+	name := strings.ToLower(route.Method + publicPath(route.segments))
+
+	return strings.Trim(notWord.ReplaceAllString(name, "_"), "_")
 }

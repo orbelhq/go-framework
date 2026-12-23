@@ -87,6 +87,18 @@ func TestErrorsAreProblemDetails(t *testing.T) {
 	want(t, client.Get("/v1/panic"), status(500), body("detail", nil), header("X-Content-Type-Options", "nosniff"))
 }
 
+func TestAProblemNamesTheRequestThatGotIt(t *testing.T) {
+	client := orbeltest.New(t, serving(
+		orbel.Get("/taken", failing(problem.New(http.StatusConflict, "Taken."))),
+		orbel.Get("/own", failing(problem.New(http.StatusConflict, "Taken.").WithExtension("instance", "/orders/7"))),
+		orbel.Get("/odd", failing(problem.New(http.StatusConflict, "Taken.").WithExtension("odd", make(chan int)))),
+	))
+
+	want(t, client.Get("/v1/taken", "X-Request-Id", "abc"), body("instance", "urn:orbel:request:abc"))
+	want(t, client.Get("/v1/own", "X-Request-Id", "abc"), body("instance", "/orders/7"))
+	want(t, client.Get("/v1/odd", "X-Request-Id", "abc"), status(500), body("instance", "urn:orbel:request:abc"))
+}
+
 func TestDebugShowsTheMessageOfAnInternalErrorAndLogsTheStackOfAPanic(t *testing.T) {
 	var log bytes.Buffer
 

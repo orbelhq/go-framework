@@ -46,9 +46,21 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   `ProblemOf[error]`, which would show every internal error, stops the start.
 - `orbel make migration idempotency` writes the table that the Idempotent routes need, for the database of the project.
   Without it, the API does not start: `GET /ready` answered `200` and each request `500`.
+- `orbel.IfMatchVersion[int](r)` gives the version of `If-Match` to a use case that compares it itself, and refuses with
+  an error of its own domain.
+- `Route.Cache(time.Hour)` lets a client use the answer of a `GET` without asking again; the answer to a signed-in request
+  stays private. `orbel.Accepted[T]` answers `202`, with a `Location` and a `Retry-After`, and `Created` takes a
+  `Location` that is not under the path of the request.
+- `app.Handle("GET", "/metrics", handler)` mounts a standard `http.Handler` inside the middlewares and the graceful stop
+  of the API: metrics, `pprof`, or a webhook that signs the bytes of its body.
+- `Config.Timeouts` sets the four timeouts of the server and the time that the requests in flight get when it stops, also
+  read from `READ_HEADER_TIMEOUT`, `READ_TIMEOUT`, `WRITE_TIMEOUT`, `IDLE_TIMEOUT` and `SHUTDOWN_TIMEOUT`, in seconds. The
+  defaults stay. The log has a line `shutting down` when the server starts to stop.
+- A problem document has its `instance`, `urn:orbel:request:<id>`, the `request_id` of the log.
 - **Experimental:** `Route.Idempotent()` runs a `POST` or a `PATCH` once per `Idempotency-Key`, whose answer is kept in the
   transaction of its writes for `IDEMPOTENCY_LIFETIME` seconds, a day by default. A missing key answers `400`, a request
-  that still runs `409`, a key that came with another request `422`; a `5xx` is never kept. `orbel.WithActor` tells the
+  that still runs `409`, whose `Retry-After` is what is left of its lease, a key that came with another request `422`; a `5xx` is never kept. An answer sent again says
+  `Idempotent-Replayed: true`. `orbel.WithActor` tells the
   clients apart when they do not use the sessions of Orbel.
 - `orbel cache prune` and `app.Prune(ctx)` delete the expired entries of the cache and the expired idempotency keys. A
   running API does it every hour.
@@ -116,6 +128,11 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 
 ### Fixed
 
+- A client that leaves before its answer is no longer an error of the server: the line is at the debug level, and the
+  access log shows `499`, where it counted a `500`. A panic is still an error.
+- `POST /health` and `POST /ready` answer `405` with `Allow: GET, HEAD`, where they answered `404`.
+- `store.NewTable` of a struct that is no model is an error of `orbel.New`, where the program panicked.
+- The answer to a `HEAD` has the `Content-Length` of the `GET`.
 - An empty text in a body, JSON or a form, is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
   stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
   query string, `?name=` is still no value. `orbel make api` gives `min=1` to a required text without a `minLength`, and

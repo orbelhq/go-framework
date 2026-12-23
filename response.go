@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -26,9 +27,6 @@ func envelope(value any) map[string]any {
 	return map[string]any{"data": value}
 }
 
-// unencodable is the body of a 500 for a value that encoding/json cannot encode.
-const unencodable = `{"type":"about:blank","title":"Internal Server Error","status":500}`
-
 // writeJSON writes the value as application/json, with the status 200.
 func (a *App) writeJSON(w http.ResponseWriter, r *http.Request, value any) {
 	a.write(w, r, document{status: http.StatusOK, media: "application/json", value: value})
@@ -40,7 +38,9 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, answer document) {
 	content, err := json.Marshal(answer.value)
 	if err != nil {
 		a.config.Logger.ErrorContext(r.Context(), "unencodable response", slog.Any("error", err))
-		answer, content = document{status: http.StatusInternalServerError, media: problem.MediaType}, []byte(unencodable)
+		answer = document{status: http.StatusInternalServerError, media: problem.MediaType}
+		// A title, a status and the id of the request always encode.
+		content, _ = json.Marshal(problemDocument(r, problem.New(answer.status, "")))
 	}
 
 	w.Header().Set("Content-Type", answer.media)
@@ -49,8 +49,7 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, answer document) {
 		content = compress(w.Header(), content)
 	}
 
-	w.WriteHeader(answer.status)
-	_, _ = w.Write(content)
+	(&representation{Status: answer.status}).writeBody(w, r, content)
 }
 
 // representation is the answer of a handler as it goes to the client, or in the database for an Idempotent route.
@@ -127,8 +126,12 @@ func (shown *representation) writeContent(w http.ResponseWriter, r *http.Request
 	shown.writeBody(w, r, content)
 }
 
-// writeBody writes the status and the content, which a HEAD does not get.
+// writeBody writes the status and the content, of which a HEAD gets the length only.
 func (shown *representation) writeBody(w http.ResponseWriter, r *http.Request, content []byte) {
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Length", strconv.Itoa(len(content)))
+	}
+
 	w.WriteHeader(shown.Status)
 
 	if r.Method != http.MethodHead {
@@ -140,4 +143,16 @@ func (shown *representation) writeBody(w http.ResponseWriter, r *http.Request, c
 func (shown *representation) isKnown(r *http.Request) bool {
 	return shown.Tag != "" && shown.Status == http.StatusOK && isReadMethod(r.Method) &&
 		matchesTag(r.Header.Get("If-None-Match"), strings.TrimPrefix(shown.Tag, "W/"), false)
+}
+
+// representationHeaders describe a body, which a 304 does not send (RFC 9110 §15.4.5).
+var representationHeaders = []string{"Content-Type", "Content-Language"}
+
+// writeNotModified answers 304 with the headers of the response, but none that describes a body.
+func writeNotModified(w http.ResponseWriter) {
+	for _, name := range representationHeaders {
+		w.Header().Del(name)
+	}
+
+	w.WriteHeader(http.StatusNotModified)
 }

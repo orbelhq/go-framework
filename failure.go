@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -41,11 +42,18 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 
 // writeError renders the error as a problem document (RFC 9457): a *problem.Error as it is, a refusal of the domain
 // with its status, an error of the project as its rule says. A database that cannot answer is a 503. Any other error is
-// a 500: it is logged, and its message only reaches the client in debug.
+// a 500: it is logged, and its message only reaches the client in debug. Once the client left, only a panic is an error
+// of the server: see abandon.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	known := complete(cmp.Or(problemOf(err), a.ruled(err), a.outageOf(err), a.internal(err)), w.Header())
 
 	if known.Status >= http.StatusInternalServerError {
+		if isAbandoned(r, err) {
+			a.abandon(w, r, err)
+
+			return
+		}
+
 		a.logInternal(r, cmp.Or(known.Cause, error(known)))
 	}
 
@@ -55,7 +63,42 @@ func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
-	a.write(w, r, document{status: known.Status, media: problem.MediaType, value: known.Document()})
+	a.write(w, r, document{status: known.Status, media: problem.MediaType, value: problemDocument(r, known)})
+}
+
+// statusClientClosedRequest is the status that the access log shows for a request whose client left before its answer,
+// as proxies write it: no one receives it.
+const statusClientClosedRequest = 499
+
+// isAbandoned tells whether the request failed because its client left, or because the server stops: its context was
+// cancelled. A panic is a mistake of the code all the same.
+func isAbandoned(r *http.Request, err error) bool {
+	_, isPanic := errors.AsType[*panicError](err)
+
+	return !isPanic && errors.Is(r.Context().Err(), context.Canceled)
+}
+
+// abandon ends a request that nobody waits for: it is no error of the server, and is logged at the debug level.
+func (a *App) abandon(w http.ResponseWriter, r *http.Request, err error) {
+	a.config.Logger.LogAttrs(r.Context(), slog.LevelDebug, "request cancelled", slog.Any("error", err),
+		slog.String("method", r.Method), slog.String("path", r.URL.Path))
+	w.WriteHeader(statusClientClosedRequest)
+}
+
+// problemDocument is the problem as this request gets it: its instance is the id of the request, that the log has too,
+// unless the problem names its own in an extension.
+func problemDocument(r *http.Request, known *problem.Error) map[string]any {
+	content := known.Document()
+	if content["instance"] == nil {
+		content["instance"] = instanceOf(requestID(r))
+	}
+
+	return content
+}
+
+// instanceOf is the URI of the problem that a request got (RFC 9457 §3.1.5).
+func instanceOf(id string) string {
+	return "urn:orbel:request:" + id
 }
 
 // internal is the 500 of an error that no client may know, whose message is shown in debug.

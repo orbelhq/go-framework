@@ -84,6 +84,18 @@ func (a *App) serveRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.serveMissing(w, r)
+}
+
+// serveMissing answers a request that no route takes: 404, or what a method that is not GET gets from an entry point of
+// the framework, such as POST /health.
+func (a *App) serveMissing(w http.ResponseWriter, r *http.Request) {
+	if a.entries[r.URL.Path] != nil {
+		a.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead})
+
+		return
+	}
+
 	a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
 }
 
@@ -96,7 +108,12 @@ func (a *App) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
 		return
 	}
 
-	w.Header().Set("Allow", strings.Join(end.allow(), ", "))
+	a.refuseMethod(w, r, end.allow())
+}
+
+// refuseMethod answers a method that a path does not take with those that it does: 204 to OPTIONS, 405 to another.
+func (a *App) refuseMethod(w http.ResponseWriter, r *http.Request, allowed []string) {
+	w.Header().Set("Allow", strings.Join(allowed, ", "))
 
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
@@ -122,14 +139,18 @@ func (route *Route) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle is the handler of the route, inside its middlewares.
-func (a *App) handle(route *Route) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func (a *App) handle(route *Route) http.Handler {
+	if route.raw != nil {
+		return route.raw
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer removeFiles(r)
 
 		if err := a.answer(w, r, route); err != nil {
 			a.writeError(w, r, err)
 		}
-	}
+	})
 }
 
 // answer checks the session, then the page and the input of the request, calls the handler and writes its answer.
@@ -163,6 +184,7 @@ func (a *App) run(r *Request, in reflect.Value) (*representation, error) {
 		return nil, err
 	}
 
+	answer.header = r.route.cached(answer)
 	answer.isResource = a.showsResource(r.Request, r.route, answer)
 
 	return answer.representation()

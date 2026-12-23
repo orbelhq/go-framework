@@ -19,18 +19,27 @@ type model struct {
 
 var camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
 
+// ModelError is what NewTable panics with for a struct that is not a model: orbel.New returns it.
+type ModelError struct {
+	message string
+}
+
+func (e *ModelError) Error() string {
+	return e.message
+}
+
 // modelOf reads a model, whose id is of the type of the key, or panics: a mistake of the code stops the start.
 func modelOf(kind, key reflect.Type) model {
 	table := noun.Plural(strings.ToLower(camelBoundary.ReplaceAllString(kind.Name(), "${1}_${2}")))
 
 	columns, err := columnsOf(kind)
 	if err != nil {
-		panic(err.Error())
+		panic(&ModelError{err.Error()})
 	}
 
 	read := model{name: kind.Name(), table: table, columns: columns}
 	if err := read.check(kind, key); err != nil {
-		panic(err.Error())
+		panic(&ModelError{err.Error()})
 	}
 
 	return read

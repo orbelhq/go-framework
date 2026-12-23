@@ -156,7 +156,7 @@ func TestTheHeadersOfAResponseAddToTheListsOfTheMiddlewares(t *testing.T) {
 		values("Cache-Control", "no-store"),
 		values("Link", `</docs>; rel="deprecation"`, `</v1/exposed?page=2>; rel="next"`),
 		values("Access-Control-Expose-Headers", "Location, ETag, Link, Deprecation, Sunset, Retry-After, "+
-			"RateLimit, RateLimit-Policy, X-Request-Id", "X-Total-Count"))
+			"RateLimit, RateLimit-Policy, X-Request-Id, Idempotent-Replayed", "X-Total-Count"))
 
 	// The values of set-cookie and Set-Cookie are those of one header, in the order of no name.
 	if cookies := slices.Sorted(slices.Values(res.Header.Values("Set-Cookie"))); !slices.Equal(cookies,

@@ -21,7 +21,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
                                        request at the debug level (accesslog.go),
                                        default headers (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
   1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not
-                                       (probes.go); the entry points are one table by path
+                                       (probes.go); the entry points are one table by path; another method gets a 405
+                                       at step 5, unless a route of the project takes it
   2. the Host of the request        → 421 unless it is this computer or one of APP_HOSTS (hosts.go): always in debug,
                                        with APP_HOSTS only otherwise; no DNS rebinding
      GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
@@ -50,9 +51,10 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
  10. call the handler               → (output, error); orbel.Precondition (conditional.go) gives If-Match and
                                        If-None-Match to the write of the table, which compares them with the row it
                                        holds (412), and orbel.VersionPrecondition to a use case, which
-                                       compares them with the version of an aggregate; a handler that compared no
+                                       compares them with the version of an aggregate, which
+                                       orbel.IfMatchVersion gives to one that compares by itself; a handler that compared no
                                        If-Match on a route that declares it is a logged 500
- 11. write the output (output.go,   → a Response as it says, 201 + Location for Created, 204 for None, 200 otherwise,
+ 11. write the output (output.go,   → a Response as it says, 201 + Location for Created, 202 for Accepted, 204 for None, 200 otherwise,
      response.go)                      in {"data": ...}; a Set-Cookie makes it no-store; a value that JSON cannot encode
                                        is a logged 500; what shows a resource, a GET or a write that
                                        answers what its GET does, has an ETag, the version of a Versioned one, and a
@@ -60,7 +62,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
                                        more is gzipped by Accept-Encoding
 Any error (failure.go)              → application/problem+json: a *problem.Error as it says, a refusal of domain by its
                                        kind (409, 404, 422), an error of the project as app.Problems says, any other
-                                       one a logged 500; Cache-Control: no-store and a challenge on a 401
+                                       one a logged 500; Cache-Control: no-store and a challenge on a 401; the instance is the
+                                       id of the request. Once the client left, a failure is a line at the debug level
 ```
 
 ## A request sent twice
@@ -72,7 +75,8 @@ the path and the key.
 
 `orbel make migration idempotency` writes the table, and `orbel.New` refuses an Idempotent route without it.
 
-1. `claim` stores the row, committed at once, for a lease of 60 seconds: the same request answers `409`.
+1. `claim` stores the row, committed at once, for a lease of 60 seconds: the same request answers `409`, with what is left
+   of the lease in `Retry-After`, then the answer that was kept, with `Idempotent-Replayed: true`.
 2. `keep` opens the transaction of the handler, and holds the row in it. The answer is written there, beside what the
    handler writes: a crash leaves both or none.
 3. An error, a panic or a `5xx` rolls all of it back and gives the key up. After a crash, the end of the lease does.
@@ -118,6 +122,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
   route. To stop a request, write a problem document (`application/problem+json`). One of `app.Use` runs once per HTTP
   request, a message of `POST /mcp` included: guard a part of the API with a group, whose middlewares also run for a
   tool call.
+- **A standard handler**: `app.Handle(method, path, handler)` (version.go) puts it in the tree of the routes, inside the
+  middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document.
 - **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with `needsApp` when it
   reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags besides `--json`, and a test
   in `console/console_test.go`. Its run returns a result (a struct with json tags and a `text()`) and an error, never

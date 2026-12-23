@@ -161,3 +161,19 @@ func TestSeedCountsTheRows(t *testing.T) {
 		t.Errorf("Seed() = %v, %v, want no row", counts, err)
 	}
 }
+
+func TestAnEntryPointOfTheFrameworkIsRead(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	for _, path := range []string{"/health", "/ready"} {
+		want(t, client.Post(path, nil), status(http.StatusMethodNotAllowed), header("Allow", "GET, HEAD"))
+		want(t, client.Send(bare(t, http.MethodOptions, path)), status(http.StatusNoContent), header("Allow", "GET, HEAD"))
+	}
+}
+
+func TestAStructThatIsNoModelStopsTheStart(t *testing.T) {
+	got := refusal(t, func(app *orbel.App) { store.NewTable[Label](app.Storage()) })
+
+	holdsAll(t, got, `store: orbel_test.Label needs its id: ID int `+"`json:\"id\"`")
+	panics(t, func() { refusal(t, func(*orbel.App) { panic("a bug") }) })
+}
