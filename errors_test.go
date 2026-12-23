@@ -249,6 +249,24 @@ func TestARuleThatAnswersAnErrorOfTheServerStopsTheStart(t *testing.T) {
 		"ProblemOf[orbel_test.wrapping] would show", "ProblemIs needs an error, not nil")
 }
 
+// failures are the errors of a form: errors that Go cannot compare.
+type failures []string
+
+func (f failures) Error() string { return strings.Join(f, ", ") }
+
+func TestAnErrorHasOneProblem(t *testing.T) {
+	got := refusal(t, func(app *orbel.App) {
+		app.Problems(orbel.ProblemOf[*closedError](409), orbel.ProblemIs(errStale, 409))
+		app.Problems(orbel.ProblemOf[*closedError](404), orbel.ProblemIs(errStale, 412))
+	})
+	holdsAll(t, got, "*orbel_test.closedError has two problems", `the error "the order has changed" has two problems`)
+
+	built(t, func(app *orbel.App) {
+		app.Problems(orbel.ProblemIs(errStale, 409), orbel.ProblemIs(errors.New(errStale.Error()), 409))
+		app.Problems(orbel.ProblemIs(failures{"a"}, 409), orbel.ProblemIs(failures{"a"}, 409))
+	})
+}
+
 func TestAStatusHasTheHeaderThatItNeeds(t *testing.T) {
 	client := orbeltest.New(t, serving(
 		orbel.Get("/401", failing(problem.New(401, "Sign in."))),

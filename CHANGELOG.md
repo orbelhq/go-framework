@@ -5,6 +5,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+What Node brought, so that the four languages answer the same way.
+
+### Added
+
+- `app.Checks(queue.Ping)`: what the API needs besides its database. The server does not start without it, and
+  `GET /ready` answers `503`.
+- `ACCESS_LOG_LEVEL` and `Config.AccessLogLevel`, `debug` unless they are set: the level of the line that each request
+  writes in the log.
+- `Accept-Patch` on `OPTIONS` and on a `405`, for a path with a `PATCH`.
+
+### Changed
+
+- A body whose `Content-Type` names another charset than UTF-8 answers `415`: it was read wrong, or refused as invalid
+  JSON.
+- An error that `app.Problems` lists twice stops the start: the second problem never answered.
+
+### Fixed
+
+- A short text says `Vary: Accept-Encoding` as a long one does: a cache could give the short version to every client.
+- The `Allow` of `/health` and `/ready` names `OPTIONS`, which they answer, and the `Accept-Patch` of a route that takes
+  files names `multipart/form-data`.
+
 ## [2.0.0] - 2026-12-23
 
 An application is written another way, simpler, and the same one in every language of Orbel. [UPGRADE.md](UPGRADE.md)

@@ -22,7 +22,7 @@ func TestEveryResponseStartsWithTheDefaultHeaders(t *testing.T) {
 
 	want(t, client.Get("/v1/users"), status(http.StatusOK), header("Cache-Control", "no-cache"),
 		header("X-Content-Type-Options", "nosniff"), header("Referrer-Policy", "no-referrer"),
-		header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"), header("Vary", ""))
+		header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"), header("Vary", "Accept-Encoding"))
 	want(t, client.Get("/users", "Accept-Version", "1"), status(http.StatusOK), header("Vary", "Accept-Version"))
 	want(t, client.Get("/v1/users", "Authorization", "Bearer x"), status(http.StatusOK),
 		header("Cache-Control", "private, no-cache"))
@@ -144,6 +144,24 @@ func TestA415NamesWhatTheRouteTakes(t *testing.T) {
 	want(t, client.Post("/v1/users", ada, "Content-Encoding", "gzip"), status(http.StatusUnsupportedMediaType),
 		header("Accept-Encoding", "identity"), body("detail", "Send the body without a Content-Encoding."))
 	want(t, client.Post("/v1/users", ada, "Content-Encoding", "Identity"), status(http.StatusCreated))
+	want(t, client.Send(bare(t, http.MethodOptions, "/v1/users/1")), status(http.StatusNoContent),
+		header("Accept-Patch", "application/json"))
+	want(t, client.Put("/v1/users/1", ada), status(http.StatusMethodNotAllowed),
+		header("Accept-Patch", "application/json"))
+}
+
+func TestABodyIsReadInUTF8(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	for media, code := range map[string]int{
+		"application/json; charset=iso-8859-1": http.StatusUnsupportedMediaType,
+		`application/json;Charset="UTF-16"`:    http.StatusUnsupportedMediaType,
+		`application/json; charset="UTF-8"`:    http.StatusCreated,
+		"application/json; charset=us-ascii":   http.StatusCreated,
+	} {
+		ada := CreateParams{Name: "Ada", Email: strconv.Itoa(len(media)) + "@example.com"}
+		want(t, client.Post("/v1/users", ada, "Content-Type", media), status(code))
+	}
 }
 
 func TestAnAnswerIsUsedForAWhileWhenItsRouteSaysSo(t *testing.T) {
