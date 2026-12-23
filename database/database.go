@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // schemes gives the dialect of each scheme of DATABASE_URL.
@@ -118,11 +119,29 @@ func connect(ctx context.Context, driver, source string) (*sql.DB, error) {
 		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}
 
-	if err := db.PingContext(ctx); err != nil {
+	if err := firstAnswer(ctx, db); err != nil {
 		return nil, errors.Join(fmt.Errorf("orbel: the database of DATABASE_URL does not answer: %w", err), db.Close())
 	}
 
 	return db, nil
+}
+
+// lockWait is how long a connection waits for a lock of SQLite.
+const lockWait = 5 * time.Second
+
+// firstAnswer checks that the database answers. SQLite refuses at once, without the wait of busy_timeout, some of the
+// processes that ask for the WAL of a new file together: they ask again.
+func firstAnswer(ctx context.Context, db *sql.DB) error {
+	deadline := time.Now().Add(lockWait)
+
+	err := db.PingContext(ctx)
+	for SQLite.IsBusy(err) && ctx.Err() == nil && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+
+		err = db.PingContext(ctx)
+	}
+
+	return err
 }
 
 // source is the data source name that the driver of the dialect reads; statements allows several statements in a

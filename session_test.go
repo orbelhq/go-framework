@@ -45,7 +45,7 @@ type Token struct {
 }
 
 func (h signedIn) start(r *orbel.Request, in Login) (orbel.Response[Token], error) {
-	session, err := h.sessions.Start(r.Context(), in)
+	session, err := h.sessions.Start(r.Context(), "7", in)
 	if err != nil {
 		return orbel.Response[Token]{}, err
 	}
@@ -168,7 +168,7 @@ func cacheInAFile(t *testing.T) func(cfg *orbel.Config) {
 }
 
 func TestTheContentOfASessionIsJSON(t *testing.T) {
-	if session, err := built(t, empty).Sessions().Start(t.Context(), make(chan int)); err == nil {
+	if session, err := built(t, empty).Sessions().Start(t.Context(), "7", make(chan int)); err == nil {
 		t.Errorf("Start = %v, want an error for data that is not JSON", session)
 	}
 }
@@ -188,6 +188,10 @@ func TestASessionTheCacheCannotReadAnswers500(t *testing.T) {
 type memoryStore struct {
 	mutex  sync.Mutex
 	values map[string][]byte
+	// written is how long each value lasts, in the order of the writes.
+	written []time.Duration
+	// refused is the error of every write and of every delete, nil for none.
+	refused error
 }
 
 func (m *memoryStore) Get(_ context.Context, key string, target any) (bool, error) {
@@ -202,28 +206,37 @@ func (m *memoryStore) Get(_ context.Context, key string, target any) (bool, erro
 	return true, json.Unmarshal(content, target)
 }
 
-func (m *memoryStore) Set(_ context.Context, key string, value any, _ time.Duration) error {
+func (m *memoryStore) Set(_ context.Context, key string, value any, ttl time.Duration) error {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
+	if m.refused != nil {
+		return m.refused
+	}
+
 	content, err := json.Marshal(value)
-	m.values[key] = content
+	m.values[key], m.written = content, append(m.written, ttl)
 
 	return err
 }
 
-func (m *memoryStore) Delete(_ context.Context, key string) error {
+func (m *memoryStore) Delete(_ context.Context, key string) (bool, error) {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
+	if m.refused != nil {
+		return false, m.refused
+	}
+
+	_, wasThere := m.values[key]
 	delete(m.values, key)
 
-	return nil
+	return wasThere, nil
 }
 
-func TestSessionsLiveInTheStoreOfTheConfiguration(t *testing.T) {
+func TestSessionsLiveInTheStoreOfTheAPI(t *testing.T) {
 	store, sessions := storedSessions(t)
-	session, startErr := sessions.Start(t.Context(), map[string]string{"name": "Ada"})
+	session, startErr := sessions.Start(t.Context(), "7", map[string]string{"name": "Ada"})
 	started := len(store.values)
 	_, findErr := sessions.Find(t.Context(), session.Token())
 	endErr := sessions.End(t.Context(), session)
@@ -236,7 +249,7 @@ func TestSessionsLiveInTheStoreOfTheConfiguration(t *testing.T) {
 
 func TestTheCookieOfASessionHoldsItsToken(t *testing.T) {
 	sessions := built(t, empty).Sessions()
-	session, err := sessions.Start(t.Context(), map[string]string{"name": "Ada"})
+	session, err := sessions.Start(t.Context(), "7", map[string]string{"name": "Ada"})
 	cookie := sessions.Cookie(session)
 	got := []any{err, cookie.Value == session.Token(), cookie.MaxAge > 0}
 
@@ -251,7 +264,7 @@ func storedSessions(t *testing.T) (*memoryStore, *orbel.Sessions) {
 
 	store := &memoryStore{values: map[string][]byte{}}
 
-	return store, built(t, empty, func(cfg *orbel.Config) { cfg.SessionStore = store }).Sessions()
+	return store, built(t, func(app *orbel.App) { app.SessionStore(store) }).Sessions()
 }
 
 // tokenOf is the session token in the body of an answer.

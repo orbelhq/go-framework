@@ -3,7 +3,6 @@
 package orbel
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -90,7 +89,7 @@ func assemble(cfg Config, db *database.DB) *App {
 		config: cfg, db: db, storage: store.New(db), cache: files,
 		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*Route{},
 		sessions: &Sessions{
-			store: cmp.Or[SessionStore](cfg.SessionStore, files), lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
+			store: cachedSessions{files}, lifetime: min(cfg.SessionLifetime, longestSession), cookies: cfg.SessionCookie,
 		},
 	}
 }
@@ -155,6 +154,14 @@ func (a *App) Use(middlewares ...Middleware) {
 	a.middlewares = append(a.middlewares, middlewares...)
 }
 
+// SessionStore keeps the sessions in a store that the instances of the API share, rather than in its cache:
+//
+//	app.SessionStore(orbel.NewDatabaseSessions(app))
+func (a *App) SessionStore(sessions SessionStore) {
+	a.mustDeclare("SessionStore")
+	a.sessions.store = sessions
+}
+
 // Seeds adds the seeds that orbel db seed runs, in their order.
 func (a *App) Seeds(seeds ...Seed) {
 	a.mustDeclare("Seeds")
@@ -210,6 +217,11 @@ func (a *App) Cache() *cache.Cache {
 // Sessions returns the sessions of the API.
 func (a *App) Sessions() *Sessions {
 	return a.sessions
+}
+
+// Uploads returns the files that the clients of the API sent.
+func (a *App) Uploads() *Uploads {
+	return &Uploads{folder: a.config.UploadPath}
 }
 
 // Endpoints gives the mounted routes in the order they were declared.

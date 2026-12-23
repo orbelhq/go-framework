@@ -15,14 +15,14 @@ import (
 
 // runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.
 func runMCP(ctx context.Context, c *cli) (result, error) {
-	server := mcp.Server{Version: orbel.Version, Tools: consoleTools{c}}
+	server := mcp.Server{Name: "orbel", Version: orbel.Version, Tools: consoleTools{c}}
 	scanner := bufio.NewScanner(c.in)
 	scanner.Buffer(nil, 1<<20)
 
 	var err error
 
 	for err == nil && scanner.Scan() {
-		err = c.answer(server.Respond(ctx, scanner.Bytes()))
+		err = c.answer(server.Respond(ctx, scanner.Bytes(), nil))
 	}
 
 	return nil, cmp.Or(err, scanner.Err())
@@ -75,5 +75,5 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 	tool.runner, tool.out, tool.errs = t.console.runner, &out, io.Discard
 	code := tool.run(ctx)
 
-	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil
+	return mcp.Result{Text: strings.TrimSpace(out.String()), IsError: code != 0}, nil
 }

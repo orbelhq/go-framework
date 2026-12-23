@@ -1,23 +1,6 @@
 package orbel
 
-import (
-	"encoding/json"
-	"reflect"
-	"testing"
-)
-
-func TestRotateKeepsTheOldSessionWhenTheNewOneCannotStart(t *testing.T) {
-	sessions := newApp(t, func(*Config) {}).Sessions()
-	old, startErr := sessions.Start(t.Context(), map[string]int{"user_id": 7})
-
-	// Data that is not JSON cannot be stored: the new session cannot start.
-	_, rotateErr := sessions.Rotate(t.Context(), &Session{token: old.token, content: json.RawMessage("{")})
-	_, findErr := sessions.Find(t.Context(), old.token)
-
-	if got := []any{startErr, rotateErr != nil, findErr}; !reflect.DeepEqual(got, []any{nil, true, nil}) {
-		t.Errorf("Start, Rotate failed, Find(old) = %v, want nil, true, nil", got)
-	}
-}
+import "testing"
 
 func TestTheCSRFTokenIsTheHMACOfTheSessionToken(t *testing.T) {
 	// hash_hmac('sha256', 'csrf', 'token') in PHP.

@@ -57,7 +57,7 @@ Any error (failure.go)              → application/problem+json: a *problem.Err
 
 | Package | What it does |
 | --- | --- |
-| `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions and the rate limit by client IP behind trusted proxies |
+| `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions with the store that keeps them, and the rate limit by client IP behind trusted proxies |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
 | `store` | `Table[T]`, the typed table of a model in the database, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
@@ -65,10 +65,10 @@ Any error (failure.go)              → application/problem+json: a *problem.Err
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
-| `orbeltest` | Requests without a server, to an API whose SQLite database, cache and uploads live as long as the test |
+| `orbeltest` | Requests without a server, to an API whose cache and uploads live as long as the test; its database is a new SQLite file, or `app_test` on the server of `DATABASE_URL`, which `database.go` empties before each test |
 | `console` | The project command: `console.Run(routes.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `stubs/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `routes/api.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check` |
 | `internal/validation` | Compiles the rules of an input struct from its types and `validate` tags into typed fields, once (a wrong rule stops the start), validates a value and gives the JSON Schema of the same rules to the OpenAPI document and the MCP tools |
-| `internal/mcp` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
+| `internal/mcp` | JSON-RPC of the Model Context Protocol, whatever the transport: the version 2026-07-28, whose requests each carry their version, and those before it, which start with `initialize`; `version.go` holds what differs |
 | `internal/atomicfile` | Writes a file whole through a flushed temporary file and a rename |
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
 | `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`). Its test fails on any finding; `orbel check` runs it on a project |

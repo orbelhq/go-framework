@@ -36,12 +36,12 @@ type (
 // avatars stores an image, a document, and a file in a folder that no upload can go to.
 func avatars(app *orbel.App) {
 	storing := func(folder string) orbel.HandlerFunc[Attachment, string] {
-		return func(_ *orbel.Request, in Attachment) (string, error) { return app.Upload(in.File, folder) }
+		return func(_ *orbel.Request, in Attachment) (string, error) { return app.Uploads().Store(in.File, folder) }
 	}
 
 	app.Version(1, orbel.Routes{
 		orbel.Post("/avatars", func(_ *orbel.Request, in Avatar) (orbel.JSON, error) {
-			path, err := app.Upload(in.Avatar, "avatars")
+			path, err := app.Uploads().Store(in.Avatar, "avatars")
 
 			return orbel.JSON{"name": in.Name, "rank": in.Rank, "path": path}, err
 		}),
@@ -216,7 +216,7 @@ func refusedIn(t *testing.T, file *multipart.FileHeader, mode os.FileMode) {
 	}
 
 	app := built(t, empty, uploadsIn(uploads))
-	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
+	if _, err := app.Uploads().Store(file, "notes"); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("Upload() in a folder of mode %o = %v, want a permission error", mode, err)
 	}
 }
