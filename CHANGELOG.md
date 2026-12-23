@@ -66,6 +66,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `_txlock`): one that read, then wrote, failed at once on the lock of another writer.
 - `Seeder.Table` inserts its rows in one transaction: all of them, or none when one fails, and a JSON table is written
   once, where 1.1 wrote its file for each row and kept the rows before the one that failed.
+- `Seeder.Table` checks each field of a row whose `validate` tag holds `unique=<table>` before it inserts the row, as
+  the rule checks a request: a value that another row holds is `ErrConflict`, which names the column and the value.
+  A seed run twice now fails on JSON storage as it does on a SQL table with a `UNIQUE` constraint, and leaves the
+  table as it was; 1.1 inserted the same values again on JSON storage.
 
 ### Fixed
 

@@ -38,7 +38,7 @@ func newBinder(input reflect.Type) *binder {
 
 // boundAt is the field of the struct as the binder fills it, none when JSON leaves it out.
 func boundAt(field reflect.StructField, index int) []boundField {
-	name := validation.JSONName(field)
+	name := jsonconv.Name(field)
 	if name == "" {
 		return nil
 	}

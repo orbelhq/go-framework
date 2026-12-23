@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/orbelhq/go-framework/internal/jsonconv"
 	"github.com/orbelhq/go-framework/internal/validation"
 )
 
@@ -211,7 +212,7 @@ func (o *objectSchema) addField(field reflect.StructField, value reflect.Value, 
 		return o.addFields(value, seen)
 	}
 
-	name := validation.JSONName(field)
+	name := jsonconv.Name(field)
 	if name == "" {
 		return true
 	}
