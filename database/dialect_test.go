@@ -96,8 +96,8 @@ func TestEachDialectInsertsARowThatMayBeThereInItsOwnWords(t *testing.T) {
 		database.MySQL:    {"ON DUPLICATE KEY UPDATE id = id", "ON DUPLICATE KEY UPDATE a = ?, b = 1"},
 	} {
 		got := []string{
-			database.OnConflict(dialect, "id"),
-			database.OnConflict(dialect, "id", "a = "+dialect.Placeholder(1), "b = 1"),
+			dialect.OnConflict("id"),
+			dialect.OnConflict("id", "a = "+dialect.Placeholder(1), "b = 1"),
 		}
 
 		if !slices.Equal(got, want) {

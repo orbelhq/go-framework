@@ -174,7 +174,7 @@ func (k *idempotencyKeys) take(ctx context.Context, current attempt) (*keptRow, 
 	_, err := k.run(ctx, "DELETE FROM idempotency_keys WHERE id = ? AND expires_at <= ?", current.id, now.Unix())
 	if err == nil {
 		_, err = k.run(ctx, "INSERT INTO idempotency_keys (id, fingerprint, owner, response, expires_at) "+
-			"VALUES (?, ?, ?, '', ?) "+database.OnConflict(k.dialect, "id"),
+			"VALUES (?, ?, ?, '', ?) "+k.dialect.OnConflict("id"),
 			current.id, current.fingerprint, current.owner, now.Add(lease).Unix())
 	}
 

@@ -7,6 +7,12 @@ Patch releases never need one.
 
 The module is `github.com/orbelhq/go-framework/v3`: change the path in `go.mod` and in every import.
 
+### The dialect
+
+The upsert is a method of the dialect: `database.OnConflict(dialect, "id", "count = ?")` is written
+`dialect.OnConflict("id", "count = ?")`. No type of a project can implement `database.Dialect` any more: use
+`database.SQLite`, `database.Postgres` or `database.MySQL`, or `app.DB().Dialect`.
+
 ## Planned for 3.0
 
 Nothing to change in 2.x: this code keeps working until 3.0. Written this way, it is ready for it:
@@ -23,11 +29,6 @@ Nothing to change in 2.x: this code keeps working until 3.0. Written this way, i
   route := orbel.Get("/users", users.List)
   route = route.Summary("List the users")
   ```
-
-- **`database.Dialect` is closed.** It is reserved for the dialects of the core, `database.SQLite`, `database.Postgres` and
-  `database.MySQL`: in 3.0 an unexported method keeps any other type from implementing it, and the upsert that
-  `database.OnConflict` writes becomes a part of it. Do not implement it in a project; receiving one and calling its
-  methods stays as it is.
 
 ## From 2.1 to 2.2
 
