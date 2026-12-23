@@ -105,6 +105,10 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 
 ### Fixed
 
+- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
+  stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
+  query string, `?name=` is still no value. `orbel make api` gives `min=1` to a required text without a `minLength`, and
+  the test that `orbel make resource` writes tries an empty text.
 - The packages of a project test at once on MySQL: some failed with `Unknown database`, while another one emptied the
   database of the tests.
 - Several processes that open a new SQLite file together no longer fail with `database is locked`.

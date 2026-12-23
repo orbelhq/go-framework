@@ -51,3 +51,21 @@ func TestAnUploadNamedWithANulIsRejectedWith422(t *testing.T) {
 		t.Errorf("upload named with a NUL = %d %s, want 422 on its name", recorder.Code, got)
 	}
 }
+
+func TestAnEmptyTextIsAValueInABodyAndNothingInAQueryString(t *testing.T) {
+	type filter struct {
+		Email *string `json:"email" query:"email" validate:"email"`
+	}
+
+	type change struct {
+		Email *string `json:"email" validate:"email"`
+	}
+
+	client := orbeltest.New(t, serving(orbel.Get("/a", itsInput[filter]), orbel.Patch("/a", itsInput[change])))
+
+	want(t, client.Get("/v1/a?email="), status(http.StatusOK), body("data", orbel.JSON{"email": nil}))
+	want(t, client.Patch("/v1/a", orbel.JSON{"email": ""}), status(http.StatusUnprocessableEntity),
+		body("errors.email", []string{"The email field must be a valid email address."}))
+	want(t, client.Patch("/v1/a", orbel.JSON{"email": nil}), status(http.StatusUnprocessableEntity),
+		body("errors.email", []string{"The email field must not be null."}))
+}

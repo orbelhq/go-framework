@@ -127,12 +127,13 @@ func (p *pass) entries(field Field, path string, object map[string]any) map[stri
 	return checked
 }
 
-// isUnfilled tells whether the value is null, or an empty text for a field of text.
+// isUnfilled tells whether the value is null, or an empty text for a required field of text. Any other empty text is a
+// value, that every rule of its field checks.
 func (f Field) isUnfilled(value any) bool {
-	return value == nil && f.Kind != Any || value == "" && f.Kind == String
+	return value == nil && f.Kind != Any || value == "" && f.Kind == String && f.Required
 }
 
-// unfilled is what is wrong with a null or an empty text.
+// unfilled is what is wrong with a null, or with the empty text of a required field.
 func (f Field) unfilled(value any) []string {
 	if value == nil && f.Nullable {
 		return nil
@@ -142,7 +143,7 @@ func (f Field) unfilled(value any) []string {
 		return []string{"is required"}
 	}
 
-	return unless(value != nil, "must not be null")
+	return []string{"must not be null"}
 }
 
 // normalize reads a number by the kind of its field, a lowercase text in lowercase, and the T and Z of a date and time

@@ -116,6 +116,11 @@ func (r resource) Changed() field {
 	return r.Fields[max(i, 0)]
 }
 
+// Filled are the fields that never hold an empty text: a change that gives one is refused.
+func (r resource) Filled() []field {
+	return slices.DeleteFunc(slices.Clone(r.Fields), func(f field) bool { return f.kind != "string" || f.isOptional() })
+}
+
 func (f field) changes() bool {
 	return f.Samples[0] != f.Samples[1]
 }
@@ -125,10 +130,12 @@ func (f field) member(value string) string {
 	return fmt.Sprintf("%q:%s", f.Name, value)
 }
 
-// Before and After are the field in the JSON of the test, before and after its change; Wrong is a value it refuses.
+// Before and After are the field in the JSON of the test, before and after its change. Wrong is a value that it
+// refuses, and Empty one that a required text does.
 func (f field) Before() string { return f.member(f.Samples[0]) }
 func (f field) After() string  { return f.member(f.Samples[1]) }
 func (f field) Wrong() string  { return f.member("{}") }
+func (f field) Empty() string  { return f.member(`""`) }
 
 // Late is the answer to a write on the version that the client read, once the field changed: a field with one value
 // only left the resource as it was.

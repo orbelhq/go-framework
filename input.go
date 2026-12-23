@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -161,7 +162,7 @@ func (route *Route) read(w http.ResponseWriter, r *http.Request) (reflect.Value,
 	in := &route.input
 	err = errors.Join(
 		in.path.fill(target, in.path.rules.Cast(route.pathValues(r)), errs),
-		in.query.fill(target, in.query.rules.Cast(r.URL.Query()), errs),
+		in.query.fill(target, in.query.readQuery(r), errs),
 		in.body.fill(target, body, errs),
 	)
 
@@ -170,6 +171,15 @@ func (route *Route) read(w http.ResponseWriter, r *http.Request) (reflect.Value,
 	}
 
 	return target, err
+}
+
+// readQuery is the query string as its fields read it. An empty text is not sent, unlike in a body: ?name= filters
+// nothing.
+func (s *source) readQuery(r *http.Request) map[string]any {
+	sent := s.rules.Cast(r.URL.Query())
+	maps.DeleteFunc(sent, func(_ string, value any) bool { return value == "" })
+
+	return sent
 }
 
 // pathValues are the parameters of the path, as a query string gives its own.

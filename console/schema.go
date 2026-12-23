@@ -161,6 +161,19 @@ func (s *schema) readElement(value any) bool {
 	return s.kind == "array" && len(rules) == 0 && s.element != "array" && slices.Contains(kinds, s.element)
 }
 
+// refuseEmpty gives a required text a least length, unless its schema refuses the empty text already or takes null: a
+// change then refuses what a creation does.
+func (s *schema) refuseEmpty() {
+	if s.takesAnyText() && !s.isNullable && s.least == nil {
+		least := 1.0
+		s.least = &least
+	}
+}
+
+func (s *schema) takesAnyText() bool {
+	return s.kind == "string" && s.format == "" && len(s.values) == 0
+}
+
 // isText tells whether the field holds a text other than a date with its time, which Go reads as a time.Time.
 func (s *schema) isText() bool {
 	return s.kind == "string" && s.format != "date-time"
