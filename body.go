@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -31,12 +32,26 @@ func (route *Route) readBody(w http.ResponseWriter, r *http.Request) (map[string
 		return nil, nil
 	}
 
+	if err := refuseCoding(r); err != nil {
+		return nil, err
+	}
+
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media == "multipart/form-data" && route.takesFiles() {
 		return route.readForm(w, r)
 	}
 
 	return route.readJSON(w, r)
+}
+
+// refuseCoding is the 415 of a compressed body: a small one could hold a huge one (RFC 9110 §8.4).
+func refuseCoding(r *http.Request) error {
+	if coding := r.Header.Get("Content-Encoding"); coding == "" || strings.EqualFold(coding, "identity") {
+		return nil
+	}
+
+	return problem.New(http.StatusUnsupportedMediaType, "Send the body without a Content-Encoding.").
+		WithHeader("Accept-Encoding", "identity")
 }
 
 // takesFiles tells whether the body of the route is a form with files.
@@ -64,14 +79,23 @@ func (route *Route) readJSON(w http.ResponseWriter, r *http.Request) (map[string
 	return decode(content)
 }
 
+// patches are the media types of a list of changes, not of an object.
+var patches = []string{"application/json-patch+json", "application/merge-patch+json"}
+
 // mayBeJSON tells whether a media type is JSON, or missing: application/json, or a type with the +json suffix of RFC
-// 6839 such as application/merge-patch+json.
+// 6839 such as application/vnd.api+json. The two formats of patch are not: their fields are not those of the resource
+// (RFC 6902), or their null removes one (RFC 7396).
 func mayBeJSON(media string) bool {
+	if slices.Contains(patches, media) {
+		return false
+	}
+
 	return media == "" || media == "application/json" || strings.HasPrefix(media,
 		"application/") && strings.HasSuffix(media, "+json")
 }
 
-// unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form.
+// unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form. A
+// PATCH also names the type that it takes (RFC 5789 §2.2).
 func (route *Route) unsupportedMedia() error {
 	detail := "Send the body as application/json."
 
@@ -79,7 +103,12 @@ func (route *Route) unsupportedMedia() error {
 		detail = "Send the body as application/json, or multipart/form-data with files."
 	}
 
-	return problem.New(http.StatusUnsupportedMediaType, detail)
+	refused := problem.New(http.StatusUnsupportedMediaType, detail)
+	if route.Method == http.MethodPatch {
+		return refused.WithHeader("Accept-Patch", "application/json")
+	}
+
+	return refused
 }
 
 // decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of

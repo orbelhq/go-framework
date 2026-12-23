@@ -24,7 +24,22 @@ func TestTheOpenAPIDocumentDescribesTheRoutes(t *testing.T) {
 		`"requestBody":{"content":{"application/json":{"schema":{"properties":{"email":{"format":"email",`+
 			`"type":"string"},"name":{"maxLength":80,"type":"string"}},"required":["email","name"],"type":"object"}}}`,
 		`"summary":"Show a user"`, `"/v1/users/{id}":`,
-		`"204":{"description":"No Content"},"404":{"$ref":"#/components/responses/Problem"}`,
+		`"204":{"description":"No Content"},"404":{"$ref":"#/components/responses/Problem"},`+
+			`"412":{"$ref":"#/components/responses/Problem"}`,
+	)
+}
+
+func TestTheDocumentDescribesTheHeadersOfARoute(t *testing.T) {
+	create := orbel.Post("/orders", answering(orbel.Created[Purchase]{})).Header("X-Quota", "What is left.").
+		Header("ETag", "The version of the order.")
+	document := documented(t, create, orbel.Post("/pay", answering(Purchase{})).RequirePrecondition())
+
+	holdsAll(t, document,
+		`"headers":{"ETag":{"description":"The version of the order.","schema":{"type":"string"}},`+
+			`"Location":{"description":"The path of what was created.","schema":{"type":"string"}},`+
+			`"X-Quota":{"description":"What is left.","schema":{"type":"string"}}}`,
+		`"in":"header","name":"If-Match","required":true,"schema":{"type":"string"}`,
+		`"428":{"$ref":"#/components/responses/Problem"}`,
 	)
 }
 

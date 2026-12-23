@@ -137,7 +137,7 @@ function renderConsole(method, path, operation) {
     field.name = parameter.name;
     field.dataset.in = parameter.in;
     field.value = parameter.in === 'path' ? sample(parameter.schema) : '';
-    if (!options) field.placeholder = parameter.in === 'query' ? 'optional' : '';
+    if (!options) field.placeholder = parameter.required ? '' : 'optional';
     label.append(field);
     inputs.push(field);
     form.append(label);
@@ -169,11 +169,12 @@ function renderConsole(method, path, operation) {
   const request = () => {
     let full = path;
     const query = new URLSearchParams();
+    const headers = { Accept: 'application/json' };
     for (const field of inputs) {
       if (field.dataset.in === 'path') full = full.replace('{' + field.name + '}', encodeURIComponent(field.value));
+      else if (field.value !== '' && field.dataset.in === 'header') headers[field.name] = field.value;
       else if (field.value !== '') query.set(field.name, field.value);
     }
-    const headers = { Accept: 'application/json' };
     const token = document.getElementById('token').value.trim();
     if (token) headers.Authorization = 'Bearer ' + token;
     if (editor) headers['Content-Type'] = 'application/json';

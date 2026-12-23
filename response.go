@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/orbelhq/go-framework/v2/problem"
 )
@@ -52,9 +53,9 @@ func (a *App) write(w http.ResponseWriter, r *http.Request, answer document) {
 	_, _ = w.Write(content)
 }
 
-// writeReply writes what the handler returned: its status, its headers and its body. A 200 to a GET answers with the
-// ETag of its body, and 304 without the body when If-None-Match already names it. A body that encoding/json cannot
-// encode is an error, returned before anything of the response is written.
+// writeReply writes what the handler returned: its status, its headers and its body. The answer that shows a resource
+// has its ETag, and a GET whose If-None-Match already names it gets 304 without the body. A body that encoding/json
+// cannot encode is an error, returned before anything of the response is written.
 func writeReply(w http.ResponseWriter, r *http.Request, answer reply) error {
 	if answer.isEmpty {
 		mergeHeaders(w.Header(), answer.header)
@@ -63,37 +64,59 @@ func writeReply(w http.ResponseWriter, r *http.Request, answer reply) error {
 		return nil
 	}
 
-	content, err := json.Marshal(envelope(answer.body))
+	body, err := answer.representation()
 	if err != nil {
-		return fmt.Errorf("orbel: the response cannot be JSON: %w", err)
+		return err
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	mergeHeaders(w.Header(), answer.header)
-	writeContent(w, r, representation{status: answer.status, content: content})
+	writeContent(w, r, body)
 
 	return nil
+}
+
+// representation is the JSON of the answer, with its ETag.
+func (answer reply) representation() (representation, error) {
+	content, err := json.Marshal(envelope(answer.body))
+	if err != nil {
+		return representation{}, fmt.Errorf("orbel: the response cannot be JSON: %w", err)
+	}
+
+	tag, err := answer.tag(content)
+
+	return representation{status: answer.status, content: content, tag: tag}, err
+}
+
+// tag is the ETag of the resource that the answer shows, or the one that the handler gave; empty without a resource.
+func (answer reply) tag(content []byte) (string, error) {
+	if given := canonicalHeader(answer.header).Get("ETag"); given != "" || !answer.isResource {
+		return given, nil
+	}
+
+	return resourceTag(answer.body, content)
 }
 
 // representation is the JSON of a resource, as a request gets it.
 type representation struct {
 	status  int
 	content []byte
+	// tag is its ETag, empty when it is no version of a resource.
+	tag string
 }
 
 // writeContent writes the body, compressed when the client takes gzip, or 304 when the client already has it.
 func writeContent(w http.ResponseWriter, r *http.Request, body representation) {
 	isGzipped := negotiateGzip(w.Header(), r, len(body.content))
 
-	if body.status == http.StatusOK && isReadMethod(r.Method) {
-		tag := entityTag(body.content)
-		w.Header().Set("ETag", shownTag(tag, isGzipped))
+	if body.tag != "" {
+		w.Header().Set("ETag", shownTag(body.tag, isGzipped))
+	}
 
-		if matchesTag(r.Header.Get("If-None-Match"), tag, false) {
-			writeNotModified(w)
+	if body.isKnown(r) {
+		writeNotModified(w)
 
-			return
-		}
+		return
 	}
 
 	if isGzipped {
@@ -101,6 +124,12 @@ func writeContent(w http.ResponseWriter, r *http.Request, body representation) {
 	}
 
 	body.writeTo(w, r)
+}
+
+// isKnown tells whether the client that reads the resource already has it.
+func (body representation) isKnown(r *http.Request) bool {
+	return body.tag != "" && body.status == http.StatusOK && isReadMethod(r.Method) &&
+		matchesTag(r.Header.Get("If-None-Match"), strings.TrimPrefix(body.tag, "W/"), false)
 }
 
 // writeTo writes the status and the body, which a HEAD does not get.

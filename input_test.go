@@ -242,11 +242,13 @@ func TestOnlyAJSONMediaTypeIsRead(t *testing.T) {
 	client := orbeltest.New(t, api)
 	ada := CreateParams{Name: "Ada", Email: "ada@example.com"}
 
-	for _, media := range []string{"text/json", "application/xjson", "text/plain"} {
+	for _, media := range []string{
+		"text/json", "application/xjson", "text/plain", "application/merge-patch+json", "application/json-patch+json",
+	} {
 		want(t, client.Post("/v1/users", ada, "Content-Type", media), status(http.StatusUnsupportedMediaType))
 	}
 
-	want(t, client.Post("/v1/users", ada, "Content-Type", "application/merge-patch+json"), status(http.StatusCreated))
+	want(t, client.Post("/v1/users", ada, "Content-Type", "application/vnd.api+json"), status(http.StatusCreated))
 	grace := CreateParams{Name: "Grace", Email: "grace@example.com"}
 	want(t, client.Post("/v1/users", grace, "Content-Type", "application/json; charset=utf-8"), status(http.StatusCreated))
 	want(t, client.Post("/v1/users", ada, "Content-Type", ""), status(http.StatusUnsupportedMediaType))

@@ -2,8 +2,8 @@ package strictlint
 
 import (
 	"go/ast"
+	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -18,9 +18,6 @@ const (
 	databasePackage = orbelPackage + "/database"
 	storePackage    = orbelPackage + "/store"
 )
-
-// domainPath reads the domain of a folder or of an import: users of internal/users.
-var domainPath = regexp.MustCompile(`(?:^|/)internal/([^/]+)$`)
 
 // role is what a file of a domain never uses: the packages it never imports, and the names of the other files of the
 // domain.
@@ -52,45 +49,64 @@ var model = role{"the model", []string{httpPackage, orbelPackage, sqlPackage, da
 // inner are the names that neither the params nor the model know.
 var inner = slices.Concat(entryNames, serviceNames)
 
-// roleOf is the role of a file, by its path, and its domain; a test and a file out of a domain have none.
-func roleOf(path string) (role, string) {
-	folder, name := filepath.Split(filepath.ToSlash(path))
-
-	domain := domainOf(strings.TrimSuffix(folder, "/"))
-	if domain == "" {
-		return role{}, ""
+// roleOf is the role of a file of a domain, by its name and its place.
+func roleOf(at place, name string) role {
+	if at.layer != "" {
+		return layerRoles[at.layer]
 	}
 
-	if singular := noun.Singular(domain); singular != domain && name == singular+".go" {
-		return model, domain
+	if singular := noun.Singular(at.domain); singular != at.domain && name == singular+".go" {
+		return model
 	}
 
-	return roles[name], domain
+	return roles[name]
 }
 
-// domainOf is the domain of a folder or of an import path, "" for another one.
-func domainOf(path string) string {
-	if match := domainPath.FindStringSubmatch(path); match != nil {
-		return match[1]
-	}
-
-	return ""
-}
-
-// checkRole reports what the file of a domain uses against its role: a package, a name of another file of the domain,
-// or the entry of another domain.
+// checkRole reports what the file of a project uses against its role: a package, a name of another file of the domain,
+// another layer, the entry of another domain, or a field of what the requests share.
 func (w *walker) checkRole(file *ast.File) {
-	path := w.files.Position(file.Package).Filename
+	folder, name := path.Split(filepath.ToSlash(w.files.Position(file.Package).Filename))
+	folder = strings.TrimSuffix(folder, "/")
 
-	kept, domain := roleOf(path)
-	if domain == "" || strings.HasSuffix(path, "_test.go") {
+	if strings.HasSuffix(name, "_test.go") {
 		return
 	}
 
+	if at := placeOf(folder); at.domain != "" {
+		w.checkDomainFile(file, at, name)
+	}
+
+	switch {
+	case path.Base(folder) == "bootstrap":
+		w.checkBootstrap(file)
+	case strings.HasSuffix(folder, "database/seeds"):
+		w.checkSeed(file)
+	}
+}
+
+func (w *walker) checkDomainFile(file *ast.File, at place, name string) {
+	if at.layer == "domain" {
+		w.checkPure(file)
+
+		return
+	}
+
+	kept := roleOf(at, name)
 	w.checkImports(kept, file)
 	w.checkNames(kept, file)
-	w.checkOtherDomains(file)
+	w.checkLayers(at, file)
+	w.checkEntries(file)
+
+	if slices.Contains(sharedFiles, name) || slices.Contains(sharedLayers, at.layer) {
+		w.checkShared(file)
+	}
 }
+
+// The files and the layers whose values answer every request.
+var (
+	sharedFiles  = []string{"handler.go", "service.go"}
+	sharedLayers = []string{"application", "http"}
+)
 
 // checkImports reports each package that the role refuses.
 func (w *walker) checkImports(kept role, file *ast.File) {
@@ -120,49 +136,6 @@ func (w *walker) checkOwnName(kept role, name *ast.Ident, selected bool) {
 	if !selected && slices.Contains(kept.names, name.Name) {
 		w.report(name, "roles", name.Name+" is refused in "+kept.name)
 	}
-}
-
-// checkOtherDomains reports each use of the entry of another domain: a domain calls the service of another one.
-func (w *walker) checkOtherDomains(file *ast.File) {
-	domains := importedDomains(file)
-
-	for node := range ast.Preorder(file) {
-		if selector, ok := node.(*ast.SelectorExpr); ok {
-			w.checkOtherDomain(selector, domains)
-		}
-	}
-}
-
-func (w *walker) checkOtherDomain(selector *ast.SelectorExpr, domains []string) {
-	owner, ok := selector.X.(*ast.Ident)
-	if !ok || !slices.Contains(domains, owner.Name) || !slices.Contains(entryNames, selector.Sel.Name) {
-		return
-	}
-
-	w.report(selector, "roles", owner.Name+"."+selector.Sel.Name+
-		" is the entry of another domain: call its service instead")
-}
-
-// importedDomains are the names that the file gives to the domains it imports.
-func importedDomains(file *ast.File) []string {
-	var names []string
-
-	for _, spec := range file.Imports {
-		if domain := domainOf(pathOf(spec)); domain != "" {
-			names = append(names, importName(spec, domain))
-		}
-	}
-
-	return names
-}
-
-// importName is the name that the file gives to an import.
-func importName(spec *ast.ImportSpec, name string) string {
-	if spec.Name != nil {
-		return spec.Name.Name
-	}
-
-	return name
 }
 
 // pathOf is the path that an import names.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/orbelhq/go-framework/v2/orbeltest"
 
-	"{{.Module}}/routes"
+	"{{.Module}}/bootstrap"
 )
 
 const (
@@ -89,7 +89,7 @@ func sent(members string) json.RawMessage {
 func apiWithOne(t *testing.T) *orbeltest.Client {
 	t.Helper()
 
-	api := orbeltest.New(t, routes.API)
+	api := orbeltest.New(t, bootstrap.API)
 	want(t, api.Post(path, sent(fields)), answer{http.StatusCreated, `{"data":{"id":1,` + fields + `}}`})
 
 	return api

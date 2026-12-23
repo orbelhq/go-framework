@@ -3,6 +3,7 @@
 package problem
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/http"
@@ -11,11 +12,15 @@ import (
 // MediaType is the type of a problem document.
 const MediaType = "application/problem+json"
 
-// Error is an HTTP error: its status, a detail for the client, extra members, headers, and the cause that the API
-// logs when the status is 500 or more, never shown to the client. The With methods change the error they are called on:
-// build one for each response, never one that requests share in a package variable.
+// Error is an HTTP error: its status, its type and its title, a detail for the client, extra members, headers, and the
+// cause that the API logs when the status is 500 or more, never shown to the client. The With methods change the error
+// they are called on: build one for each response, never one that requests share in a package variable.
 type Error struct {
-	Status     int
+	Status int
+	// Type is the URI that names the problem, such as https://example.com/problems/order-closed: about:blank by default.
+	Type string
+	// Title says what the problem is in a few words: the reason phrase of the status by default.
+	Title      string
 	Detail     string
 	Extensions map[string]any
 	Header     http.Header
@@ -34,6 +39,14 @@ func (e *Error) Error() string {
 // Unwrap is the cause of the error, for errors.Is and errors.As.
 func (e *Error) Unwrap() error {
 	return e.Cause
+}
+
+// WithType names the problem, for a client that tells several of one status apart:
+// problem.New(409, "Order 7 is paid.").WithType("https://example.com/problems/order-closed", "The order is closed").
+func (e *Error) WithType(uri, title string) *Error {
+	e.Type, e.Title = uri, title
+
+	return e
 }
 
 // WithHeader adds a header to the response and returns the error:
@@ -76,7 +89,9 @@ func (e *Error) Document() map[string]any {
 		document = map[string]any{}
 	}
 
-	document["type"], document["title"], document["status"] = "about:blank", title(e.Status), e.Status
+	document["type"] = cmp.Or(e.Type, "about:blank")
+	document["title"] = cmp.Or(e.Title, title(e.Status))
+	document["status"] = e.Status
 
 	if e.Detail != "" {
 		document["detail"] = e.Detail

@@ -14,6 +14,7 @@ import (
 type Request struct {
 	*http.Request
 
+	route   *Route
 	page    store.PageRequest
 	session *Session
 }

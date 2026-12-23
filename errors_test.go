@@ -176,3 +176,45 @@ func TestALockedDatabaseAnswers503(t *testing.T) {
 		status(http.StatusServiceUnavailable), header("Retry-After", "1"),
 		body("detail", "The API is busy. Try again in a moment."))
 }
+
+// closedError is an error of a domain that imports nothing of Orbel.
+type closedError struct{ status string }
+
+func (e *closedError) Error() string { return "The order is " + e.status + "." }
+
+func TestAProblemIsGivenToTheErrorsOfADomain(t *testing.T) {
+	closed := &closedError{"paid"}
+	client := orbeltest.New(t, func(app *orbel.App) {
+		app.Problems(orbel.ProblemOf[*closedError](409).WithType("https://example.com/closed", "The order is closed"))
+		app.Version(1, orbel.Routes{
+			orbel.Get("/closed", failing(fmt.Errorf("pay: %w", closed))),
+			orbel.Get("/crash", failing(errors.New("no rule knows it"))),
+			orbel.Get("/named", failing(problem.New(410, "Gone.").WithType("", "It left").WithCause(closed))),
+		})
+	})
+
+	want(t, client.Get("/v1/closed"), status(409), body("type", "https://example.com/closed"),
+		body("title", "The order is closed"), body("detail", "The order is paid."))
+	want(t, client.Get("/v1/crash"), status(500), body("type", "about:blank"))
+	want(t, client.Get("/v1/named"), status(410), body("type", "about:blank"), body("title", "It left"))
+}
+
+func TestAProblemOfADomainIsNoErrorOfTheServer(t *testing.T) {
+	got := refusal(t, func(app *orbel.App) { app.Problems(orbel.ProblemOf[*closedError](500)) })
+
+	holdsAll(t, got, "*orbel_test.closedError is answered with a status from 400 to 499, not 500")
+}
+
+func TestAStatusHasTheHeaderThatItNeeds(t *testing.T) {
+	client := orbeltest.New(t, serving(
+		orbel.Get("/401", failing(problem.New(401, "Sign in."))),
+		orbel.Get("/basic", failing(problem.New(401, "Sign in.").WithHeader("WWW-Authenticate", "Basic"))),
+		orbel.Get("/405", failing(problem.New(405, "Not today."))),
+		orbel.Get("/allowed", failing(problem.New(405, "Not today.").WithHeader("Allow", "PUT"))),
+	), inDebug)
+
+	want(t, client.Get("/v1/401"), status(401), values("WWW-Authenticate", "Bearer"))
+	want(t, client.Get("/v1/basic"), status(401), values("WWW-Authenticate", "Basic"))
+	want(t, client.Get("/v1/405"), status(500))
+	want(t, client.Get("/v1/allowed"), status(405), header("Allow", "PUT"))
+}

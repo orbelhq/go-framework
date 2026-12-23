@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -128,21 +129,121 @@ func writeNotModified(w http.ResponseWriter) {
 //
 //	user, err := h.users.Update(r.Context(), in, orbel.Precondition(r, NewResponse))
 //
-// A request without these headers passes.
+// A request without these headers passes. The route declares it: orbel.Patch(...).Precondition().
 func Precondition[T, View any](r *Request, view func(stored T) View) store.Check[T] {
 	return func(stored T) error {
-		ifMatch, ifNoneMatch := r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
-		if ifMatch+ifNoneMatch == "" {
-			return nil
+		if r.Header.Get("If-Match")+r.Header.Get("If-None-Match") == "" {
+			return r.checksVersion()
 		}
 
-		content, err := json.Marshal(envelope(view(stored)))
+		shown := view(stored)
+
+		content, err := json.Marshal(envelope(shown))
 		if err != nil {
 			return fmt.Errorf("orbel: the resource cannot be JSON: %w", err)
 		}
 
-		return compareTags(ifMatch, ifNoneMatch, entityTag(content))
+		tag, err := resourceTag(shown, content)
+
+		return cmp.Or(err, r.compareTag(tag))
 	}
+}
+
+// VersionPrecondition is the Precondition of a model that has a version of its own, such as an aggregate, whose
+// response is Versioned: a use case calls it with the version that it read, before it changes the model.
+//
+//	order, err := h.pay.Run(r.Context(), in.ID, orbel.VersionPrecondition[int](r))
+//
+// The write that follows still has to refuse a version that changed in the meantime: Change of the table does, as an
+// UPDATE ... WHERE version = ? would.
+func VersionPrecondition[Version int | string](r *Request) func(version Version) error {
+	return func(version Version) error {
+		tag, err := versionTag(fmt.Sprint(version))
+
+		return cmp.Or(err, r.compareTag(tag))
+	}
+}
+
+// Versioned is a response whose resource has a version of its own: its ETag is this version, "3", and not the hash of
+// its JSON. A field tagged json:"-" keeps the version out of the JSON.
+type Versioned interface {
+	ResourceVersion() string
+}
+
+// resourceTag is the ETag of what a GET shows: the version that it names, or the tag of its JSON.
+func resourceTag(shown any, content []byte) (string, error) {
+	if versioned, ok := shown.(Versioned); ok {
+		return versionTag(versioned.ResourceVersion())
+	}
+
+	return entityTag(content), nil
+}
+
+// versionTag is the ETag of a version, which holds what a tag may: printable ASCII without a space nor a quote.
+func versionTag(version string) (string, error) {
+	if strings.ContainsFunc(version, func(r rune) bool { return r <= ' ' || r == '"' || r > '~' }) {
+		return "", fmt.Errorf("orbel: the version %q is not printable ASCII without a space nor a quote", version)
+	}
+
+	return `"` + version + `"`, nil
+}
+
+// checksVersion is the mistake of a handler that checks the precondition of a route which does not declare it: such a
+// route answers 412 to every If-Match.
+func (r *Request) checksVersion() error {
+	if r.route.precondition == unchecked {
+		return fmt.Errorf("orbel: %s checks If-Match: declare it with .Precondition()", r.route)
+	}
+
+	return nil
+}
+
+func (r *Request) compareTag(tag string) error {
+	return cmp.Or(r.checksVersion(), compareTags(r.Header.Get("If-Match"), r.Header.Get("If-None-Match"), tag))
+}
+
+// precondition is what a route does of If-Match.
+type precondition int
+
+const (
+	// unchecked refuses it with 412: a client that sends it would believe that it was checked.
+	unchecked precondition = iota
+	// checked gives it to the handler.
+	checked
+	// required is checked, and answers 428 to a request without it (RFC 6585 §3).
+	required
+)
+
+// refuseIfMatch answers a write that sends If-Match, or not, against what its route does of it.
+func (route *Route) refuseIfMatch(r *http.Request) error {
+	switch {
+	case isReadMethod(r.Method):
+		return nil
+	case r.Header.Get("If-Match") == "":
+		return route.precondition.refuseWithout()
+	}
+
+	return route.precondition.refuseWith()
+}
+
+// refuseWithout is the 428 of a route that needs If-Match.
+func (p precondition) refuseWithout() error {
+	if p != required {
+		return nil
+	}
+
+	return problem.New(http.StatusPreconditionRequired,
+		"Send If-Match with the ETag that a GET of the resource gives.")
+}
+
+// refuseWith is the 412 of a route that does not check If-Match.
+func (p precondition) refuseWith() error {
+	if p != unchecked {
+		return nil
+	}
+
+	return problem.New(http.StatusPreconditionFailed,
+		"This route does not check If-Match: send the request without it.")
 }
 
 // compareTags is the 412 of a write whose If-Match does not name the tag of the resource, or whose If-None-Match does.

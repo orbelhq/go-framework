@@ -1,6 +1,6 @@
 // Package orbeltest sends requests to an Orbel API without a server, for its tests:
 //
-//	api := orbeltest.New(t, routes.API)
+//	api := orbeltest.New(t, bootstrap.API)
 //	res := api.Post("/v1/users", users.CreateParams{Email: "ada@example.com", Name: "Ada"})
 //
 //	if res.Status != http.StatusCreated {
@@ -35,7 +35,7 @@ type Client struct {
 
 // New builds the API of the declaration for the test, with the configuration of Config after the changes:
 //
-//	api := orbeltest.New(t, routes.API, func(cfg *orbel.Config) { cfg.SessionCookie = true })
+//	api := orbeltest.New(t, bootstrap.API, func(cfg *orbel.Config) { cfg.SessionCookie = true })
 func New(tb testing.TB, declare func(app *orbel.App), changes ...func(cfg *orbel.Config)) *Client {
 	tb.Helper()
 

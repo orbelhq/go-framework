@@ -63,6 +63,23 @@ type reply struct {
 	header  http.Header
 	body    any
 	isEmpty bool
+	// isResource tells whether the body is what a GET of the resource answers.
+	isResource bool
+}
+
+// path is the path of the resource that a write answers: the one that it created, or the one that it changed. The
+// answer of an action or of a DELETE is not a version of its path, and has none.
+func (answer reply) path(r *http.Request) string {
+	isChange := r.Method == http.MethodPut || r.Method == http.MethodPatch
+
+	switch {
+	case answer.status == http.StatusCreated:
+		return answer.header.Get("Location")
+	case answer.status == http.StatusOK && isChange:
+		return r.URL.EscapedPath()
+	}
+
+	return ""
 }
 
 // output is what the type of a handler says of its answer: its status, the type of its data, nil without a body, and
@@ -72,6 +89,11 @@ type output struct {
 	body        reflect.Type
 	isPaginated bool
 	err         error
+}
+
+// shows tells whether the output is what the other one shows of a resource: the same struct, which is its name.
+func (o output) shows(other output) bool {
+	return o.body == other.body && !o.isPaginated && o.body != nil && o.body.Kind() == reflect.Struct
 }
 
 // shaped is an output that is more than its data: None, Created or Response.

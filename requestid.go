@@ -5,10 +5,14 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
 type requestIDKey struct{}
+
+// traceKey is the key of the id of the trace that the request belongs to, in its context.
+type traceKey struct{}
 
 // RequestID is the id of the request, also sent in the X-Request-Id response header.
 func (r *Request) RequestID() string {
@@ -21,8 +25,8 @@ func requestID(r *http.Request) string {
 	return id
 }
 
-// requestLogHandler adds the request_id to each record logged with the context of a request, those of the
-// application included: logger.InfoContext(r.Context(), ...).
+// requestLogHandler adds the request_id, and the trace_id of a request that belongs to a trace, to each record logged
+// with the context of a request, those of the application included: logger.InfoContext(r.Context(), ...).
 type requestLogHandler struct {
 	slog.Handler
 }
@@ -42,6 +46,10 @@ func (h requestLogHandler) Handle(ctx context.Context, record slog.Record) error
 	if id, ok := ctx.Value(requestIDKey{}).(string); ok {
 		record = record.Clone()
 		record.AddAttrs(slog.String("request_id", id))
+	}
+
+	if trace, ok := ctx.Value(traceKey{}).(string); ok {
+		record.AddAttrs(slog.String("trace_id", trace))
 	}
 
 	return h.Handler.Handle(ctx, record)
@@ -68,7 +76,35 @@ func withRequestID(w http.ResponseWriter, r *http.Request) *http.Request {
 
 	w.Header().Set("X-Request-Id", id)
 
-	return r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id))
+	ctx := context.WithValue(r.Context(), requestIDKey{}, id)
+	if trace := traceID(r.Header.Values("traceparent")); trace != "" {
+		ctx = context.WithValue(ctx, traceKey{}, trace)
+	}
+
+	return r.WithContext(ctx)
+}
+
+// traceparent is a version, a trace of 16 bytes, a parent of 8 and the flags (W3C Trace Context).
+var traceparent = regexp.MustCompile(`^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}(-|$)`)
+
+// traceID is the trace that the traceparent headers of a request name, empty for none or for a wrong one: two headers,
+// an id of zeros, the version ff, or a version 00 with something at its end.
+func traceID(sent []string) string {
+	parts := traceparent.FindStringSubmatch(strings.Join(sent, ", "))
+	if parts == nil || isWrongVersion(parts[1], parts[4]) || isZeros(parts[2]) || isZeros(parts[3]) {
+		return ""
+	}
+
+	return parts[2]
+}
+
+// isWrongVersion tells whether no version of traceparent has the number, or ends with more after the flags.
+func isWrongVersion(number, more string) bool {
+	return number == "ff" || number == "00" && more != ""
+}
+
+func isZeros(id string) bool {
+	return strings.Trim(id, "0") == ""
 }
 
 // requestIDAlphabet are the bytes of a request id that a client may give.

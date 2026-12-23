@@ -80,7 +80,9 @@ says where each one keeps each concept.
   it before a change and update it when a package or an extension point changes.
 - In an application, a domain is a flat folder with a file per role: routes, handler, params, response, service and
   model. `make resource` writes this layout, and `internal/strictlint` holds each file to its role: only the service
-  uses the storage, only the handler HTTP, and another domain goes through the service.
+  uses the storage, only the handler HTTP, and another domain goes through the service. A rich domain may be written in
+  the layers `domain`, which is pure, `application`, `infrastructure` and `http`, bound by its `module.go`.
+  `bootstrap/app.go` holds what every domain shares, and `bootstrap/routes.go` lists the domains.
 - Export only what a project uses; the rest goes under `internal/`. An exported name changes in a major version only
   ([RELEASES.md](RELEASES.md)); a change that breaks code is listed in [UPGRADE.md](UPGRADE.md).
 

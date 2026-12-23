@@ -147,18 +147,48 @@ func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error
 		return err
 	}
 
+	answer.isResource = a.showsResource(r, route, answer)
+
 	return writeReply(w, r, answer)
+}
+
+// showsResource tells whether an answer shows what a GET of the resource does, so that its ETag is the one of the next
+// GET (RFC 9110 §8.8.3): the 200 of a GET, or a creation or a change that answers the type that the GET does.
+func (a *App) showsResource(r *http.Request, route *Route, answer reply) bool {
+	if route.Method == http.MethodGet {
+		return answer.status == http.StatusOK
+	}
+
+	read := a.readOf(answer.path(r))
+
+	return read != nil && read.output.shows(route.output)
+}
+
+// readOf is the GET route of a path, nil without one.
+func (a *App) readOf(path string) *Route {
+	parts, isPath := splitPath(path)
+
+	end := a.tree.find(parts)
+	if !isPath || !strings.HasPrefix(path, "/") || end == nil {
+		return nil
+	}
+
+	return end.route(http.MethodGet)
 }
 
 // requestOf is the request that a handler gets: its session when the route requires one, its page when the route
 // answers one.
 func (a *App) requestOf(r *http.Request, route *Route) (*Request, error) {
-	request := &Request{Request: r, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
+	request := &Request{Request: r, route: route, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
 
 	var err error
 
 	if route.guards.requiresSession {
 		request.session, err = a.session(r)
+	}
+
+	if err == nil {
+		err = route.refuseIfMatch(r)
 	}
 
 	if err == nil && route.output.isPaginated {

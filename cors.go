@@ -6,8 +6,8 @@ import (
 )
 
 // exposedHeaders are the response headers a browser script may read.
-const exposedHeaders = "Location, ETag, Deprecation, Sunset, Retry-After, " +
-	"RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, X-Request-Id"
+const exposedHeaders = "Location, ETag, Link, Deprecation, Sunset, Retry-After, RateLimit, " +
+	"RateLimit-Policy, X-Request-Id"
 
 // corsMaxAge is how long, in seconds, a browser keeps the answer to a preflight request.
 const corsMaxAge = "600"

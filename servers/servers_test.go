@@ -104,7 +104,7 @@ func dropTables(t *testing.T, db *database.DB) {
 	t.Helper()
 
 	var errs []error
-	for _, table := range []string{"reviews", "products", "counters", "half_done", "migrations"} {
+	for _, table := range []string{"reviews", "products", "shipments", "counters", "half_done", "migrations"} {
 		_, err := db.ExecContext(t.Context(), "DROP TABLE IF EXISTS "+table)
 		errs = append(errs, err)
 	}

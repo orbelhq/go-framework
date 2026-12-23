@@ -17,19 +17,19 @@ func TestMakeResourceWritesADomainItsTestAndItsTable(t *testing.T) {
 			"Created: internal/productlines/service.go\nCreated: internal/productlines/product_line.go\n"+
 			"Created: tests/feature/productlines/productlines_test.go\n"+
 			"Created: database/migrations/0001_create_product_lines.sql\n"+
-			"Updated: routes/api.go\nCreate its table: orbel migrate\n$")
-	holds(t, "routes/api.go", "\n\n\t\"shop/internal/productlines\"\n)",
+			"Updated: bootstrap/routes.go\nCreate its table: orbel migrate\n$")
+	holds(t, "bootstrap/routes.go", "\n\n\t\"shop/internal/productlines\"\n)",
 		"\tapp.Version(1, orders.Routes(app),\n\t\tproductlines.Routes(app))\n")
 	holds(t, "internal/productlines/routes.go",
 		`orbel.Get("/product-lines/{id:int}", handler.Show).Summary("Show a product line")`)
 	holds(t, "internal/productlines/product_line.go", "OwnerID int     `json:\"owner_id\"`")
-	holds(t, "tests/feature/productlines/productlines_test.go", `path = "/v1/product-lines"`, `"shop/routes"`)
+	holds(t, "tests/feature/productlines/productlines_test.go", `path = "/v1/product-lines"`, `"shop/bootstrap"`)
 }
 
 func TestMakeResourceAnswersInJSON(t *testing.T) {
 	inShop(t, one)
 	command("make resource Tag name:string --json").passes(t, `{"files":["internal/tags/routes.go",`,
-		`"routes/api.go"],"next":"Create its table: orbel migrate"}`)
+		`"bootstrap/routes.go"],"next":"Create its table: orbel migrate"}`)
 }
 
 func TestMakeResourceWritesTheTypeOfEachField(t *testing.T) {
@@ -63,7 +63,7 @@ func TestMakeResourceWritesTheTableOfTheDatabase(t *testing.T) {
 func TestMakeResourceIsRoutedByTheLastVersion(t *testing.T) {
 	inShop(t, "\tapp.Version(1)\n\tapp.Version(2)\n")
 	command("make resource Tag name:string").passes(t)
-	holds(t, "routes/api.go", "\tapp.Version(1)\n\tapp.Version(2,\n\t\ttags.Routes(app))\n")
+	holds(t, "bootstrap/routes.go", "\tapp.Version(1)\n\tapp.Version(2,\n\t\ttags.Routes(app))\n")
 	holds(t, "tests/feature/tags/tags_test.go", `"/v2/tags"`)
 }
 
@@ -71,15 +71,15 @@ func TestMakeResourceImportsAfterTheDomainsOfTheProject(t *testing.T) {
 	inShop(t, one)
 	command("make resource Tag name:string").passes(t)
 	command("make resource Book name:string").passes(t)
-	holds(t, "routes/api.go", "\t\"shop/internal/books\"\n\t\"shop/internal/tags\"\n)",
+	holds(t, "bootstrap/routes.go", "\t\"shop/internal/books\"\n\t\"shop/internal/tags\"\n)",
 		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app),\n\t\tbooks.Routes(app))\n")
 }
 
 func TestMakeResourceImportsWithoutABlock(t *testing.T) {
 	inShop(t, one)
-	file(t, "routes/api.go", "package routes\n\nfunc API(app *orbel.App) { app.Version(1) }\n")
+	file(t, "bootstrap/routes.go", "package bootstrap\n\nfunc API(app *orbel.App) { app.Version(1) }\n")
 	command("make resource Tag name:string").passes(t)
-	holds(t, "routes/api.go", "package routes\n\nimport \"shop/internal/tags\"\n")
+	holds(t, "bootstrap/routes.go", "package bootstrap\n\nimport \"shop/internal/tags\"\n")
 }
 
 func TestMakeResourceRefusesWhatNoCodeCanHold(t *testing.T) {
@@ -110,7 +110,7 @@ func TestAModelMayHaveTheNameOfAWordOfGo(t *testing.T) {
 
 func TestMakeResourceWritesNothingItCannotFinish(t *testing.T) {
 	for name, content := range map[string]string{
-		"routes/api.go": "package routes\n\nfunc API() {\n\tbroken(\n}\n", "go.mod": "go 1.26.0\n",
+		"bootstrap/routes.go": "package bootstrap\n\nfunc API() {\n\tbroken(\n}\n", "go.mod": "go 1.26.0\n",
 		".env":                 "DATABASE_URL=oracle:x\n",
 		"internal/tags/tag.go": "package tags\n", "tests/feature/tags/tags_test.go": "package tags_test\n",
 	} {
@@ -126,8 +126,8 @@ func TestMakeResourceWritesNothingItCannotFinish(t *testing.T) {
 
 func TestMakeResourceNeedsAProject(t *testing.T) {
 	emptyFolder(t)
-	command("make resource Tag name:string").fails(t, 1, "routes/api.go: no such file")
-	file(t, "routes/api.go", routesFile(one))
+	command("make resource Tag name:string").fails(t, 1, "bootstrap/routes.go: no such file")
+	file(t, "bootstrap/routes.go", routesFile(one))
 	command("make resource Tag name:string").fails(t, 1, "go.mod: no such file")
 	file(t, "go.mod", "module \"shop\"\n")
 	file(t, "internal", "")
@@ -138,7 +138,8 @@ func TestMakeResourceNamesTheVersionItCannotChange(t *testing.T) {
 	inShop(t, "\tapp.Version(1, domains(app)...)\n")
 	command("make resource Tag name:string").fails(t, 1, "takes a list: add tags.Routes(app) to it")
 	inShop(t, "")
-	command("make resource Tag name:string").fails(t, 1, "routes/api.go has no app.Version(1, users.Routes(app)) line")
+	command("make resource Tag name:string").fails(t, 1,
+		"bootstrap/routes.go has no app.Version(1, users.Routes(app)) line")
 }
 
 func TestMakeResourceReadsTheModuleOfTheProject(t *testing.T) {
@@ -146,7 +147,7 @@ func TestMakeResourceReadsTheModuleOfTheProject(t *testing.T) {
 	file(t, "go.mod", "// The API.\nmodule \"example.com/shop\"\n")
 	command("make resource Tag name:string").passes(t)
 
-	if code := read(t, "routes/api.go"); !strings.Contains(code, `"example.com/shop/internal/tags"`) {
-		t.Errorf("routes/api.go:\n%s", code)
+	if code := read(t, "bootstrap/routes.go"); !strings.Contains(code, `"example.com/shop/internal/tags"`) {
+		t.Errorf("bootstrap/routes.go:\n%s", code)
 	}
 }

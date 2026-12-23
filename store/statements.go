@@ -12,6 +12,8 @@ import (
 type rows struct {
 	storage *Storage
 	name    string
+	// isNumbered tells whether the database gives the ids.
+	isNumbered bool
 }
 
 func (r rows) dialect() database.Dialect {
@@ -56,6 +58,10 @@ func (r rows) idIs() string {
 }
 
 func (r rows) idParameter() string {
+	if !r.isNumbered {
+		return "?"
+	}
+
 	return r.dialect().IDParameter("?")
 }
 
@@ -109,7 +115,7 @@ func (r rows) count(ctx context.Context, where *row) (int, error) {
 }
 
 // isHeld tells whether a row other than id holds the value of the column.
-func (r rows) isHeld(ctx context.Context, holder row, id int) (bool, error) {
+func (r rows) isHeld(ctx context.Context, holder row, id any) (bool, error) {
 	condition, args := r.matching(&holder)
 	statement := r.numbered("SELECT COUNT(*) FROM " + r.table() + condition + " AND id <> " + r.idParameter())
 
@@ -120,10 +126,27 @@ func (r rows) isHeld(ctx context.Context, holder row, id int) (bool, error) {
 	return others > 0, err
 }
 
-// insert stores a row and returns its id: RETURNING id, or the last insert id on MySQL.
-func (r rows) insert(ctx context.Context, given *row) (int, error) {
-	statement := "INSERT INTO " + r.table() + " (" + strings.Join(r.quoted(given.columns), ", ") + ") VALUES (" +
+// insert stores a row and returns its id: the one that it gives, or the number of the database.
+func (r rows) insert(ctx context.Context, given *row) (any, error) {
+	if r.isNumbered {
+		return r.number(ctx, given)
+	}
+
+	whole := &row{columns: append([]string{"id"}, given.columns...), values: append([]any{given.id}, given.values...)}
+	_, err := r.storage.Connection(ctx).ExecContext(ctx, r.numbered(r.insertion(whole)), whole.values...)
+
+	return given.id, r.refusal(err)
+}
+
+// insertion is the INSERT of a row.
+func (r rows) insertion(given *row) string {
+	return "INSERT INTO " + r.table() + " (" + strings.Join(r.quoted(given.columns), ", ") + ") VALUES (" +
 		repeated("?", len(given.columns)) + ")"
+}
+
+// number stores a row and returns the id that the database gave: RETURNING id, or the last insert id on MySQL.
+func (r rows) number(ctx context.Context, given *row) (int, error) {
+	statement := r.insertion(given)
 
 	if !r.dialect().ReturnsID() {
 		return r.insertThenAsk(ctx, statement, given.values)
@@ -149,7 +172,7 @@ func (r rows) insertThenAsk(ctx context.Context, statement string, values []any)
 }
 
 // update writes the values of a row; nothing for no value.
-func (r rows) update(ctx context.Context, id int, given *row) error {
+func (r rows) update(ctx context.Context, id any, given *row) error {
 	if len(given.columns) == 0 {
 		return nil
 	}
@@ -161,7 +184,7 @@ func (r rows) update(ctx context.Context, id int, given *row) error {
 	return r.refusal(err)
 }
 
-func (r rows) delete(ctx context.Context, id int) error {
+func (r rows) delete(ctx context.Context, id any) error {
 	statement := r.numbered("DELETE FROM " + r.table() + " WHERE " + r.idIs())
 	_, err := r.storage.Connection(ctx).ExecContext(ctx, statement, id)
 

@@ -175,8 +175,14 @@ func TestAWrongVersionStopsTheStart(t *testing.T) {
 	since := day(2026, time.December, 20)
 
 	for reason, declare := range map[string]func(app *orbel.App){
-		"the version 0 is below 1":         func(app *orbel.App) { app.Version(0) },
-		"declared twice":                   func(app *orbel.App) { app.Version(1); app.Version(1) },
+		"the version 0 is below 1":                       func(app *orbel.App) { app.Version(0) },
+		"declared twice":                                 func(app *orbel.App) { app.Version(1); app.Version(1) },
+		"has a deprecation link before it is deprecated": func(app *orbel.App) { app.DeprecationLink(1, "https://a.b") },
+		`"docs" is no link: write it https://...`: func(app *orbel.App) {
+			app.Version(1)
+			app.Deprecate(1, since, time.Time{})
+			app.DeprecationLink(1, "docs")
+		},
 		"deprecated before it is declared": func(app *orbel.App) { app.Deprecate(3, since, time.Time{}) },
 		"1 stops before it is deprecated": func(app *orbel.App) {
 			app.Version(1)
@@ -212,4 +218,21 @@ func TestAVersionIsDeprecatedWithoutASunset(t *testing.T) {
 	})
 
 	want(t, client.Get("/v1/users"), status(http.StatusOK), header("Deprecation", "@1797724800"), header("Sunset", ""))
+}
+
+func TestADeprecatedVersionLinksItsPage(t *testing.T) {
+	for want, sunset := range map[string]time.Time{
+		`<https://example.com/v2>; rel="deprecation"`:        {},
+		`<https://example.com/v2>; rel="deprecation sunset"`: day(2027, time.July, 1),
+	} {
+		client := orbeltest.New(t, func(app *orbel.App) {
+			api(app)
+			app.Deprecate(1, day(2026, time.December, 20), sunset)
+			app.DeprecationLink(1, "https://example.com/v2")
+		})
+
+		if link := client.Get("/v1/users").Header.Get("Link"); link != want {
+			t.Errorf("Link = %s, want %s", link, want)
+		}
+	}
 }

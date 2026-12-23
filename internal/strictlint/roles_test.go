@@ -40,15 +40,22 @@ var domainFiles = map[string][]string{
 	},
 	"internal/users/client.go":       {"package users\n\nimport \"net/http\"\n\nvar one = http.DefaultClient\n"},
 	"internal/users/service_test.go": {"package users_test\n\nimport \"net/http\"\n\nvar status = http.StatusOK\n"},
-	"routes/api.go":                  {"package routes\n\nimport \"shop/internal/users\"\n\nvar all = users.Routes\n"},
+	"cmd/api/main.go":                {"package main\n\nimport \"shop/internal/users\"\n\nvar all = users.NewHandler\n"},
 }
 
 func TestEachFileOfADomainKeepsItsRole(t *testing.T) {
+	expectRoles(t, domainFiles)
+}
+
+// expectRoles fails the test unless CheckDir finds what each of the files is followed by.
+func expectRoles(t *testing.T, files map[string][]string) {
+	t.Helper()
+
 	folder := t.TempDir()
 
 	var want []string
 
-	for name, file := range domainFiles {
+	for name, file := range files {
 		path := filepath.Join(folder, filepath.FromSlash(name))
 		writeFile(t, path, file[0])
 		want = append(want, located(path, file[1:])...)

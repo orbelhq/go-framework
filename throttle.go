@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ type RateCounter interface {
 // Throttle has its own count: give one value to several routes for one count among them. Behind a load balancer,
 // TRUSTED_PROXIES names it, so that each client is counted by its own address from X-Forwarded-For; an IPv6 client is
 // counted by its /64 network. Beyond the limit, the API answers 429 with Retry-After. Every response carries the
-// RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The requests are counted by Config.RateCounter, or
+// limit in RateLimit-Policy, and what is left of it in RateLimit. The requests are counted by Config.RateCounter, or
 // in memory when it is nil; when the counter fails, the request answers 500 and the error is logged. A request is
 // counted once by a Throttle, also when it runs through it twice. Fewer than one request, or a window that is not a
 // whole number of seconds, stops the start.
@@ -92,7 +93,7 @@ func (l *limiter) marked(r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), l, true))
 }
 
-// admit counts the request and tells whether it is within the limit. It sets the RateLimit headers, and answers 429
+// admit counts the request and tells whether it is within the limit. It announces the limit, and answers 429
 // beyond the limit or 500 when the counter fails.
 func (l *limiter) admit(w http.ResponseWriter, r *http.Request) bool {
 	count, err := l.counter.Hit(r.Context(), l.prefix+clientKey(l.app.clientIP(r)), l.window)
@@ -102,9 +103,7 @@ func (l *limiter) admit(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	reset := l.reset()
-	w.Header().Set("RateLimit-Limit", strconv.Itoa(l.requests))
-	w.Header().Set("RateLimit-Remaining", strconv.Itoa(max(l.requests-count, 0)))
-	w.Header().Set("RateLimit-Reset", reset)
+	l.announce(w.Header(), "a="+strconv.Itoa(max(l.requests-count, 0))+";w="+reset)
 
 	if count > l.requests {
 		return l.refuse(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").
@@ -112,6 +111,24 @@ func (l *limiter) admit(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	return true
+}
+
+// announce lists the limit, "60-per-60s";q=60;w=60, and what is left of it until the end of its window,
+// "60-per-60s";a=59;w=42, beside those of the throttles around this one (draft-ietf-httpapi-ratelimit-headers-12). The
+// same policy is listed once, as the innermost throttle counts it.
+func (l *limiter) announce(header http.Header, left string) {
+	requests, seconds := strconv.Itoa(l.requests), strconv.Itoa(int(l.window/time.Second))
+	name := `"` + requests + "-per-" + seconds + `s"`
+	policy, limit := name+";q="+requests+";w="+seconds, name+";"+left
+
+	if i := slices.Index(header.Values("RateLimit-Policy"), policy); i >= 0 {
+		header.Values("RateLimit")[i] = limit
+
+		return
+	}
+
+	header.Add("RateLimit-Policy", policy)
+	header.Add("RateLimit", limit)
 }
 
 // reset is the number of seconds until the current window ends.

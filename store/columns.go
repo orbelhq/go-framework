@@ -73,6 +73,8 @@ func isEmpty(value reflect.Value) bool {
 
 // row is what a write or a filter gives: a value for each of some columns.
 type row struct {
+	// id is the one that the values give, nil without one.
+	id      any
 	columns []string
 	values  []any
 }
@@ -92,7 +94,7 @@ func (r *row) valueOf(name string) (any, bool) {
 	return r.values[i], true
 }
 
-// rowOf reads the fields that a struct sends, without its id; nil sends nothing.
+// rowOf reads the fields that a struct sends, its id apart; nil sends nothing.
 func rowOf(values any) (*row, error) {
 	given := reflect.Indirect(reflect.ValueOf(values))
 	if !given.IsValid() {
@@ -108,9 +110,32 @@ func rowOf(values any) (*row, error) {
 		return nil, err
 	}
 
-	return fill(given, slices.DeleteFunc(columns, func(column column) bool {
-		return column.name == "id" || column.omits(given.FieldByIndex(column.index))
+	return sent(given, columns)
+}
+
+// sent is the row of the columns that a struct sends, its id apart.
+func sent(given reflect.Value, columns []column) (*row, error) {
+	read, err := fill(given, slices.DeleteFunc(columns, func(column column) bool {
+		return column.omits(given.FieldByIndex(column.index))
 	}))
+	if err == nil {
+		read.takeID()
+	}
+
+	return read, err
+}
+
+// takeID moves the id out of the columns.
+func (r *row) takeID() {
+	if i := slices.Index(r.columns, "id"); i >= 0 {
+		r.id = r.values[i]
+		r.columns, r.values = slices.Delete(r.columns, i, i+1), slices.Delete(r.values, i, i+1)
+	}
+}
+
+// hasID tells whether the values give an id that is not empty.
+func (r *row) hasID() bool {
+	return r.id != nil && !reflect.ValueOf(r.id).IsZero()
 }
 
 // fill is the row of the columns of a struct.

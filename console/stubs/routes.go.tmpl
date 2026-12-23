@@ -2,7 +2,7 @@ package {{.Package}}
 
 import orbel "github.com/orbelhq/go-framework/v2"
 
-// Routes are the routes of the {{.Many}}: routes/api.go lists them in a version.
+// Routes are the routes of the {{.Many}}: bootstrap/routes.go lists them in a version.
 func Routes(app *orbel.App) orbel.Routes {
 	handler := NewHandler(NewService(app.Storage()))
 
@@ -10,7 +10,9 @@ func Routes(app *orbel.App) orbel.Routes {
 		orbel.Get("/{{.Path}}", handler.List).Summary("List the {{.Many}}"),
 		orbel.Post("/{{.Path}}", handler.Create).Summary("Create {{.One}}"),
 		orbel.Get("/{{.Path}}/{id:int}", handler.Show).Summary("Show {{.One}}"),
-		orbel.Patch("/{{.Path}}/{id:int}", handler.Update).Summary("Change {{.One}}"),
-		orbel.Delete("/{{.Path}}/{id:int}", handler.Delete).Summary("Delete {{.One}}"),
+		orbel.Patch("/{{.Path}}/{id:int}", handler.Update).Precondition().
+			Summary("Change {{.One}}"),
+		orbel.Delete("/{{.Path}}/{id:int}", handler.Delete).Precondition().
+			Summary("Delete {{.One}}"),
 	}
 }

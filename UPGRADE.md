@@ -26,9 +26,13 @@ The module is `github.com/orbelhq/go-framework/v2`: change the path in `go.mod` 
 | `infrastructure/table.go` | A `*store.Table[User]` in the service |
 | `domain/user.go` | `user.go` |
 
+A rich domain, such as an aggregate with its states, may keep layers: `domain`, which imports nothing but what computes,
+`application`, `infrastructure` and `http`, bound by its `module.go`. `examples/layered` of the skeleton shows one.
+
 ### Routes
 
-`routes/api.go` declares the API, and the program gives it to the command, `console.Run(routes.API, os.Args[1:])`:
+`bootstrap/app.go` declares the API and `bootstrap/routes.go` lists its domains, in place of `routes/api.go`. The program
+gives it to the command, `console.Run(bootstrap.API, os.Args[1:])`:
 
 ```go
 // 1.x
@@ -44,9 +48,14 @@ func API(cfg orbel.Config) (*orbel.App, error) {
 	return app, nil
 }
 
-// 2.0
+// 2.0, bootstrap/app.go
 func API(app *orbel.App) {
 	app.Use(app.Throttle(60, time.Minute))
+	routes(app)
+}
+
+// 2.0, bootstrap/routes.go
+func routes(app *orbel.App) {
 	app.Version(1, users.Routes(app))
 }
 ```
@@ -57,11 +66,15 @@ func API(app *orbel.App) {
 | `r.Group("/admin", func(group *orbel.Router) {...})` | `orbel.Group("/admin").Use(...).Routes(...)` |
 | `r.ID()`, `r.Int("id")` | A field of the input: `` ID int `path:"id"` `` |
 | `(*orbel.Response, error)`, `orbel.Created(r.Location(user.ID), body)` | `(orbel.Created[Response], error)`, `orbel.Created[Response]{Body: body}` |
-| `r.CheckPrecondition(current)` | `h.service.Update(ctx, in, orbel.Precondition(r, NewResponse))` |
+| `r.CheckPrecondition(current)` | `.Precondition()` on the route, then `h.service.Update(ctx, in, orbel.Precondition(r, NewResponse))` |
 | `app.AddSeeds(...)`, `seed.Table(ctx, "users", 20, ...)` | `app.Seeds(...)`, `seeder.Add("users", 20, ...)`, which creates each row through the service |
 | `app.Dialect()` | `app.DB().Dialect` |
 | `app.Routes()`, the routes of the API | `app.Endpoints()`; `app.Routes(...)` mounts routes without a version |
 | `route.Describe().Rules` | `route.Describe().Input`, a JSON Schema |
+
+A client that sends `If-Match` to a write without `.Precondition()` now gets `412`. One that reads what is left of its
+limit finds it in `RateLimit: "60-per-60s";a=59;w=42`, where `a` was `RateLimit-Remaining` and `w` `RateLimit-Reset`. One
+that sent a `PATCH` as `application/merge-patch+json` sends `application/json`.
 
 A field of a query string has a `query` tag, and one of the path a `path` tag: `json` names a field of the body only.
 
@@ -91,7 +104,7 @@ database, with the migration that it documents.
 
 ### Commands and tests
 
-- `orbeltest.New(t, routes.API)` gives each test an empty database with the migrations applied, on the engine of
+- `orbeltest.New(t, bootstrap.API)` gives each test an empty database with the migrations applied, on the engine of
   `DATABASE_URL`. On PostgreSQL and MySQL, create `app_test` beside `app` once, and call no `t.Parallel()`. A function
   after it changes the configuration: `func(cfg *orbel.Config) { cfg.SessionCookie = true }`.
 - `cache.Remember(ctx, c, cache.Entry{Key: "users", TTL: time.Hour}, countUsers)` takes the key and the time in one value.
