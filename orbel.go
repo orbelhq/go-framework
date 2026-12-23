@@ -274,15 +274,3 @@ func (a *App) Endpoints() iter.Seq[*Route] {
 func (a *App) Close() error {
 	return a.db.Close()
 }
-
-// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
-const defaultMaxConnections = 25
-
-// checkPool tells whether the pool can hold a connection.
-func (c Config) checkPool() error {
-	if c.DatabaseMaxConnections < 1 {
-		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
-	}
-
-	return nil
-}

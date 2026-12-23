@@ -143,6 +143,7 @@ func TestABlockNestedTwiceIsAllowed(t *testing.T) {
 
 func TestEveryKindOfBlockCountsInTheNesting(t *testing.T) {
 	assertFindings(t, everyKindOfBlockCountsInTheNestingSource,
+		"source.go:3:1: f has 22 lines, the limit is 20 (length)",
 		"source.go:6:4: block nested 3 deep, the limit is 2 (nesting)",
 		"source.go:13:4: block nested 3 deep, the limit is 2 (nesting)",
 		"source.go:15:5: block nested 4 deep, the limit is 2 (nesting)",

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/orbelhq/go-framework/v2/internal/strictlint"
 )
 
 // ofCore reads a file of the core, from the folder of this package.
@@ -125,4 +127,14 @@ func TestCheckFailsOnAProjectItCannotWalk(t *testing.T) {
 func TestCheckFailsWhenGoCannotListThePackages(t *testing.T) {
 	emptyFolder(t)
 	command("check").rejects(t, "✗ strict", "go list -deps -test", "./...: exit status 1\npattern ./...")
+}
+
+func TestTheCodeThatMakeWritesKeepsTheStrictRules(t *testing.T) {
+	inShop(t, one)
+	command("make resource EnterpriseCustomerSite name:string mail:email link:url code:uuid day:date seen_at:datetime " +
+		"stock:integer price:number live:boolean").passes(t)
+
+	if findings, err := strictlint.CheckDir("."); err != nil || len(findings) > 0 {
+		t.Errorf("CheckDir = %v, %v, want no finding", findings, err)
+	}
 }
