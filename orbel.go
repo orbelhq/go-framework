@@ -29,11 +29,11 @@ type App struct {
 	keys     *idempotencyKeys
 
 	middlewares []Middleware
-	routes      []*Route
+	routes      []*mountedRoute
 	// tree is filled as the routes are declared, then read by the server.
 	tree      *node
 	versions  map[int]*version
-	tools     map[string]*Route
+	tools     map[string]*mountedRoute
 	seeds     []Seed
 	problems  []ProblemRule
 	checks    []Check
@@ -109,7 +109,7 @@ func assemble(cfg Config, db *database.DB) *App {
 
 	return &App{
 		config: cfg, db: db, storage: storage, cache: files,
-		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*Route{},
+		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*mountedRoute{},
 		sessions: &Sessions{
 			store: cachedSessions{files}, lifetime: min(cfg.SessionLifetime, longestSession), cookies: cfg.SessionCookie,
 		},
@@ -265,9 +265,14 @@ func (a *App) Uploads() *Uploads {
 	return &Uploads{folder: a.config.UploadPath}
 }
 
-// Endpoints gives the mounted routes in the order they were declared.
-func (a *App) Endpoints() iter.Seq[*Route] {
-	return slices.Values(a.routes)
+// Endpoints describes the mounted routes in the order they were declared.
+func (a *App) Endpoints() iter.Seq[Description] {
+	described := make([]Description, 0, len(a.routes))
+	for _, route := range a.routes {
+		described = append(described, route.describe())
+	}
+
+	return slices.Values(described)
 }
 
 // Close closes the database. Run closes it when it ends.

@@ -28,7 +28,7 @@ const (
 var uploadType = reflect.TypeFor[*multipart.FileHeader]()
 
 // readBody reads the body of a route that takes one: the form and files of multipart/form-data, or JSON.
-func (route *Route) readBody(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+func (route *mountedRoute) readBody(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 	if !takesBody(route.Method) {
 		return nil, nil
 	}
@@ -67,13 +67,13 @@ func refuseCharset(r *http.Request) error {
 }
 
 // takesFiles tells whether the body of the route is a form with files.
-func (route *Route) takesFiles() bool {
+func (route *mountedRoute) takesFiles() bool {
 	return route.input.body.rules.TakesFiles()
 }
 
 // readJSON reads a JSON body. A declared type that is not JSON is refused even without a body: a form of another site
 // always declares one. An empty body is an empty input, and a body that declares no type is refused.
-func (route *Route) readJSON(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+func (route *mountedRoute) readJSON(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if !mayBeJSON(media) {
 		return nil, route.unsupportedMedia()
@@ -108,7 +108,7 @@ func mayBeJSON(media string) bool {
 
 // unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form. A
 // PATCH also names the type that it takes (RFC 5789 §2.2).
-func (route *Route) unsupportedMedia() error {
+func (route *mountedRoute) unsupportedMedia() error {
 	detail := "Send the body as application/json."
 
 	if route.takesFiles() {
@@ -124,7 +124,7 @@ func (route *Route) unsupportedMedia() error {
 }
 
 // mediaTypes are those of the body that the route reads, for Accept-Patch.
-func (route *Route) mediaTypes() string {
+func (route *mountedRoute) mediaTypes() string {
 	if route.takesFiles() {
 		return "application/json, multipart/form-data"
 	}

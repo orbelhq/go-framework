@@ -14,7 +14,9 @@ handler inside the middlewares. `New` makes it once the declaration ended, and n
 
 A route is a value: `orbel.Get("/users/{id:int}", handler.Show)` holds the types of its handler, and
 `app.Version(1, users.Routes(app))` mounts the routes of each domain under `/v1`, and
-`app.Routes(webhooks.Routes(app))` those without a version.
+`app.Routes(webhooks.Routes(app))` those without a version. Its methods return a changed copy. Mounting makes it a
+`mountedRoute` (version.go), with its whole path, its segments and its chain of middlewares: the tree, the server and the
+tools hold a pointer to it, and no request copies it.
 
 ## Request flow
 

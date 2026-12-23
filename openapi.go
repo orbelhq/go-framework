@@ -55,8 +55,8 @@ func (a *App) OpenAPI() JSON {
 }
 
 // typedRoutes are the routes whose handler tells what it takes and answers: all but those of App.Handle.
-func (a *App) typedRoutes() []*Route {
-	return slices.DeleteFunc(slices.Clone(a.routes), func(route *Route) bool { return route.raw != nil })
+func (a *App) typedRoutes() []*mountedRoute {
+	return slices.DeleteFunc(slices.Clone(a.routes), func(route *mountedRoute) bool { return route.raw != nil })
 }
 
 // components are what the operations refer to: the session, the problem and the position of a page.
@@ -85,7 +85,7 @@ func operationsAt(paths JSON, path string) JSON {
 }
 
 // operation is the route as an OpenAPI operation: its name, its input, its session and its answers.
-func (route *Route) operation() JSON {
+func (route *mountedRoute) operation() JSON {
 	operation := JSON{"operationId": route.operationName(), "responses": route.responses()}
 
 	if route.summary != "" {
@@ -109,7 +109,7 @@ func (route *Route) operation() JSON {
 }
 
 // requestBody is the body of the route, as JSON, or as a multipart form when a field is a file.
-func (route *Route) requestBody() JSON {
+func (route *mountedRoute) requestBody() JSON {
 	media := "application/json"
 	if route.takesFiles() {
 		media = "multipart/form-data"
@@ -119,7 +119,7 @@ func (route *Route) requestBody() JSON {
 }
 
 // pathParameters are the parameters of the path.
-func (route *Route) pathParameters() []JSON {
+func (route *mountedRoute) pathParameters() []JSON {
 	var parameters []JSON
 
 	for _, parameter := range parametersOf(route.segments) {
@@ -132,7 +132,7 @@ func (route *Route) pathParameters() []JSON {
 }
 
 // queryParameters are the query fields of the input, then ?page= and ?per_page= on a route that answers a page.
-func (route *Route) queryParameters() []JSON {
+func (route *mountedRoute) queryParameters() []JSON {
 	var parameters []JSON
 
 	for _, field := range route.input.query.rules {
@@ -151,7 +151,7 @@ func (route *Route) queryParameters() []JSON {
 }
 
 // sentHeaders are the headers that the route reads: If-Match when it checks one, and the key of an Idempotent route.
-func (route *Route) sentHeaders() []JSON {
+func (route *mountedRoute) sentHeaders() []JSON {
 	var headers []JSON
 
 	if route.precondition != unchecked {
@@ -172,7 +172,7 @@ func (route *Route) sentHeaders() []JSON {
 }
 
 // answeredHeaders are the headers of the success: those of Orbel, and those that the route describes.
-func (route *Route) answeredHeaders() JSON {
+func (route *mountedRoute) answeredHeaders() JSON {
 	descriptions := map[string]string{}
 	if route.hasTag() {
 		descriptions["ETag"] = "The version, for If-Match and If-None-Match."
@@ -195,7 +195,7 @@ func (route *Route) answeredHeaders() JSON {
 
 // hasTag tells whether the success names a version: that of a GET, of a change and of a creation, and that of an action
 // when it is Versioned, not that of a DELETE.
-func (route *Route) hasTag() bool {
+func (route *mountedRoute) hasTag() bool {
 	shown := route.output
 
 	switch {
@@ -211,7 +211,7 @@ func (route *Route) hasTag() bool {
 }
 
 // queryNames are the names of the query parameters.
-func (route *Route) queryNames() []string {
+func (route *mountedRoute) queryNames() []string {
 	var names []string
 
 	for _, field := range route.input.query.rules {
@@ -236,7 +236,7 @@ func pageSizeSchema() JSON {
 }
 
 // responses are the success that the type of the handler tells, and the errors that the route can answer.
-func (route *Route) responses() JSON {
+func (route *mountedRoute) responses() JSON {
 	responses := JSON{"default": problemResponse()}
 	success := route.output.success()
 
@@ -256,7 +256,7 @@ func (route *Route) responses() JSON {
 }
 
 // problems tells which problems the route itself makes possible, by status.
-func (route *Route) problems() map[string]bool {
+func (route *mountedRoute) problems() map[string]bool {
 	return map[string]bool{
 		"400": route.isIdempotent || len(route.input.body.rules) > 0 || route.output.isPaginated,
 		"401": route.guards.requiresSession,

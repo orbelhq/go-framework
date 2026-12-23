@@ -190,7 +190,7 @@ func removeOnError(folder *os.Root, name string, err error) error {
 
 // readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the last file
 // of each field.
-func (route *Route) readForm(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+func (route *mountedRoute) readForm(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxForm))
 
 	if err := r.ParseMultipartForm(maxFormMemory); err != nil {

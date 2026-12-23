@@ -33,14 +33,14 @@ import (
 // signs clients in another way names them WithActor.
 //
 // Experimental: it follows a draft of the IETF, and may change in a minor release.
-func (route *Route) Idempotent() *Route {
+func (route Route) Idempotent() Route {
 	route.isIdempotent = true
 
 	return route
 }
 
 // checkIdempotency refuses a key that no client would send.
-func (route *Route) checkIdempotency() error {
+func (route *mountedRoute) checkIdempotency() error {
 	if !route.isIdempotent {
 		return nil
 	}
@@ -254,8 +254,8 @@ func (a *App) Prune(ctx context.Context) error {
 }
 
 // firstIdempotent is the first route that is Idempotent, nil without one.
-func (a *App) firstIdempotent() *Route {
-	if i := slices.IndexFunc(a.routes, func(route *Route) bool { return route.isIdempotent }); i >= 0 {
+func (a *App) firstIdempotent() *mountedRoute {
+	if i := slices.IndexFunc(a.routes, func(route *mountedRoute) bool { return route.isIdempotent }); i >= 0 {
 		return a.routes[i]
 	}
 

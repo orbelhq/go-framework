@@ -16,7 +16,7 @@ import (
 
 // requestOf is the HTTP request of a tool call: each argument in the path, in the query string or in the JSON body, as
 // the input of the route says.
-func (t routeTools) requestOf(ctx context.Context, route *Route, arguments map[string]any) *http.Request {
+func (t routeTools) requestOf(ctx context.Context, route *mountedRoute, arguments map[string]any) *http.Request {
 	sent := route.sort(arguments)
 	request := t.request.Clone(ctx)
 	request.Method, request.RequestURI = route.Method, ""
@@ -43,7 +43,7 @@ type sentArguments struct {
 
 // sort gives each argument to a part of the request: the path and the query take those that the route names, and the
 // body the others, whose route judges them.
-func (route *Route) sort(arguments map[string]any) sentArguments {
+func (route *mountedRoute) sort(arguments map[string]any) sentArguments {
 	sent := sentArguments{path: map[string]string{}, query: url.Values{}, body: map[string]any{}}
 	maps.Copy(sent.body, arguments)
 

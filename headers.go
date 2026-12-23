@@ -145,14 +145,14 @@ type caching struct {
 // It holds for a 200, and the answer to a request that sends Authorization or the session cookie stays private. A
 // middleware that signs clients in another way sets Cache-Control: private or no-store itself, which is kept. Without
 // Cache, a client keeps the answer but asks each time whether its ETag is still the same.
-func (route *Route) Cache(maxAge time.Duration) *Route {
+func (route Route) Cache(maxAge time.Duration) Route {
 	route.caching = caching{isSet: true, maxAge: maxAge}
 
 	return route
 }
 
 // checkCaching refuses a time that Cache-Control cannot say.
-func (route *Route) checkCaching() error {
+func (route *mountedRoute) checkCaching() error {
 	if !route.caching.isSet {
 		return nil
 	}
@@ -169,7 +169,7 @@ func (route *Route) checkCaching() error {
 }
 
 // cached is the header of a successful answer of the route, with its Cache-Control unless the handler gave one.
-func (route *Route) cached(answer reply) http.Header {
+func (route *mountedRoute) cached(answer reply) http.Header {
 	header := canonicalHeader(answer.header)
 	if !route.caching.isSet || answer.status != http.StatusOK || header.Get("Cache-Control") != "" {
 		return answer.header

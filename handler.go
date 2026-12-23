@@ -134,7 +134,7 @@ func (s *server) serveMissing(w http.ResponseWriter, r *http.Request) {
 // the path takes (RFC 5789 §3.1).
 func (s *server) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
 	if route := end.route(r.Method); route != nil {
-		s.app.versions[route.Version].announce(w.Header())
+		s.app.versions[route.version].announce(w.Header())
 		route.serve(w, r)
 
 		return
@@ -162,7 +162,7 @@ func (a *App) refuseMethod(w http.ResponseWriter, r *http.Request, allowed []str
 }
 
 // serve gives the request the parameters of the path, then to the handler inside its middlewares.
-func (route *Route) serve(w http.ResponseWriter, r *http.Request) {
+func (route *mountedRoute) serve(w http.ResponseWriter, r *http.Request) {
 	parts, _ := splitPath(r.URL.EscapedPath())
 
 	for i, segment := range route.segments {
@@ -175,7 +175,7 @@ func (route *Route) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle is the handler of the route, inside its middlewares.
-func (a *App) handle(route *Route) http.Handler {
+func (a *App) handle(route *mountedRoute) http.Handler {
 	if route.raw != nil {
 		return route.raw
 	}
@@ -190,7 +190,7 @@ func (a *App) handle(route *Route) http.Handler {
 }
 
 // answer checks the session, then the page and the input of the request, calls the handler and writes its answer.
-func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error {
+func (a *App) answer(w http.ResponseWriter, r *http.Request, route *mountedRoute) error {
 	request, err := a.requestOf(r, route)
 	if err != nil {
 		return err
@@ -229,7 +229,7 @@ func (a *App) run(r *Request, in reflect.Value) (*representation, error) {
 // showsResource tells whether an answer shows what a GET of the resource does, so that its ETag is the one of the next
 // GET (RFC 9110 §8.8.3): the 200 of a GET, a creation or a change that answers the type that the GET does, or the 200
 // of an action, such as POST /orders/7/pay, that is Versioned. Without a version, its JSON may not be that of the GET.
-func (a *App) showsResource(r *http.Request, route *Route, answer reply) bool {
+func (a *App) showsResource(r *http.Request, route *mountedRoute, answer reply) bool {
 	if answer.status == http.StatusOK && route.Method == http.MethodPost {
 		return namesVersion(answer.body)
 	}
@@ -244,7 +244,7 @@ func (a *App) showsResource(r *http.Request, route *Route, answer reply) bool {
 }
 
 // readOf is the GET route of a path, nil without one.
-func (s *server) readOf(path string) *Route {
+func (s *server) readOf(path string) *mountedRoute {
 	parts, isPath := splitPath(path)
 
 	end := s.tree.find(parts)
@@ -257,7 +257,7 @@ func (s *server) readOf(path string) *Route {
 
 // requestOf is the request that a handler gets: its session when the route requires one, its page when the route
 // answers one.
-func (a *App) requestOf(r *http.Request, route *Route) (*Request, error) {
+func (a *App) requestOf(r *http.Request, route *mountedRoute) (*Request, error) {
 	request := &Request{Request: r, route: route, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
 
 	var err error

@@ -10,7 +10,7 @@ import (
 )
 
 // counted answers how many times its handler ran, for a route that keeps its answers.
-func counted[In any](path string) *orbel.Route {
+func counted[In any](path string) orbel.Route {
 	calls := 0
 
 	return orbel.Post(path, func(*orbel.Request, In) (int, error) {
