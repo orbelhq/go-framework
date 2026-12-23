@@ -5,24 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
+## [2.0.0] - 2026-12-23
 
-- `orbel check` takes `users.RoutesV2(app)` in `bootstrap/routes.go`: outside its domain, the name `RoutesV2`
-  or `ResponseV2` follows the rule of `Routes` or `Response`.
-
-## [2.0.0-rc.2] - 2026-12-23
-
-### Changed
-
-- **Breaking:** `orbel check` refuses a Go package out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`,
-  `internal/` and `tests/`: a folder such as `config/` or `routes/`, or a file at the root of the project.
-- **Breaking:** `orbel check` holds `bootstrap/middleware/`, the technical middlewares of the project, to the role of
-  `bootstrap/`: no storage, and nothing of a domain but its routes or its module.
-
-## [2.0.0-rc.1] - 2026-12-23
-
-The next major version, 2.0: an application is written another way, simpler, and the same one in every language of
-Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and command.
+An application is written another way, simpler, and the same one in every language of Orbel. [UPGRADE.md](UPGRADE.md)
+gives the replacement of each name, setting and command. Its candidates, `2.0.0-rc.1` and `2.0.0-rc.2`, have their notes
+on their releases.
 
 ### Added
 
@@ -90,7 +77,8 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 - `orbel make resource` takes the types `email`, `url`, `uuid`, `date` and `datetime`, and writes the migration of the
   table with the domain.
 - `orbel check` holds each file of a domain to its role (rule `roles`): storage in the service, HTTP in the handler, and
-  another domain through its service.
+  another domain through its service. Out of its domain, `RoutesV2` or `ResponseV2` follows
+  the rule of `Routes` or `Response`.
 
 ### Changed
 
@@ -135,6 +123,10 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   included: they were 3, 8, 20, 1 and 2 or 4.
 - The flags of a command are written `--json`, anywhere among its arguments.
 - `orbel make api` tells what it created, updated, skipped and refused, and exits `1` when it refused a path.
+- **Breaking:** `orbel check` refuses a Go package out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`,
+  `internal/` and `tests/`: a folder such as `config/` or `routes/`, or a file at the root of the project.
+- **Breaking:** `orbel check` holds `bootstrap/middleware/`, the technical middlewares of the project, to the role of
+  `bootstrap/`: no storage, and nothing of a domain but its routes or its module.
 
 ### Removed
 
@@ -216,6 +208,15 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
   records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
   A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
+
+## [1.1.1] - 2026-12-23
+
+### Fixed
+
+- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
+  stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
+  query string, `?name=` is still no value. `orbel make resource` and `orbel make api` give `min=1` to a required text in
+  `UpdateParams`: add it to the ones that your project has already, for `{"name": ""}` to be refused too.
 
 ## [1.1.0] - 2026-12-22
 
@@ -1015,9 +1016,9 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0-rc.2...HEAD
-[2.0.0-rc.2]: https://github.com/orbelhq/go-framework/compare/v2.0.0-rc.1...v2.0.0-rc.2
-[2.0.0-rc.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0-rc.1
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0
+[1.1.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/orbelhq/go-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/orbelhq/go-framework/compare/v0.12.0...v1.0.0
 [0.12.0]: https://github.com/orbelhq/go-framework/compare/v0.11.1...v0.12.0

@@ -86,22 +86,22 @@ func routes(app *orbel.App) {
 
 | Feature | What you get |
 | --- | --- |
-| [Routing](https://orbelhq.com/go/1.x/routing) and [versions](https://orbelhq.com/go/1.x/versioning) | One line per domain in each version, groups with their guards, and deprecated versions |
-| [Validation](https://orbelhq.com/go/1.x/validation) | Rules in the `validate` tags of the input, [uploaded files](https://orbelhq.com/go/1.x/uploads) included |
-| [Database](https://orbelhq.com/go/1.x/database) | SQLite to start, PostgreSQL or MySQL with `DATABASE_URL`, with the same code |
-| Requests sent twice | `.Idempotent()`, experimental: one write per `Idempotency-Key`, whose answer is kept in the same transaction |
-| [Sessions](https://orbelhq.com/go/1.x/sessions), [rate limiting](https://orbelhq.com/go/1.x/rate-limiting), [CORS](https://orbelhq.com/go/1.x/cors) | Bearer tokens stored as hashes, a limit per client, standard `net/http` middleware |
-| [Cache](https://orbelhq.com/go/1.x/cache) | JSON entries in `storage/cache`, shared by every process of the API |
-| [OpenAPI](https://orbelhq.com/go/1.x/openapi) | The OpenAPI 3.1 document built from the typed handlers, and a `/docs` page in debug |
-| [MCP](https://orbelhq.com/go/1.x/mcp) | A development server for coding agents, and an endpoint that exposes your routes as tools |
-| [Tests](https://orbelhq.com/go/1.x/testing) | The `orbeltest` package: requests without a server, a database of its own for each test |
+| [Routing](https://orbelhq.com/go/2.x/routing) and [versions](https://orbelhq.com/go/2.x/versioning) | One line per domain in each version, groups with their guards, and deprecated versions |
+| [Validation](https://orbelhq.com/go/2.x/validation) | Rules in the `validate` tags of the input, [uploaded files](https://orbelhq.com/go/2.x/uploads) included |
+| [Database](https://orbelhq.com/go/2.x/database) | SQLite to start, PostgreSQL or MySQL with `DATABASE_URL`, with the same code |
+| [Requests sent twice](https://orbelhq.com/go/2.x/idempotency) | `.Idempotent()`, experimental: one write per `Idempotency-Key`, whose answer is kept in the same transaction |
+| [Sessions](https://orbelhq.com/go/2.x/sessions), [rate limiting](https://orbelhq.com/go/2.x/rate-limiting), [CORS](https://orbelhq.com/go/2.x/cors) | Bearer tokens stored as hashes, a limit per client, standard `net/http` middleware |
+| [Cache](https://orbelhq.com/go/2.x/cache) | JSON entries in `storage/cache`, shared by every process of the API |
+| [OpenAPI](https://orbelhq.com/go/2.x/openapi) | The OpenAPI 3.1 document built from the typed handlers, and a `/docs` page in debug |
+| [MCP](https://orbelhq.com/go/2.x/mcp) | A development server for coding agents, and an endpoint that exposes your routes as tools |
+| [Tests](https://orbelhq.com/go/2.x/testing) | The `orbeltest` package: requests without a server, a database of its own for each test |
 
-The guide describes 1.x; [UPGRADE.md](UPGRADE.md) shows what 2.0 writes another way. Every release is listed in [CHANGELOG.md](CHANGELOG.md).
+2.0 changes how an application is written: [UPGRADE.md](UPGRADE.md) says how. Every release is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Documentation
 
-The guide is on [orbelhq.com](https://orbelhq.com/go/1.x/installation). Start with [your first
-endpoint](https://orbelhq.com/go/1.x/first-endpoint), then read the page of each feature above.
+The guide is on [orbelhq.com](https://orbelhq.com/go/2.x/installation). Start with [your first
+endpoint](https://orbelhq.com/go/2.x/first-endpoint), then read the page of each feature above.
 
 ## Requirements
 
@@ -110,7 +110,7 @@ of your database, when you use one.
 
 ## Versions and Support
 
-Orbel follows [Semantic Versioning](https://semver.org). The default branch `1.x` holds the current version and `main`
+Orbel follows [Semantic Versioning](https://semver.org). The default branch `2.x` holds the current version and `main`
 the next major one. The support policy is in [RELEASES.md](RELEASES.md), and the upgrade notes are in
 [UPGRADE.md](UPGRADE.md).
 

@@ -4,6 +4,7 @@
 
 | Version | Security fixes |
 | --- | --- |
+| 2.x | Until 2028-12-23 |
 | 1.x | Until 2028-12-21 |
 | 0.x | No |
 

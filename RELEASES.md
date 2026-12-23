@@ -1,7 +1,7 @@
 # Release and support policy
 
 Orbel follows [Semantic Versioning 2.0](https://semver.org). The core (`github.com/orbelhq/go-framework/v2`) and the
-skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 1.0 requires the core v1.0.
+skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 2.0 requires the core v2.0.
 
 ## Version numbers
 
@@ -9,10 +9,11 @@ skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 1.0
 | --- | --- | --- |
 | Patch (`0.12.1`, `1.2.3`) | Bug and security fixes only, never a breaking change | Same |
 | Minor (`0.13.0`, `1.3.0`) | New features; may break, every break is listed in `UPGRADE.md` | New features, no breaking change |
-| Major (`2.0.0`) | — | Breaking changes, in a new module path `github.com/orbelhq/go-framework/v2` |
+| Major (`2.0.0`) | — | Breaking changes, in a new module path, such as `github.com/orbelhq/go-framework/v3` |
 
-From 1.0, the exported API is stable: no exported name, signature or behaviour of a minor or patch release breaks
-code that compiles against an earlier 1.x. Packages under `internal/` are not part of the API.
+From 1.0, the exported API is stable: no exported name, signature or behaviour of a minor or patch release breaks code
+that compiles against an earlier release of the same major, except what is documented as experimental. Packages under
+`internal/` are not part of the API.
 
 Every release is a Git tag `vX.Y.Z` with its GitHub release; the Go module proxy serves it on the first
 `go get`.
@@ -21,8 +22,9 @@ Every release is a Git tag `vX.Y.Z` with its GitHub release; the Go module proxy
 
 | Branch | Role | Receives |
 | --- | --- | --- |
-| `1.x` (default) | The current version: every 1.x release is tagged from it | Features, fixes, deprecations |
-| `main` | The next major version (`2.x-dev`) | Breaking changes planned for the next major |
+| `2.x` (default) | The current version: every 2.x release is tagged from it | Features, fixes, deprecations |
+| `1.x` | The previous version | Bug and security fixes for its support period |
+| `main` | The next major version (`3.x-dev`) | Breaking changes planned for the next major |
 | `0.x` | The 0.x versions, no longer supported | Nothing |
 
 The previous major branch keeps receiving bug and security fixes for its support period, and every fix is carried
@@ -34,6 +36,7 @@ to the newer branches and `main` without a merge commit, so the history stays li
 | --- | --- | --- |
 | 0.x | No longer supported | No longer supported |
 | 1.x (released 2026-12-21) | Until 2028-06-21 | Until 2028-12-21 |
+| 2.x (released 2026-12-23) | Until 2028-06-23 | Until 2028-12-23 |
 | Each next major | 18 months | 2 years |
 
 The supported Go versions of a release are those tested in its CI matrix (1.26 and 1.27 today), on a 64-bit

@@ -3,7 +3,7 @@ updates:
   # The workflows pin each action to a commit SHA; Dependabot moves the pins forward.
   - package-ecosystem: github-actions
     directory: /
-    target-branch: 1.x
+    target-branch: 2.x
     schedule:
       interval: weekly
     groups:
@@ -15,7 +15,7 @@ updates:
   # The Go modules: the SQLite driver of the tests, and the PostgreSQL and MySQL drivers of servers/.
   - package-ecosystem: gomod
     directories: [/, /servers]
-    target-branch: 1.x
+    target-branch: 2.x
     schedule:
       interval: weekly
     groups:
