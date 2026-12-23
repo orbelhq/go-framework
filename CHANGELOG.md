@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `orbel.Serve(bootstrap.API)`: the whole main function of an API. It reads `.env` and the environment, builds the API and
+  runs it until an interrupt or a SIGTERM. A function after it changes the configuration in code:
+  `orbel.Serve(bootstrap.API, func(cfg *orbel.Config) { cfg.Logger = logger })`. A `cmd/api/main.go` that calls `LoadConfig`,
+  `New` and `app.Run` itself still works.
+
 ### Planned for 3.0
 
 Nothing changes in 2.x; [UPGRADE.md](UPGRADE.md#planned-for-30) says how to be ready.
