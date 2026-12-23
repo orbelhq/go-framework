@@ -43,6 +43,21 @@ func TestTheDocumentDescribesTheHeadersOfARoute(t *testing.T) {
 	)
 }
 
+func TestTheDocumentGivesAnActionTheETagOfAVersionedResponse(t *testing.T) {
+	tag := `"ETag":{"description":"The version, for If-Match and If-None-Match."`
+
+	holdsAll(t, documented(t, orbel.Post("/pay", answering(Purchase{}))), tag)
+
+	for _, route := range []*orbel.Route{
+		orbel.Post("/greet", answering(User{})), orbel.Delete("/orders", answering(Purchase{})),
+		orbel.Post("/exports", answering(orbel.Accepted[Purchase]{})),
+	} {
+		if strings.Contains(documented(t, route), tag) {
+			t.Errorf("%s has an ETag in the document", route)
+		}
+	}
+}
+
 func TestTheDocumentDescribesProblemsPagesAndSessions(t *testing.T) {
 	holdsAll(t, documentOf(t, built(t, withSessions)), `"security":[{"Session":[]}]`,
 		`"Session":{"scheme":"bearer","type":"http"}`)
