@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-23
+
 ### Added
 
 - `database.OnConflict(dialect, "id", "count = ?")`: the end of an `INSERT` whose row may be there already, in the words of

@@ -3,7 +3,7 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
-## From 2.1 to the next version
+## From 2.1 to 2.2
 
 Nothing changes in the API of the framework. A request is read more strictly: of a query key sent twice, the last value
 counts and no longer the first one, a number is written as in JSON, and an email address has a domain with a dot.
