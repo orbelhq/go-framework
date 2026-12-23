@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"net"
 	"net/netip"
 	"os"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/orbelhq/go-framework/v2/config"
@@ -121,22 +119,6 @@ func readConfig(env config.Env) (Config, error) {
 	err = cfg.readChecked(env)
 
 	return cfg, err
-}
-
-// listenAddress joins HOST and PORT, a port number from 0 to 65535.
-func listenAddress(host, port string) (string, error) {
-	if !isPort(port) {
-		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
-	}
-
-	return net.JoinHostPort(host, port), nil
-}
-
-// isPort tells whether the text is a port number, from 0 to 65535.
-func isPort(port string) bool {
-	number, err := strconv.Atoi(port)
-
-	return err == nil && number >= 0 && number <= math.MaxUint16
 }
 
 // readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, the levels
@@ -279,6 +261,9 @@ func checkLifetime(name string, lifetime time.Duration) error {
 // defaultDatabase is the database without DATABASE_URL.
 const defaultDatabase = "sqlite:storage/database.sqlite"
 
+// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
+const defaultMaxConnections = 25
+
 // readPool reads DATABASE_MAX_CONNECTIONS, a number of 1 or more.
 func (c *Config) readPool(env config.Env) error {
 	most, err := env.Int("DATABASE_MAX_CONNECTIONS", defaultMaxConnections)
@@ -292,6 +277,15 @@ func (c *Config) readPool(env config.Env) error {
 	}
 
 	c.DatabaseMaxConnections = most
+
+	return nil
+}
+
+// checkPool tells whether the pool can hold a connection.
+func (c Config) checkPool() error {
+	if c.DatabaseMaxConnections < 1 {
+		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
+	}
 
 	return nil
 }

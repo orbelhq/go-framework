@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -82,6 +84,22 @@ func (t Timeouts) check() error {
 	}
 
 	return nil
+}
+
+// listenAddress joins HOST and PORT, a port number from 0 to 65535.
+func listenAddress(host, port string) (string, error) {
+	if !isPort(port) {
+		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+	}
+
+	return net.JoinHostPort(host, port), nil
+}
+
+// isPort tells whether the text is a port number, from 0 to 65535.
+func isPort(port string) bool {
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 0 && number <= math.MaxUint16
 }
 
 // Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets

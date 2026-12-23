@@ -78,6 +78,20 @@ func stillRuns(left time.Duration) error {
 // work is what an attempt does once, with the context of its transaction.
 type work func(ctx context.Context) (*representation, error)
 
+// once gives the answer that the key of the attempt already got, replayed, or else that of the work, which it keeps.
+func (k *idempotencyKeys) once(
+	ctx context.Context, current attempt, run work,
+) (answer *representation, isReplayed bool, err error) {
+	kept, err := k.claim(ctx, current)
+	if err != nil || kept != nil {
+		return kept, kept != nil, err
+	}
+
+	answer, err = k.keep(ctx, current, run)
+
+	return answer, false, err
+}
+
 // keep runs the work of an attempt that has its key, and keeps its answer in the same transaction: both are stored, or
 // none is. After an error, a panic or a 5xx, the key is given back.
 func (k *idempotencyKeys) keep(ctx context.Context, current attempt, run work) (answer *representation, err error) {

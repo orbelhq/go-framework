@@ -25,9 +25,9 @@ such as 022: they compare the modes of the generated sources with those of an ed
 | --- | --- | --- |
 | Cyclomatic complexity of a function | 5 | golangci-lint `cyclop` |
 | Statements in a function | 12 | golangci-lint `funlen` |
-| Lines of a function | 20 | golangci-lint `funlen` |
+| Lines of a function, beside its comments and the `orbel.Routes{...}` that it returns, unless a function literal is in this list | 20 | `internal/strictlint` |
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 2 | `internal/strictlint` |
-| Parameters of a function or a constructor, beside the receiver and a leading `context.Context` | 3 | `internal/strictlint` |
+| Parameters of a function or a constructor, beside the receiver and a leading `context.Context`. A constructor that only returns `T{...}` with each parameter in a field carries data, and has no limit; one that returns `&T{...}`, or that takes a pointer, a function, an interface or a channel, receives dependencies, and has it | 3 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name, whatever its case: `OrderItem` says its role | 0 | `internal/strictlint` |
 | Uses of a file of a domain against its role: SQL and tables outside its service, HTTP in its service, the handler of another domain | 0 | `internal/strictlint` |
 | Go packages of the module of a project out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`, `internal/` and `tests/` | 0 | `orbel check` |
