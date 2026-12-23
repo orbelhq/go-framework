@@ -82,6 +82,8 @@ func storageCommands() []command {
 	return []command{
 		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear,
 			needsApp: true},
+		{name: "cache prune", description: "Delete the expired entries of the cache and idempotency keys, for cron",
+			run: runCachePrune, needsApp: true},
 		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.Seeds(...)", run: runSeed,
 			needsApp: true},
 		{name: "make migration", description: "Create the next migration of database/migrations: make migration create_posts",

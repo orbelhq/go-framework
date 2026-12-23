@@ -42,6 +42,12 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   success in the OpenAPI document, which now has `If-Match`, `412`, `428`, `ETag` and `Location` by itself.
 - `app.Problems(orbel.ProblemOf[*domain.ClosedError](409))` answers the errors of a domain that imports nothing of Orbel,
   and `WithType` gives them a `type` and a `title` (RFC 9457), as `problem.Error.WithType` does to a problem.
+- **Experimental:** `Route.Idempotent()` runs a `POST` or a `PATCH` once per `Idempotency-Key`, whose answer is kept in the
+  transaction of its writes for `IDEMPOTENCY_LIFETIME` seconds, a day by default. A missing key answers `400`, a request
+  that still runs `409`, a key that came with another request `422`; a `5xx` is never kept. `orbel.WithActor` tells the
+  clients apart when they do not use the sessions of Orbel.
+- `orbel cache prune` and `app.Prune(ctx)` delete the expired entries of the cache and the expired idempotency keys. A
+  running API does it every hour.
 - `app.DeprecationLink(1, "https://...")` links the page that explains the end of a version (RFC 9745, RFC 8594).
 - The lines of the log carry the `trace_id` of a valid `traceparent` (W3C Trace Context), beside their `request_id`.
 - `store.NewKeyedTable[Order, string](storage)` stores the `id` that a domain gives, a UUID or a ULID.

@@ -83,6 +83,7 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"TRUSTED_PROXIES", "proxy.local", `orbel: TRUSTED_PROXIES holds "proxy.local"`},
 		{"PORT", "http", `orbel: PORT is a number from 0 to 65535, not "http"`},
 		{"PORT", "65536", `orbel: PORT is a number from 0 to 65535, not "65536"`},
+		{"IDEMPOTENCY_LIFETIME", "0", "orbel: IDEMPOTENCY_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
 		{"SESSION_LIFETIME", "0", "orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
 		{
 			"SESSION_LIFETIME", "9223372037",

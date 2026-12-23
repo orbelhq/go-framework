@@ -47,6 +47,8 @@ type Config struct {
 	SessionLifetime time.Duration
 	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
 	SessionCookie bool
+	// IdempotencyLifetime is how long an Idempotent route keeps an answer (IDEMPOTENCY_LIFETIME), a day by default.
+	IdempotencyLifetime time.Duration
 	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
 	TrustedProxies []netip.Prefix
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
@@ -185,28 +187,34 @@ func (c *Config) readSessions(env config.Env) error {
 
 	c.SessionCookie = cookie
 
-	return c.readLifetime(env)
+	return c.readLifetimes(env)
 }
 
-// readLifetime reads SESSION_LIFETIME, from 1 second to about 292 years.
-func (c *Config) readLifetime(env config.Env) error {
-	seconds, err := env.Int("SESSION_LIFETIME", int(defaultSessionLifetime/time.Second))
-	if err != nil {
+// readLifetimes reads SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
+func (c *Config) readLifetimes(env config.Env) error {
+	var err error
+
+	if c.SessionLifetime, err = readLifetime(env, "SESSION_LIFETIME", defaultSessionLifetime); err != nil {
 		return err
 	}
 
-	if !isLifetime(seconds) {
-		return fmt.Errorf("orbel: SESSION_LIFETIME is a number of seconds from 1 to %d, not %d",
-			math.MaxInt64/time.Second, seconds)
-	}
+	c.IdempotencyLifetime, err = readLifetime(env, "IDEMPOTENCY_LIFETIME", defaultIdempotencyLifetime)
 
-	c.SessionLifetime = time.Duration(seconds) * time.Second
-
-	return nil
+	return err
 }
 
-// isLifetime tells whether a number of seconds is a session lifetime: a lifetime of 0 or less would keep the
-// sessions in the cache forever; a longer one would overflow.
+// readLifetime reads a number of seconds, from 1 second to about 292 years.
+func readLifetime(env config.Env, name string, fallback time.Duration) (time.Duration, error) {
+	seconds, err := env.Int(name, int(fallback/time.Second))
+	if err == nil && !isLifetime(seconds) {
+		err = fmt.Errorf("orbel: %s is a number of seconds from 1 to %d, not %d", name, math.MaxInt64/time.Second, seconds)
+	}
+
+	return time.Duration(seconds) * time.Second, err
+}
+
+// isLifetime tells whether a number of seconds is a lifetime: one of 0 or less would keep the sessions in the cache
+// forever; a longer one would overflow.
 func isLifetime(seconds int) bool {
 	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
@@ -214,8 +222,11 @@ func isLifetime(seconds int) bool {
 // production is the APP_ENV of a production server, the default.
 const production = "production"
 
-// defaultSessionLifetime is the lifetime of a session without SESSION_LIFETIME.
-const defaultSessionLifetime = 2 * time.Hour
+// The lifetimes without SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
+const (
+	defaultSessionLifetime     = 2 * time.Hour
+	defaultIdempotencyLifetime = 24 * time.Hour
+)
 
 // withDefaults gives each empty field its default.
 func (c Config) withDefaults() Config {
@@ -234,6 +245,7 @@ func (c Config) withRuntimeDefaults() Config {
 	c.CachePath = cmp.Or(c.CachePath, "storage/cache")
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
+	c.IdempotencyLifetime = cmp.Or(c.IdempotencyLifetime, defaultIdempotencyLifetime)
 	c.TrustedProxies = slices.Clone(c.TrustedProxies)
 	c.Hosts = canonicalHosts(c.Hosts)
 	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
@@ -243,11 +255,16 @@ func (c Config) withRuntimeDefaults() Config {
 
 // check tells what in the configuration, its defaults given, cannot work.
 func (c Config) check() error {
-	if c.SessionLifetime < time.Second {
-		return fmt.Errorf("orbel: SessionLifetime must be 1 second or more, not %s", c.SessionLifetime)
+	return cmp.Or(checkLifetime("SessionLifetime", c.SessionLifetime),
+		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool())
+}
+
+func checkLifetime(name string, lifetime time.Duration) error {
+	if lifetime < time.Second {
+		return fmt.Errorf("orbel: %s must be 1 second or more, not %s", name, lifetime)
 	}
 
-	return cmp.Or(c.checkHosts(), c.checkPool())
+	return nil
 }
 
 // defaultDatabase is the database without DATABASE_URL.
@@ -280,15 +297,4 @@ func (c Config) checkPool() error {
 	}
 
 	return nil
-}
-
-// newLogger writes the logs of the level and above on the standard error.
-func newLogger(level string) (*slog.Logger, error) {
-	var lowest slog.Level
-
-	if err := lowest.UnmarshalText([]byte(level)); err != nil {
-		return nil, fmt.Errorf("orbel: unknown LOG_LEVEL %q: use debug, info, warn or error: %w", level, err)
-	}
-
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), nil
 }

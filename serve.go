@@ -163,7 +163,7 @@ func (h *handlers) drain() {
 	h.running.Wait()
 }
 
-// pruneCache removes the expired entries of the cache at each interval while the API runs.
+// pruneCache removes what has expired at each interval while the API runs.
 func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -173,10 +173,10 @@ func (a *App) pruneCache(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// prune removes the expired entries of the cache, and warns when it cannot while the API runs.
+// prune removes what has expired, and warns when it cannot while the API runs.
 func (a *App) prune(ctx context.Context) {
-	if err := a.cache.Prune(ctx); err != nil && ctx.Err() == nil {
-		a.config.Logger.WarnContext(ctx, "The expired entries of the cache could not be removed.", "error", err)
+	if err := a.Prune(ctx); err != nil && ctx.Err() == nil {
+		a.config.Logger.WarnContext(ctx, "What has expired could not be removed.", "error", err)
 	}
 }
 

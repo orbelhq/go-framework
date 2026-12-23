@@ -62,11 +62,26 @@ Any error (failure.go)              → application/problem+json: a *problem.Err
                                        one a logged 500; Cache-Control: no-store and a challenge on a 401
 ```
 
+## A request sent twice
+
+`orbel.Post(...).Idempotent()` keeps its answers in the table `idempotency_keys` (idempotency.go, idempotency_store.go),
+inside the middlewares of the route and the session: a client is signed in before it gets an answer kept for it. The row
+is named by a hash of the account of the session (or else of the actor of `WithActor`, or of `Authorization`), the method,
+the path and the key.
+
+1. `claim` stores the row, committed at once, for a lease of 60 seconds: the same request answers `409`.
+2. `keep` opens the transaction of the handler, and holds the row in it. The answer is written there, beside what the
+   handler writes: a crash leaves both or none.
+3. An error, a panic or a `5xx` rolls all of it back and gives the key up. After a crash, the end of the lease does.
+
+A handler that outlasts its lease still holds its row: another request waits for it on the lock, then reads its answer, or
+gets a `503` when the wait is too long, 5 seconds on SQLite.
+
 ## Packages
 
 | Package | What it does |
 | --- | --- |
-| `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions with the store that keeps them, and the rate limit by client IP behind trusted proxies |
+| `orbel` | The app and its configuration, read once from `.env` (`LoadConfig`), its serving with timeouts and a graceful stop, the routes, the typed input and output of the handlers, uploads, the MCP tools, the responses, the middlewares, the OpenAPI document and `/docs` (`docs/` holds the page), Bearer sessions with the store that keeps them, the answers of a request sent twice, and the rate limit by client IP behind trusted proxies |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
 | `store` | `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |

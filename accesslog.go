@@ -1,8 +1,10 @@
 package orbel
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -44,4 +46,15 @@ func (l accessLog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	l.logger.LogAttrs(ctx, slog.LevelDebug, "request", slog.String("method", r.Method),
 		slog.String("path", r.URL.Path), slog.Int("status", recorder.status),
 		slog.Duration("duration", time.Since(start).Round(time.Microsecond)))
+}
+
+// newLogger writes the logs of the level and above on the standard error.
+func newLogger(level string) (*slog.Logger, error) {
+	var lowest slog.Level
+
+	if err := lowest.UnmarshalText([]byte(level)); err != nil {
+		return nil, fmt.Errorf("orbel: unknown LOG_LEVEL %q: use debug, info, warn or error: %w", level, err)
+	}
+
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), nil
 }

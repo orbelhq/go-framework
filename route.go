@@ -57,6 +57,8 @@ type Route struct {
 	summary string
 	maxBody int64
 	isTool  bool
+	// isIdempotent tells whether a request that its client sends again gets the first answer.
+	isIdempotent bool
 	// precondition is what the route does of If-Match, and headers what it says of the headers of its success.
 	precondition precondition
 	headers      map[string]string
