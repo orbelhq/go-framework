@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 	"github.com/orbelhq/go-framework/v2/problem"
 )
 
@@ -145,7 +146,7 @@ func decode(content []byte) (map[string]any, error) {
 		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
 	}
 
-	if !endsAfter(decoder, err) {
+	if !endsAfter(decoder, err) || !validation.IsJSONText(content) {
 		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
 	}
 

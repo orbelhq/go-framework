@@ -188,7 +188,7 @@ func removeOnError(folder *os.Root, name string, err error) error {
 	return errors.Join(err, folder.Remove(name))
 }
 
-// readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the first file
+// readForm reads the fields of a multipart/form-data body, typed by their rules, and its files: the last file
 // of each field.
 func (route *Route) readForm(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxForm))
@@ -198,7 +198,7 @@ func (route *Route) readForm(w http.ResponseWriter, r *http.Request) (map[string
 	}
 
 	input := route.input.body.rules.Cast(r.MultipartForm.Value)
-	maps.Copy(input, firstFiles(r.MultipartForm.File))
+	maps.Copy(input, lastFiles(r.MultipartForm.File))
 
 	return input, nil
 }
@@ -212,15 +212,15 @@ func formError(err error) error {
 	return problem.New(http.StatusBadRequest, "The request body is not a valid multipart form.")
 }
 
-// firstFiles is the first file of each field. A parsed form only lists a field that holds a file.
-func firstFiles(files map[string][]*multipart.FileHeader) map[string]any {
-	first := make(map[string]any, len(files))
+// lastFiles is the last file of each field. A parsed form only lists a field that holds a file.
+func lastFiles(files map[string][]*multipart.FileHeader) map[string]any {
+	last := make(map[string]any, len(files))
 
 	for field, headers := range files {
-		first[field] = headers[0]
+		last[field] = headers[len(headers)-1]
 	}
 
-	return first
+	return last
 }
 
 // removeFiles deletes the temporary files of a multipart form once the handler has returned.

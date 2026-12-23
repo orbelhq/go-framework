@@ -69,3 +69,18 @@ func TestAnEmptyTextIsAValueInABodyAndNothingInAQueryString(t *testing.T) {
 	want(t, client.Patch("/v1/a", orbel.JSON{"email": nil}), status(http.StatusUnprocessableEntity),
 		body("errors.email", []string{"The email field must not be null."}))
 }
+
+func TestABodyHoldsWholeCharacters(t *testing.T) {
+	client := orbeltest.New(t, api)
+
+	for _, name := range []string{"\xff", `\ud800`, `\udc00\ud800`, `\\\ud800`} {
+		want(t, client.Send(rawJSON(t, "/v1/users", `{"name":"`+name+`"}`)), status(http.StatusBadRequest),
+			body("detail", "The request body is not valid JSON."))
+	}
+}
+
+func TestAPairOfHalvesIsACharacter(t *testing.T) {
+	sent := rawJSON(t, "/v1/users", `{"email":"ada@example.com","name":"\ud83d\ude00 \\ud800"}`)
+
+	want(t, orbeltest.New(t, api).Send(sent), status(http.StatusCreated), body("data.name", "\U0001f600 \\ud800"))
+}

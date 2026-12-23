@@ -176,7 +176,7 @@ func (route *Route) read(w http.ResponseWriter, r *http.Request) (reflect.Value,
 // readQuery is the query string as its fields read it. An empty text is not sent, unlike in a body: ?name= filters
 // nothing.
 func (s *source) readQuery(r *http.Request) map[string]any {
-	sent := s.rules.Cast(r.URL.Query())
+	sent := s.rules.Cast(queryOf(r))
 	maps.DeleteFunc(sent, func(_ string, value any) bool { return value == "" })
 
 	return sent

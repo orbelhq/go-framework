@@ -10,7 +10,7 @@ import (
 )
 
 // strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested
-// twice at most, 3 parameters at most, no vague name, no linter directive, no generated file, no file
+// twice at most, 20 lines and 3 parameters at most, no vague name, no linter directive, no generated file, no file
 // that the build leaves out, no main package that ./... leaves out, no package that the build uses outside the
 // packages that the other steps check, and no package out of the folders of a project. Each
 // finding is a line; any fails the step.

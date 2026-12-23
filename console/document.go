@@ -152,12 +152,17 @@ func (d apiDocument) fieldAt(name string, property any, isRequired bool) (field,
 // none.
 func (d apiDocument) at(part any, names ...string) (any, error) {
 	part, err := d.resolved(part)
-
-	for i := 0; i < len(names) && err == nil; i++ {
-		part, err = d.resolved(member(part)[names[i]])
+	if err != nil {
+		return nil, err
 	}
 
-	return part, err
+	for _, name := range names {
+		if part, err = d.resolved(member(part)[name]); err != nil {
+			return nil, err
+		}
+	}
+
+	return part, nil
 }
 
 // maxReferences stops a reference that leads to itself.

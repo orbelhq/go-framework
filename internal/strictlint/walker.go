@@ -4,13 +4,14 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"go/types"
 )
 
-// maxDepth is the deepest a block may be nested in a function; maxParameters the most parameters that a function takes,
-// its receiver and a leading context.Context not counted.
+// maxDepth is the deepest a block may be nested in a function; maxLines the most lines of a function, its comments and
+// the list of routes that it returns not counted; maxParameters the most parameters that a function takes, its receiver
+// and a leading context.Context not counted, but for a constructor that only carries data.
 const (
 	maxDepth      = 2
+	maxLines      = 20
 	maxParameters = 3
 )
 
@@ -90,43 +91,13 @@ func (w *walker) checkDepth(node ast.Node, nests int) {
 	w.report(node, "nesting", fmt.Sprintf("block nested %d deep, the limit is %d", w.depth, maxDepth))
 }
 
-// checkParameters reports a function, a method or a function literal that takes too many parameters.
-func (w *walker) checkParameters(node ast.Node) {
-	name, kind := signatureOf(node)
-	if kind == nil {
-		return
-	}
-
-	if taken := parametersOf(kind); taken > maxParameters {
-		w.report(node, "parameters", fmt.Sprintf("%s takes %d parameters, the limit is %d", name, taken, maxParameters))
-	}
-}
-
-// signatureOf is the name and the type of a function, nil for another node.
-func signatureOf(node ast.Node) (string, *ast.FuncType) {
-	switch node := node.(type) {
-	case *ast.FuncDecl:
-		return node.Name.Name, node.Type
-	case *ast.FuncLit:
-		return "a function literal", node.Type
-	}
-
-	return "", nil
-}
-
-// parametersOf is the number of parameters of a function, without the context.Context that Go passes first to anything
-// that reads or writes.
-func parametersOf(function *ast.FuncType) int {
-	taken := function.Params.NumFields()
-	if taken > 0 && types.ExprString(function.Params.List[0].Type) == "context.Context" {
-		return taken - 1
-	}
-
-	return taken
-}
-
 // report adds a finding at the node, in the file as it is written: a line directive does not move it.
 func (w *walker) report(node ast.Node, rule, message string) {
 	position := w.files.PositionFor(node.Pos(), false)
 	w.findings = append(w.findings, Finding{Position: position, Rule: rule, Message: message})
+}
+
+// lineOf is the line of a position in the file as it is written.
+func (w *walker) lineOf(at token.Pos) int {
+	return w.files.PositionFor(at, false).Line
 }

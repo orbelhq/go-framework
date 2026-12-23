@@ -28,5 +28,5 @@ func (a *App) serveDocs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
 		"connect-src 'self'; frame-ancestors 'none'")
-	http.ServeFileFS(w, r, docsFiles, docsAssets[r.URL.Path])
+	http.ServeFileFS(w, r, docsFiles, docsAssets[barePath(r)])
 }

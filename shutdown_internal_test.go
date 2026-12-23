@@ -84,7 +84,7 @@ func (h *reading) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
 func serving(t *testing.T, handler http.Handler, started <-chan struct{}) (apiServer, pipeListener, <-chan error) {
 	t.Helper()
 
-	server := newApp(t, func(*Config) {}).server("api")
+	server := newApp(t, func(*Config) {}).httpServer("api")
 	server.handlers.next = handler
 	listener := newPipeListener(t)
 	failed := serve(server, listener)

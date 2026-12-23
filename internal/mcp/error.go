@@ -30,12 +30,8 @@ func (e *Error) Error() string {
 	return "mcp: " + e.Message
 }
 
-// ErrUnknownTool is the error of Tools.Call for a tool it does not have, ErrInvalidArguments for arguments that the
-// tool refuses before it runs.
-var (
-	ErrUnknownTool      = &Error{Code: invalidParams, Message: "Unknown tool", status: http.StatusOK}
-	ErrInvalidArguments = &Error{Code: invalidParams, Message: "Invalid arguments", status: http.StatusOK}
-)
+// ErrUnknownTool is the error of Tools.Call for a tool it does not have.
+var ErrUnknownTool = &Error{Code: invalidParams, Message: "Unknown tool", status: http.StatusOK}
 
 // refusal is an error that answers 400.
 func refusal(code int, text string) *Error {

@@ -14,6 +14,8 @@ func TestHealthAnswersOk(t *testing.T) {
 	client := orbeltest.New(t, api)
 
 	want(t, client.Get("/health"), status(http.StatusOK), body("data.status", "ok"), header("Cache-Control", "no-store"))
+	want(t, client.Get("/health/"), status(http.StatusOK))
+	want(t, client.Post("/health/", nil), status(http.StatusMethodNotAllowed))
 }
 
 func TestReadyAnswersWhileTheDatabaseDoes(t *testing.T) {

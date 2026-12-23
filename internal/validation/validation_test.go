@@ -42,6 +42,10 @@ var messages = []struct {
 	{"name", "Augusta", "must be at most 5 characters"},
 	{"email", "ada", "must be a valid email address"},
 	{"email", "Ada <ada@example.com>", "must be a valid email address"},
+	{"email", "ada@example", "must be a valid email address"},
+	{"email", "ada@127.0.0.1", "must be a valid email address"},
+	{"email", "ada@-example.com", "must be a valid email address"},
+	{"email", "ada..l@example.com", "must be a valid email address"},
 	{"email", "AD\xffA", "must be UTF-8 text without a NUL character"},
 	{"age", "18", "must be an integer"},
 	{"age", json.Number("36.0"), "must be an integer"},
@@ -55,6 +59,9 @@ var messages = []struct {
 	{"site", "ftp://example.com", "must be a valid http or https URL"},
 	{"born", "2026-02-30", "must be a date such as 2026-12-31"},
 	{"seen", "2026-12-31 20:00:00", "must be a date and time such as 2026-12-31T20:00:00Z"},
+	{"seen", "2026-12-31T20:00:00+24:00", "must be a date and time such as 2026-12-31T20:00:00Z"},
+	{"seen", "2026-12-31T2:00:00Z", "must be a date and time such as 2026-12-31T20:00:00Z"},
+	{"seen", "2026-12-31T20:00:00,5Z", "must be a date and time such as 2026-12-31T20:00:00Z"},
 	{"key", "123", "must be a UUID"},
 	{"role", "root", "must be one of: admin, user"},
 	{"tags", "a", "must be an array"},
@@ -211,13 +218,13 @@ type search struct {
 func TestCastReadsATextByTheKindOfItsField(t *testing.T) {
 	got := rulesOf(t, search{}).Cast(map[string][]string{
 		"id": {"3"}, "price": {"9.5"}, "active": {"false"}, "name": {"7", "8"}, "page": {"+1"}, "rank": {""},
-		"empty": {""}, "tags": {"7", "", "a,b"}, "ids": {"1", "x"}, "ratios": {"0.5", "NaN", "Inf"}, "flags": {""},
-		"unknown": {"1"},
+		"empty": {""}, "tags": {"7", "", "a,b"}, "ids": {"1", "x", "01", "1.0"},
+		"ratios": {"0.5", "1e3", "NaN", "0x1p3", "01.5"}, "flags": {""}, "unknown": {"1"},
 	})
 
 	equal(t, got, map[string]any{
-		"id": 3, "price": 9.5, "active": false, "name": "7", "page": "+1", "empty": "", "tags": []any{"7", "a,b"},
-		"ids": []any{1, "x"}, "ratios": []any{0.5, "NaN", "Inf"}, "flags": []any{},
+		"id": 3, "price": 9.5, "active": false, "name": "8", "page": "+1", "empty": "", "tags": []any{"7", "a,b"},
+		"ids": []any{1, "x", "01", "1.0"}, "ratios": []any{0.5, 1000.0, "NaN", "0x1p3", "01.5"}, "flags": []any{},
 	})
 }
 

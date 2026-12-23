@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -53,15 +55,14 @@ func (t *Timeouts) each() []timeout {
 
 // readTimeouts reads the settings of the timeouts.
 func (c *Config) readTimeouts(env config.Env) error {
-	var err error
+	settings := c.Timeouts.each()
+	mistakes := make([]error, len(settings))
 
-	for _, setting := range c.Timeouts.each() {
-		if *setting.value, err = readLifetime(env, setting.name, setting.fallback); err != nil {
-			return err
-		}
+	for i, setting := range settings {
+		*setting.value, mistakes[i] = readLifetime(env, setting.name, setting.fallback)
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 // withDefaults gives each timeout that is 0 its default.
@@ -75,13 +76,32 @@ func (t Timeouts) withDefaults() Timeouts {
 
 // check refuses a negative timeout, which net/http reads as none.
 func (t Timeouts) check() error {
+	var mistakes []error
+
 	for _, setting := range t.each() {
 		if *setting.value < 0 {
-			return fmt.Errorf("orbel: the timeout %s must not be negative: %s", setting.name, *setting.value)
+			mistakes = append(mistakes,
+				fmt.Errorf("orbel: the timeout %s must not be negative: %s", setting.name, *setting.value))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
+}
+
+// listenAddress joins HOST and PORT, a port number from 0 to 65535.
+func listenAddress(host, port string) (string, error) {
+	if !isPort(port) {
+		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+	}
+
+	return net.JoinHostPort(host, port), nil
+}
+
+// isPort tells whether the text is a port number, from 0 to 65535.
+func isPort(port string) bool {
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 0 && number <= math.MaxUint16
 }
 
 // Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets
@@ -111,7 +131,7 @@ func (a *App) Run(ctx context.Context) error {
 // serveOn serves the API on the listener until ctx ends or the server fails, then shuts it down.
 func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
-	server := a.server(listener.Addr().String())
+	server := a.httpServer(listener.Addr().String())
 	tasks, failed := a.startTasks(ctx, server.Server, listener)
 	a.config.Logger.InfoContext(ctx, "serving", "name", a.config.Name, "address", "http://"+listener.Addr().String())
 
@@ -171,9 +191,9 @@ type apiServer struct {
 	logger *slog.Logger
 }
 
-// server serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
+// httpServer serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
 // requests is cancelled when the server drains, not when ctx ends, so that a shutdown lets them finish.
-func (a *App) server(address string) apiServer {
+func (a *App) httpServer(address string) apiServer {
 	requests, abort := context.WithCancel(context.Background())
 	running := &handlers{next: a}
 

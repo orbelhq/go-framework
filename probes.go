@@ -3,6 +3,7 @@ package orbel
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -58,7 +59,7 @@ func (a *App) probes() map[string]http.HandlerFunc {
 
 // isProbe tells whether the request is GET or HEAD on a probe.
 func isProbe(r *http.Request) bool {
-	return isReadMethod(r.Method) && (r.URL.Path == "/health" || r.URL.Path == "/ready")
+	return isReadMethod(r.Method) && slices.Contains([]string{"/health", "/ready"}, barePath(r))
 }
 
 // serveHealth answers GET /health: the process answers.
