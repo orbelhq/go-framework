@@ -78,9 +78,10 @@ says where each one keeps each concept.
 - No global mutable state: everything hangs off `*orbel.App`.
 - Each package is a module whose exported names are its façade. `cache`, `config`, `database`, `store`,
   `internal/mcp` and `internal/validation` depend only on `problem`, `internal/` helpers (`atomicfile`, `jsonconv`,
-  `noun`) and the standard library; the root package `orbel` ties them together; `console` and `orbeltest` build on
-  it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read it before a
-  change and update it when a package or an extension point changes.
+  `noun`) and the standard library; `failure` and `problem` on the standard library alone; the root package `orbel`
+  ties them together; `console` and `orbeltest` build on it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the
+  request flow and the extension points: read it before a change and update it when a package or an extension point
+  changes.
 - Export only what a project uses; the rest goes under `internal/`. An exported name cannot change before
   2.0 ([RELEASES.md](RELEASES.md)); a deprecation is listed in [UPGRADE.md](UPGRADE.md).
 

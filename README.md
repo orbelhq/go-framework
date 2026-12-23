@@ -71,7 +71,9 @@ func (h *Handler) Create(r *orbel.Request, params CreateParams) (*orbel.Response
 ```
 
 `POST /v1/users` answers `201` with `{"data": {...}}` and a `Location` header, an invalid body answers `422`
-with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details. A `GET` answers an
+with every failing field, and an unknown id answers `404`, all as RFC 9457 problem details. A business rule refuses
+with `failure.Refused("The user is already deactivated.")` in its model, which answers `409` with that detail, and
+knows nothing of HTTP. A `GET` answers an
 `ETag`: sent back in `If-Match` on a `PATCH`, `PUT` or `DELETE` whose handler calls `r.CheckPrecondition` with the
 resource it read, it answers `412` when someone changed the resource in between, so that no client overwrites a
 change it has not seen.

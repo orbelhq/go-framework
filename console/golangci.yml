@@ -46,6 +46,10 @@ linters:
               desc: HTTP belongs to the interface layer of the domain
             - pkg: github.com/orbelhq/go-framework$
               desc: requests and responses belong to the interface layer of the domain
+            - pkg: github.com/orbelhq/go-framework/problem$
+              desc: >-
+                HTTP errors belong to the interface layer of the domain: return failure.Refused("…") for a rule
+                that refuses (409) or failure.NotFound("…") for what does not exist (404)
         # The façade of a domain, internal/<domain>/*.go, gives its routes to routes/api.go: it takes the router and the
         # application of orbel, never net/http. It is also the application layer of a domain written by 1.0.
         facade:

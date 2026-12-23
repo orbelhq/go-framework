@@ -48,6 +48,7 @@ Any error                           → application/problem+json (response.go), 
 | `orbel` | `orbel.go`, `config.go`, `config_database.go`, `serve.go`, `hosts.go`, `router.go`, `match.go`, `tree.go`, `request.go`, `handler.go`, `typed.go`, `input.go`, `bind.go`, `bind_scalar.go`, `upload.go`, `mcp.go`, `mcp_call.go`, `response.go`, `middleware.go`, `cors.go`, `requestid.go`, `accesslog.go`, `openapi.go`, `returns.go`, `jsonschema.go`, `docs.go`, `deprecation.go`, `session.go`, `session_rotate.go`, `throttle.go`, `conditional.go`, `write_lock.go`, `headers.go`, `gzip.go`, `method.go`, `proxy.go` + `docs/` | The app and its configuration read once from `.env` (`LoadConfig`), serving it with timeouts and a graceful stop, the routes of each version, the request given to handlers, the dispatch, the JSON or multipart input bound to its struct by reflection, uploads, the routes as MCP tools on `/mcp`, the JSON responses, the middlewares and CORS, the request id and log, the OpenAPI document and `/docs`, deprecated versions, Bearer sessions, rate limit by client IP behind trusted proxies; `docs/` holds the page of `/docs` |
 | `internal/mcp` | `mcp.go` | JSON-RPC of the Model Context Protocol: `initialize`, `ping`, `tools/list`, `tools/call` |
 | `problem` | `problem.go` | `*problem.Error`: an HTTP status, a detail, extensions and headers |
+| `failure` | `failure.go` | The errors of a business rule, without HTTP: `Refused`, which the API answers with 409, and `NotFound`, with 404, their message as the detail |
 | `internal/validation` | `validation.go`, `field.go`, `types.go`, `check.go`, `schema.go`, `file.go` | Compiles the rules of an input struct from its types and `validate` tags into a typed `Field` per field, once (a wrong rule, argument or kind panics at start), validates a body or a query string, and maps a field to JSON Schema and back (`Schema`, `FromSchema`) for the OpenAPI document, the MCP tools and `make api` |
 | `store` | `storage.go`, `table.go`, `sql.go`, `sql_order.go`, `dialect.go`, `conflict.go`, `json_unique.go`, `transaction.go`, `json_transaction.go`, `store.go`, `query.go`, `page.go`, `seed.go`, `fake.go` | Tables as JSON files in `storage/data` or in the database (`STORAGE_DRIVER=database`), `Table[T]` with its filters and `SortBy`, `Storage.Transaction` and `Table.Lock`, `ErrConflict` on a constraint or a unique column of a JSON table, `ErrFull` past the 8 MiB of its file, pages, seeds and fake values |
 | `nullable` | `nullable.go` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
@@ -69,7 +70,9 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 - **A validation rule**: a kind or a format goes in its table of `internal/validation/field.go` (`kindRules`,
   `formatRules`), with its check and message in `check.go` and its JSON Schema in `schema.go`; another rule is a
   field of `Field`, read in `set` and checked in `messages`. Then a case in `internal/validation/*_test.go`.
-- **An error**: return `problem.New(status, detail)` from a handler or a package; never write a response by hand.
+- **An error**: the refusal of a business rule is a `failure.Refused` of the domain, which `response.go` answers with
+  409 (`failure.NotFound` with 404); a handler or a package of the core returns `problem.New(status, detail)`; never
+  write a response by hand.
 - **A middleware**: a standard `func(next http.Handler) http.Handler`, registered with `app.Use(...)`. To stop
   a request, write a problem document (`application/problem+json`); a shared middleware goes in `middleware.go`.
   It runs again for each tool call of `POST /mcp`, in the context of the `/mcp` request: one that must act once

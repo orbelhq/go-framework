@@ -211,10 +211,11 @@ func (route *Route) successResponse(status, description string) JSON {
 }
 
 // addProblems adds the errors the route can answer: 404 on a path with a parameter, 422 with rules, 400 for a page
-// out of range.
+// out of range, 409 for a write that a business rule or a stored row refuses.
 func (route *Route) addProblems(responses JSON) {
 	problems := map[string]bool{
 		"404": strings.Contains(route.Path, "{"), "422": len(route.rules) > 0, "400": route.paginated,
+		"409": !isReadMethod(route.Method),
 	}
 	maps.DeleteFunc(problems, func(_ string, answered bool) bool { return !answered })
 

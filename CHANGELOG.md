@@ -13,6 +13,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that many connections open to its database. A request waits for a free one until it ends, which may be when its
   client leaves; the number times the processes must stay under the `max_connections` of the server. Each connection
   is renewed after 30 minutes, or after 5 minutes unused.
+- Package `failure`, the errors of a business rule, which know nothing of HTTP: `failure.Refused("The user is already
+  deactivated.")` returned by a model answers `409` with that message as the detail, and `failure.NotFound("No user
+  has this email.")` answers `404`. Wrapped with `%w`, they answer the same, and the wrapping text never reaches the
+  client, nor that of a tool call of `POST /mcp`. A `*problem.Error` in the chain wins; any other error stays a `500`.
+- The OpenAPI document lists `409` on every route that writes: a business rule or a stored row can refuse it.
 
 - `Storage.Transaction(ctx, work)` runs `work` in one transaction: every call of a table, of `Exists` and of `Unique`
   made with the `ctx` it receives is part of it, which commits when `work` returns nil and rolls back on an error or a
@@ -39,6 +44,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel check` keeps the storage of a domain in its `infrastructure` layer (rule `layers`): the three other layers
   never import `database/sql` or `database`, nor build a table with `store.NewTable`, and `domain` never imports
   `store`. Tests are free, and the façade is not checked.
+- `orbel check` refuses the `problem` package in the `application`, `domain` and `infrastructure` layers of a domain
+  (rule `layers`): HTTP errors belong to its interface layer. A 1.1 project that returns `problem.New` from those
+  layers fails the check; return `failure.Refused("…")` in place of a `409` and `failure.NotFound("…")` in place of a
+  `404`, which answer the same. For another status, return a plain or a `failure` error, and build the
+  `problem.New(status, …)` in the handler of `interfaces`.
 - SQLite enforces the foreign keys of a database opened by `database.Open`, as PostgreSQL and MySQL do: deleting a row
   that another row needs answers `409`. `sqlite:shop.sqlite?_pragma=foreign_keys(0)` turns them off.
 - `database.Migrate` runs on one connection of the database. On SQLite with the foreign keys on, they are off while the
