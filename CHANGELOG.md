@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-24
+
 ### Added
 
 - `orbel.Serve(bootstrap.API)`: the whole main function of an API. It reads `.env` and the environment, builds the API and
