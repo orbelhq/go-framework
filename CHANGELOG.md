@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-23
+
 The next major version, 2.0: an application is written another way, simpler, and the same one in every language of
 Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and command.
 
@@ -59,9 +61,9 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 - A problem document has its `instance`, `urn:orbel:request:<id>`, the `request_id` of the log.
 - **Experimental:** `Route.Idempotent()` runs a `POST` or a `PATCH` once per `Idempotency-Key`, whose answer is kept in the
   transaction of its writes for `IDEMPOTENCY_LIFETIME` seconds, a day by default. A missing key answers `400`, a request
-  that still runs `409`, whose `Retry-After` is what is left of its lease, a key that came with another request `422`; a `5xx` is never kept. An answer sent again says
-  `Idempotent-Replayed: true`. `orbel.WithActor` tells the
-  clients apart when they do not use the sessions of Orbel.
+  that still runs `409`, whose `Retry-After` is what is left of its lease, a key that came with another request `422`; a
+  `5xx` is never kept. An answer sent again says `Idempotent-Replayed: true`. `orbel.WithActor` tells the clients apart
+  when they do not use the sessions of Orbel.
 - `orbel cache prune` and `app.Prune(ctx)` delete the expired entries of the cache and the expired idempotency keys. A
   running API does it every hour.
 - `app.DeprecationLink(1, "https://...")` links the page that explains the end of a version (RFC 9745, RFC 8594).
@@ -999,7 +1001,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0-rc.1...HEAD
+[2.0.0-rc.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0-rc.1
 [1.1.0]: https://github.com/orbelhq/go-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/orbelhq/go-framework/compare/v0.12.0...v1.0.0
 [0.12.0]: https://github.com/orbelhq/go-framework/compare/v0.11.1...v0.12.0
