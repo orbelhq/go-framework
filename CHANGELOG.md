@@ -8,14 +8,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Breaking:** the module is `github.com/orbelhq/go-framework/v3`.
+- **Breaking:** `database.OnConflict(dialect, "id", ...)` is `dialect.OnConflict("id", ...)`.
+- **Breaking:** only the dialects of the core implement `database.Dialect`, so that a new method breaks no project.
 
 ### Planned for 3.0
 
 [UPGRADE.md](UPGRADE.md#planned-for-30) says how to be ready.
 
 - The methods of `orbel.Route`, such as `Summary` and `Use`, change the route in place: they will return a changed copy.
-- `database.Dialect` is reserved for the dialects of the core: an unexported method will close it, and it will take in the
-  upsert of `database.OnConflict`.
 
 ## [2.2.0] - 2026-12-23
 

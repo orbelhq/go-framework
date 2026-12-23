@@ -21,9 +21,6 @@ import (
 // schemes gives the dialect of each scheme of DATABASE_URL.
 var schemes = map[string]Dialect{"sqlite": SQLite, "postgres": Postgres, "postgresql": Postgres, "mysql": MySQL}
 
-// drivers gives the database/sql driver of each dialect.
-var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysql"}
-
 // DB is a database with its dialect.
 type DB struct {
 	*sql.DB
@@ -62,7 +59,7 @@ func open(ctx context.Context, databaseURL string, statements bool) (*DB, error)
 		return nil, err
 	}
 
-	db, err := connect(ctx, drivers[dialect], source(address, dialect, statements))
+	db, err := connect(ctx, dialect.driver(), source(address, dialect, statements))
 	if err != nil {
 		return nil, err
 	}

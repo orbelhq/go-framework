@@ -94,7 +94,7 @@ func (d *DatabaseSessions) Set(ctx context.Context, key string, value any, ttl t
 // upsert is the statement that writes a row, or replaces it.
 func (d *DatabaseSessions) upsert() string {
 	place := d.dialect.Placeholder
-	replace := database.OnConflict(d.dialect, "id", "content = "+place(4), "expires_at = "+place(5))
+	replace := d.dialect.OnConflict("id", "content = "+place(4), "expires_at = "+place(5))
 
 	return fmt.Sprintf("INSERT INTO sessions (id, content, expires_at) VALUES (%s, %s, %s) %s",
 		place(1), place(2), place(3), replace)

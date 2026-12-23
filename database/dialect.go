@@ -12,8 +12,8 @@ import (
 // Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
 // DATABASE_URL.
 //
-// It is reserved for the dialects of the core, SQLite, Postgres and MySQL: use it, but do not implement it. In 3.0 an
-// unexported method closes it, and it takes in the upsert that OnConflict writes today.
+// Only the dialects of the core, SQLite, Postgres and MySQL, implement it: driver keeps it closed, so that a new method
+// breaks no project.
 type Dialect interface {
 	// Name is sqlite, postgres or mysql, the scheme of DATABASE_URL.
 	Name() string
@@ -27,6 +27,12 @@ type Dialect interface {
 	ReturnsID() bool
 	// LockRow is the end of the SELECT that holds its rows until the end of the transaction.
 	LockRow() string
+	// OnConflict is the end of an INSERT whose row may be there already, with the same value in a unique column: the
+	// assignments change that row, and without any, it stays as it is. The column and the assignments are SQL, written as
+	// they are given: never a value of a client.
+	//
+	//	dialect.OnConflict("id", "count = "+dialect.Placeholder(3))
+	OnConflict(column string, assignments ...string) string
 	// IsConflict tells whether a write failed on what other rows hold: a unique value, or a foreign key.
 	IsConflict(err error) bool
 	// IsBusy tells whether the database gave up a statement that changed nothing: a deadlock, or a lock that another
@@ -40,6 +46,8 @@ type Dialect interface {
 	TimeType() string
 	// CommitsDDL tells whether each CREATE, ALTER or DROP commits at once, even in a transaction.
 	CommitsDDL() bool
+	// driver is the name of the database/sql driver that Open asks for.
+	driver() string
 }
 
 // The dialects of the databases that Open knows.
@@ -48,25 +56,6 @@ var (
 	Postgres Dialect = postgres{}
 	MySQL    Dialect = mysql{}
 )
-
-// OnConflict is the end of an INSERT whose row may be there already, with the same value in a unique column: the
-// assignments change that row, and without any, it stays as it is. The column and the assignments are SQL, written as
-// they are given: never a value of a client.
-//
-//	database.OnConflict(dialect, "id", "count = "+dialect.Placeholder(3))
-func OnConflict(dialect Dialect, column string, assignments ...string) string {
-	changes := strings.Join(assignments, ", ")
-
-	switch {
-	case dialect == MySQL:
-		// MySQL has no DO NOTHING: a column that takes its own value changes nothing.
-		return "ON DUPLICATE KEY UPDATE " + cmp.Or(changes, column+" = "+column)
-	case changes == "":
-		return "ON CONFLICT (" + column + ") DO NOTHING"
-	default:
-		return "ON CONFLICT (" + column + ") DO UPDATE SET " + changes
-	}
-}
 
 type sqlite struct{}
 
@@ -88,6 +77,11 @@ func (sqlite) ReturnsID() bool                       { return true }
 func (sqlite) CommitsDDL() bool                      { return false }
 func (sqlite) IDType() string                        { return "INTEGER PRIMARY KEY AUTOINCREMENT" }
 func (sqlite) TimeType() string                      { return "DATETIME" }
+func (sqlite) driver() string                        { return "sqlite" }
+
+func (sqlite) OnConflict(column string, assignments ...string) string {
+	return onConflict(column, strings.Join(assignments, ", "))
+}
 
 // LockRow is empty: a transaction of Open takes the only write lock of SQLite as it begins.
 func (sqlite) LockRow() string { return "" }
@@ -133,6 +127,11 @@ func (postgres) CommitsDDL() bool               { return false }
 func (postgres) IDType() string                 { return "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY" }
 func (postgres) TimeType() string               { return "TIMESTAMPTZ" }
 func (postgres) LockRow() string                { return " FOR UPDATE" }
+func (postgres) driver() string                 { return "pgx" }
+
+func (postgres) OnConflict(column string, assignments ...string) string {
+	return onConflict(column, strings.Join(assignments, ", "))
+}
 
 // IDParameter reads the id as a BIGINT, so that an id too large for an INTEGER column, such as /users/9999999999,
 // finds no row instead of failing.
@@ -171,6 +170,12 @@ func (mysql) CommitsDDL() bool                      { return true }
 func (mysql) IDType() string                        { return "BIGINT AUTO_INCREMENT PRIMARY KEY" }
 func (mysql) TimeType() string                      { return "DATETIME(6)" }
 func (mysql) LockRow() string                       { return " FOR UPDATE" }
+func (mysql) driver() string                        { return "mysql" }
+
+// OnConflict gives the column its own value when nothing changes: MySQL has no DO NOTHING.
+func (mysql) OnConflict(column string, assignments ...string) string {
+	return "ON DUPLICATE KEY UPDATE " + cmp.Or(strings.Join(assignments, ", "), column+" = "+column)
+}
 
 func (mysql) IsConflict(err error) bool { return mysqlConflict.MatchString(err.Error()) }
 func (mysql) IsBusy(err error) bool     { return mysqlBusy.MatchString(err.Error()) }
@@ -179,4 +184,13 @@ func (mysql) IsLost(err error) bool     { return mysqlLost.MatchString(err.Error
 // doubleQuoted is the identifier quoted as standard SQL quotes it.
 func doubleQuoted(identifier string) string {
 	return `"` + identifier + `"`
+}
+
+// onConflict is OnConflict as SQLite and PostgreSQL write it.
+func onConflict(column, changes string) string {
+	if changes == "" {
+		return "ON CONFLICT (" + column + ") DO NOTHING"
+	}
+
+	return "ON CONFLICT (" + column + ") DO UPDATE SET " + changes
 }
