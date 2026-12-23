@@ -110,7 +110,7 @@ var listing = serving(
 func TestAQueryStringGivesAnArrayAValuePerKey(t *testing.T) {
 	client := orbeltest.New(t, listing)
 
-	want(t, client.Get("/v1/lists?tags=a&tags=b,c&ids=1&ids=2&name=x&name=y"), status(http.StatusOK),
+	want(t, client.Get("/v1/lists?tags=a&tags=b,c&ids=1&ids=&ids=2&name=y&name="), status(http.StatusOK),
 		body("data.tags", []string{"a", "b,c"}), body("data.ids", []int{1, 2}), body("data.name", "y"))
 	want(t, client.Get("/v1/lists?name=%zz;a&&"), status(http.StatusOK), body("data.name", "%zz;a"))
 	want(t, client.Get("/v1/lists?tags="), status(http.StatusOK), body("data.tags", []string{}))
