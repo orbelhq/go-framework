@@ -10,19 +10,19 @@ You need no access to the organization: work on your own fork.
 # 1. Fork orbelhq/go-framework on GitHub, then:
 git clone https://github.com/<you>/go-framework.git && cd go-framework
 git remote add upstream https://github.com/orbelhq/go-framework.git
-git switch -c fix/route-slug upstream/1.x   # one branch per change, from the default branch
+git switch -c fix/route-slug upstream/2.x   # one branch per change, from the default branch
 
 # 2. Install the git hooks once, work, then check
 make hooks
 make check
 
-# 3. One commit, then open the pull request against 1.x, or main for a breaking change
+# 3. One commit, then open the pull request against 2.x, or main for a breaking change
 git commit -s -m "fix(router): accept dashes in slug parameters"
 git push -u origin fix/route-slug
 ```
 
-Keep your branch up to date with `git fetch upstream && git rebase upstream/1.x`, then
-`git push --force-with-lease`. Never merge `1.x` into your branch.
+Keep your branch up to date with `git fetch upstream && git rebase upstream/2.x`, then
+`git push --force-with-lease`. Never merge `2.x` into your branch.
 
 ## Before you code
 

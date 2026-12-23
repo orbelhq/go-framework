@@ -114,7 +114,7 @@ says where each one keeps each concept.
 - The code is native Go: the style of the API, the spelling of names, validation, error handling. The reference of a
   behaviour is the standard, never another core.
 - Code, comments and messages in English. Commits follow Conventional Commits; a pull request holds exactly one
-  commit (the `Single commit` check). Fixes and features go to `1.x`; breaking changes to `main`.
+  commit (the `Single commit` check). Fixes and features go to `2.x`; breaking changes to `main`.
 
 ## Before you hand back
 
