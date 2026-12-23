@@ -252,3 +252,28 @@ func (r Response[T]) reply(request *Request) reply {
 
 	return answer
 }
+
+// Versioned is a response whose resource has a version of its own: its ETag is this version, "3", and not the hash of
+// its JSON. A field tagged json:"-" keeps the version out of the JSON.
+//
+// The tag is then as strong as the version: a release that writes other JSON for the same version keeps the tag, and a
+// client that sends it in If-None-Match gets 304 until the resource changes. Raise the versions in a migration when the
+// clients must read the new JSON at once.
+//
+// The 200 of an action that answers it, such as POST /orders/7/pay, has this tag too: the client sends it in the
+// If-Match of its next change, without a GET.
+type Versioned interface {
+	ResourceVersion() string
+}
+
+var versionedType = reflect.TypeFor[Versioned]()
+
+// namesVersion tells whether an answer names a version: null does not, nor an empty text.
+func namesVersion(shown any) bool {
+	versioned, isVersioned := shown.(Versioned)
+	if value := reflect.ValueOf(shown); !isVersioned || value.Kind() == reflect.Pointer && value.IsNil() {
+		return false
+	}
+
+	return versioned.ResourceVersion() != ""
+}

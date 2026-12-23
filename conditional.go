@@ -213,16 +213,6 @@ func versionOf[Version int | string](tag string) (version Version, err error) {
 	return version, nil
 }
 
-// Versioned is a response whose resource has a version of its own: its ETag is this version, "3", and not the hash of
-// its JSON. A field tagged json:"-" keeps the version out of the JSON.
-//
-// The tag is then as strong as the version: a release that writes other JSON for the same version keeps the tag, and a
-// client that sends it in If-None-Match gets 304 until the resource changes. Raise the versions in a migration when the
-// clients must read the new JSON at once.
-type Versioned interface {
-	ResourceVersion() string
-}
-
 // resourceTag is the ETag of what a GET shows: the version that it names, or the tag of its JSON.
 func resourceTag(shown any, content []byte) (string, error) {
 	if versioned, ok := shown.(Versioned); ok {
