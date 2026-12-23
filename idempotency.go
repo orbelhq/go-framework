@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"mime/multipart"
@@ -25,17 +26,8 @@ import (
 // the key serves again.
 //
 // The handler runs in a transaction of App.Storage, which also keeps its answer, for IDEMPOTENCY_LIFETIME seconds: do
-// not answer a secret, and call no slow service. The table is one of your migrations, for SQLite and PostgreSQL; on
-// MySQL, whose TEXT ends at 64 KB, the response is a MEDIUMTEXT:
-//
-//	CREATE TABLE idempotency_keys (
-//	    id VARCHAR(64) PRIMARY KEY,
-//	    fingerprint VARCHAR(64) NOT NULL,
-//	    owner VARCHAR(32) NOT NULL,
-//	    response TEXT NOT NULL,
-//	    expires_at BIGINT NOT NULL
-//	);
-//	CREATE INDEX idempotency_keys_expires_at ON idempotency_keys (expires_at);
+// not answer a secret, and call no slow service. The table is one of your migrations, which orbel make migration
+// idempotency writes for your database: New refuses to start without it.
 //
 // A key belongs to the account of RequireSession, or else to the Authorization that the client sends: a middleware that
 // signs clients in another way names them WithActor.
@@ -124,10 +116,7 @@ func (a *App) runOnce(w http.ResponseWriter, request *Request, current once) err
 
 	if kept == nil {
 		kept, err = a.keys.keep(request.Context(), current.attempt, func(ctx context.Context) (*representation, error) {
-			inside := *request
-			inside.Request = request.WithContext(ctx)
-
-			return a.run(&inside, current.in)
+			return a.run(request.with(ctx), current.in)
 		})
 	}
 
@@ -136,6 +125,11 @@ func (a *App) runOnce(w http.ResponseWriter, request *Request, current once) err
 	}
 
 	return err
+}
+
+// with is the request in another context, before its handler compared anything.
+func (r *Request) with(ctx context.Context) *Request {
+	return &Request{Request: r.WithContext(ctx), route: r.route, page: r.page, session: r.session}
 }
 
 // keyID is the row of the key: a client, a method, a path and a key.
@@ -256,9 +250,33 @@ func newOwner() string {
 func (a *App) Prune(ctx context.Context) error {
 	err := a.cache.Prune(ctx)
 
-	if slices.ContainsFunc(a.routes, func(route *Route) bool { return route.isIdempotent }) {
+	if a.firstIdempotent() != nil {
 		err = errors.Join(err, a.keys.deleteExpired(ctx))
 	}
 
 	return err
+}
+
+// firstIdempotent is the first route that is Idempotent, nil without one.
+func (a *App) firstIdempotent() *Route {
+	if i := slices.IndexFunc(a.routes, func(route *Route) bool { return route.isIdempotent }); i >= 0 {
+		return a.routes[i]
+	}
+
+	return nil
+}
+
+// checkKeys refuses an Idempotent route whose table cannot be read: each of its requests would answer 500.
+func (a *App) checkKeys() error {
+	route := a.firstIdempotent()
+	if route == nil {
+		return nil
+	}
+
+	if err := a.keys.check(); err != nil {
+		return fmt.Errorf("orbel: %s is Idempotent and needs the table idempotency_keys, which orbel make migration "+
+			"idempotency writes and orbel migrate creates: %w", route, err)
+	}
+
+	return nil
 }

@@ -199,10 +199,42 @@ func TestAProblemIsGivenToTheErrorsOfADomain(t *testing.T) {
 	want(t, client.Get("/v1/named"), status(410), body("type", "about:blank"), body("title", "It left"))
 }
 
-func TestAProblemOfADomainIsNoErrorOfTheServer(t *testing.T) {
-	got := refusal(t, func(app *orbel.App) { app.Problems(orbel.ProblemOf[*closedError](500)) })
+// errStale is an error of a domain that has nothing to say beside its message.
+var errStale = errors.New("the order has changed")
 
-	holdsAll(t, got, "*orbel_test.closedError is answered with a status from 400 to 499, not 500")
+func TestAProblemIsGivenToOneErrorOfADomain(t *testing.T) {
+	client := orbeltest.New(t, func(app *orbel.App) {
+		app.Problems(orbel.ProblemIs(errStale, 412).WithType("https://example.com/stale", "The order is stale"))
+		app.Version(1, orbel.Routes{
+			orbel.Get("/bare", failing(errStale)),
+			orbel.Get("/wrapped", failing(fmt.Errorf("pay the order 7 of a table: %w", errStale))),
+			orbel.Get("/like", failing(errors.New(errStale.Error()))),
+		})
+	})
+
+	for _, path := range []string{"/v1/bare", "/v1/wrapped"} {
+		want(t, client.Get(path), status(412), body("type", "https://example.com/stale"),
+			body("title", "The order is stale"), body("detail", "the order has changed"))
+	}
+
+	want(t, client.Get("/v1/like"), status(500))
+}
+
+func TestARuleThatAnswersAnErrorOfTheServerStopsTheStart(t *testing.T) {
+	type wrapping interface {
+		error
+		Unwrap() error
+	}
+
+	got := refusal(t, func(app *orbel.App) {
+		app.Problems(orbel.ProblemOf[*closedError](500), orbel.ProblemIs(errStale, 399))
+		app.Problems(orbel.ProblemOf[error](404), orbel.ProblemOf[wrapping](404), orbel.ProblemIs(nil, 404))
+	})
+
+	holdsAll(t, got, "*orbel_test.closedError is answered with a status from 400 to 499, not 500",
+		`the error "the order has changed" is answered with a status from 400 to 499, not 399`,
+		"ProblemOf[error] would show every internal error to the client",
+		"ProblemOf[orbel_test.wrapping] would show", "ProblemIs needs an error, not nil")
 }
 
 func TestAStatusHasTheHeaderThatItNeeds(t *testing.T) {

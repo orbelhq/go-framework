@@ -117,6 +117,17 @@ func (k *idempotencyKeys) runHeld(ctx context.Context, current attempt, run work
 // errFailedAnswer undoes the transaction of a handler that answered a 5xx without an error.
 var errFailedAnswer = errors.New("orbel: the handler answered an error of the server")
 
+// check reads no row of the table, which fails without it.
+func (k *idempotencyKeys) check() error {
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+
+	var one int
+
+	return ignoreNoRow(k.storage.Connection(ctx).
+		QueryRowContext(ctx, "SELECT 1 FROM idempotency_keys WHERE 1 = 0").Scan(&one))
+}
+
 // deleteExpired deletes the keys whose answer is no longer kept.
 func (k *idempotencyKeys) deleteExpired(ctx context.Context) error {
 	_, err := k.run(ctx, "DELETE FROM idempotency_keys WHERE expires_at <= ?", time.Now().Unix())

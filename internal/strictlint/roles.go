@@ -17,14 +17,30 @@ const (
 	sqlPackage      = "database/sql"
 	databasePackage = orbelPackage + "/database"
 	storePackage    = orbelPackage + "/store"
+	cachePackage    = orbelPackage + "/cache"
+	domainPackage   = orbelPackage + "/domain"
+	nullablePackage = orbelPackage + "/nullable"
 )
 
-// role is what a file of a domain never uses: the packages it never imports, and the names of the other files of the
-// domain.
+// role is what a file of a domain never uses: the packages it never imports, nor those under them but the allowed ones,
+// and the names of the other files of the domain.
 type role struct {
 	name     string
 	packages []string
 	names    []string
+	allowed  []string
+}
+
+// refuses tells whether a file of the role may not import the package.
+func (r role) refuses(path string) bool {
+	return isUnder(path, r.packages) && !isUnder(path, r.allowed)
+}
+
+// isUnder tells whether the path is one of the packages, or in the folder of one.
+func isUnder(path string, packages []string) bool {
+	return slices.ContainsFunc(packages, func(parent string) bool {
+		return path == parent || strings.HasPrefix(path, parent+"/")
+	})
 }
 
 // The names of each file of a domain, as every domain declares them.
@@ -36,15 +52,25 @@ var (
 // roles gives the role of each file of a domain, by its name; the file of the model bears the name of the model. A file
 // of another name, such as the client of another API, has no rule.
 var roles = map[string]role{
-	"routes.go":   {"the routes", []string{httpPackage, sqlPackage, databasePackage}, nil},
-	"handler.go":  {"the handler", []string{sqlPackage, databasePackage}, nil},
-	"params.go":   {"the params", []string{httpPackage, sqlPackage, databasePackage, storePackage}, inner},
-	"response.go": {"the response", []string{httpPackage, sqlPackage, databasePackage}, serviceNames},
-	"service.go":  {"the service", []string{httpPackage, orbelPackage}, entryNames},
+	"routes.go":  {name: "the routes", packages: []string{httpPackage, sqlPackage, databasePackage}},
+	"handler.go": {name: "the handler", packages: []string{sqlPackage, databasePackage}},
+	"params.go": {
+		name: "the params", packages: []string{httpPackage, sqlPackage, databasePackage, storePackage}, names: inner,
+	},
+	"response.go": {
+		name: "the response", packages: []string{httpPackage, sqlPackage, databasePackage}, names: serviceNames,
+	},
+	"service.go": {
+		name: "the service", packages: []string{httpPackage, orbelPackage}, names: entryNames,
+		allowed: []string{cachePackage, databasePackage, domainPackage, nullablePackage, storePackage},
+	},
 }
 
 // model is the role of the file of the model.
-var model = role{"the model", []string{httpPackage, orbelPackage, sqlPackage, databasePackage, storePackage}, inner}
+var model = role{
+	name: "the model", packages: []string{httpPackage, orbelPackage, sqlPackage}, names: inner,
+	allowed: []string{domainPackage, nullablePackage},
+}
 
 // inner are the names that neither the params nor the model know.
 var inner = slices.Concat(entryNames, serviceNames)
@@ -86,7 +112,7 @@ func (w *walker) checkRole(file *ast.File) {
 
 func (w *walker) checkDomainFile(file *ast.File, at place, name string) {
 	if at.layer == "domain" {
-		w.checkPure(file)
+		w.checkPure(at, file)
 
 		return
 	}
@@ -111,7 +137,7 @@ var (
 // checkImports reports each package that the role refuses.
 func (w *walker) checkImports(kept role, file *ast.File) {
 	for _, spec := range file.Imports {
-		if slices.Contains(kept.packages, pathOf(spec)) {
+		if kept.refuses(pathOf(spec)) {
 			w.report(spec, "roles", pathOf(spec)+" is refused in "+kept.name)
 		}
 	}

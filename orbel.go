@@ -104,7 +104,7 @@ func (a *App) build() error {
 	a.handler = wrap(http.HandlerFunc(a.serveRoutes), a.middlewares)
 	a.access = accessLog{logger: a.config.Logger, next: a.dispatch}
 
-	return errors.Join(a.errs...)
+	return errors.Join(append(a.errs, a.checkKeys())...)
 }
 
 // refuse keeps a mistake of the declaration for New to return.
@@ -167,15 +167,15 @@ func (a *App) SessionStore(sessions SessionStore) {
 
 // Problems gives a problem to the errors of the domains that import nothing of Orbel:
 //
-//	app.Problems(orbel.ProblemOf[*domain.ClosedError](409), orbel.ProblemOf[*domain.MissingError](404))
+//	app.Problems(orbel.ProblemIs(domain.ErrClosed, 409), orbel.ProblemOf[*domain.MissingError](404))
 //
 // The client reads the message of the error as its detail. The first rule that knows an error answers it.
 func (a *App) Problems(rules ...ProblemRule) {
 	a.mustDeclare("Problems")
 
 	for _, rule := range rules {
-		if rule.status < 400 || rule.status > 499 {
-			a.refuse("%s is answered with a status from 400 to 499, not %d", rule.name, rule.status)
+		if err := rule.check(); err != nil {
+			a.refuse("%w", err)
 		}
 	}
 

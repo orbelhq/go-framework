@@ -50,7 +50,8 @@ net/http → App.ServeHTTP (handler.go): X-Request-Id, in each record logged wit
  10. call the handler               → (output, error); orbel.Precondition (conditional.go) gives If-Match and
                                        If-None-Match to the write of the table, which compares them with the row it
                                        holds (412), and orbel.VersionPrecondition to a use case, which
-                                       compares them with the version of an aggregate
+                                       compares them with the version of an aggregate; a handler that compared no
+                                       If-Match on a route that declares it is a logged 500
  11. write the output (output.go,   → a Response as it says, 201 + Location for Created, 204 for None, 200 otherwise,
      response.go)                      in {"data": ...}; a Set-Cookie makes it no-store; a value that JSON cannot encode
                                        is a logged 500; what shows a resource, a GET or a write that
@@ -68,6 +69,8 @@ Any error (failure.go)              → application/problem+json: a *problem.Err
 inside the middlewares of the route and the session: a client is signed in before it gets an answer kept for it. The row
 is named by a hash of the account of the session (or else of the actor of `WithActor`, or of `Authorization`), the method,
 the path and the key.
+
+`orbel make migration idempotency` writes the table, and `orbel.New` refuses an Idempotent route without it.
 
 1. `claim` stores the row, committed at once, for a lease of 60 seconds: the same request answers `409`.
 2. `keep` opens the transaction of the handler, and holds the row in it. The answer is written there, beside what the

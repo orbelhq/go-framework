@@ -24,10 +24,7 @@ func counted[In any](path string) *orbel.Route {
 func keeping(t *testing.T, routes ...orbel.Endpoint) *orbeltest.Client {
 	t.Helper()
 
-	client := orbeltest.New(t, func(app *orbel.App) { app.Routes(routes) })
-	execute(t, client, createKeys)
-
-	return client
+	return orbeltest.New(t, func(app *orbel.App) { app.Routes(routes) }, withTables(t, createKeys))
 }
 
 // naming is a middleware that signs clients in by a header of its own.

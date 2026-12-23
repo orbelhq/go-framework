@@ -87,19 +87,21 @@ func complete(known *problem.Error, sent http.Header) *problem.Error {
 	return known
 }
 
-// ProblemRule gives a problem to the errors of a type: see ProblemOf.
+// ProblemRule gives a problem to the errors of a type, or to one error: see ProblemOf and ProblemIs.
 type ProblemRule struct {
 	status  int
 	uri     string
 	title   string
 	name    string
 	message func(err error) (string, bool)
+	// mistake is why no API can have the rule, empty for a right one.
+	mistake string
 }
 
 // ProblemOf answers the errors of type E with a status from 400 to 499: orbel.ProblemOf[*domain.MissingError](404).
 func ProblemOf[E error](status int) ProblemRule {
 	return ProblemRule{
-		status: status, name: reflect.TypeFor[E]().String(),
+		status: status, name: reflect.TypeFor[E]().String(), mistake: widthOf(reflect.TypeFor[E]()),
 		message: func(err error) (string, bool) {
 			known, ok := errors.AsType[E](err)
 			if !ok {
@@ -109,6 +111,50 @@ func ProblemOf[E error](status int) ProblemRule {
 			return known.Error(), true
 		},
 	}
+}
+
+// widthOf is the mistake of a rule for error, or for another interface that every error made by fmt.Errorf has.
+func widthOf(kind reflect.Type) string {
+	if !reflect.TypeOf(fmt.Errorf("%w", http.ErrAbortHandler)).AssignableTo(kind) {
+		return ""
+	}
+
+	return fmt.Sprintf("ProblemOf[%s] would show every internal error to the client: name a type of your domain", kind)
+}
+
+// ProblemIs answers one error, as errors.Is knows it, with a status from 400 to 499:
+//
+//	orbel.ProblemIs(domain.ErrClosed, 409) // var ErrClosed = errors.New("the order is closed")
+//
+// The client reads the message of the target, never that of an error which wraps it with %w.
+func ProblemIs(target error, status int) ProblemRule {
+	if target == nil {
+		return ProblemRule{mistake: "ProblemIs needs an error, not nil"}
+	}
+
+	return ProblemRule{
+		status: status, name: fmt.Sprintf("the error %q", target),
+		message: func(err error) (string, bool) {
+			if !errors.Is(err, target) {
+				return "", false
+			}
+
+			return target.Error(), true
+		},
+	}
+}
+
+// check refuses a rule that would answer an error of the server, or show one.
+func (rule ProblemRule) check() error {
+	if rule.mistake != "" {
+		return errors.New(rule.mistake)
+	}
+
+	if rule.status < 400 || rule.status > 499 {
+		return fmt.Errorf("%s is answered with a status from 400 to 499, not %d", rule.name, rule.status)
+	}
+
+	return nil
 }
 
 // WithType names the problem (RFC 9457 §3.1) by a URI and a title, each empty for its default:

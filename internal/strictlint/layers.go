@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-// placePath reads the domain of a folder or of an import, and its layer: users of internal/users, orders and http of
-// internal/orders/http.
-var placePath = regexp.MustCompile(`(?:^|/)internal/([^/]+)(?:/(domain|application|infrastructure|http))?$`)
+// placePath reads the domain of a folder or of an import, and its layer, which the folders under it share: users of
+// internal/users, orders and domain of internal/orders/domain/values.
+var placePath = regexp.MustCompile(`(?:^|/)internal/([^/]+)(?:/([^/]+)(?:/.+)?)?$`)
 
-// place is a domain, and one of its layers when it is written in layers.
+// place is a domain, and one of its layers when it is written in layers, or another folder of it.
 type place struct {
 	domain, layer string
 }
@@ -28,11 +28,14 @@ func placeOf(path string) place {
 
 // layerRoles gives the role of the files of each layer; checkPure holds that of domain.
 var layerRoles = map[string]role{
-	"application": {
-		name: "a use case", packages: []string{httpPackage, orbelPackage, sqlPackage, databasePackage, storePackage},
+	"application": {name: "a use case", packages: []string{
+		"crypto/tls", "io/ioutil", "net", "os", "syscall", orbelPackage, sqlPackage,
+	}},
+	"infrastructure": {
+		name: "the infrastructure", packages: []string{orbelPackage},
+		allowed: []string{cachePackage, databasePackage, domainPackage, nullablePackage, storePackage},
 	},
-	"infrastructure": {name: "the infrastructure", packages: []string{orbelPackage}},
-	"http":           {name: "the layer http", packages: []string{sqlPackage, databasePackage}},
+	"http": {name: "the layer http", packages: []string{sqlPackage, databasePackage}},
 }
 
 // lowerLayers are the layers that each one may use in its domain.
@@ -51,15 +54,15 @@ var purePackages = []string{
 
 // checkPure reports each package that the layer domain imports, but those that only compute: neither Orbel, nor a
 // library, nor another layer.
-func (w *walker) checkPure(file *ast.File) {
+func (w *walker) checkPure(at place, file *ast.File) {
 	for _, spec := range file.Imports {
-		if !isPure(pathOf(spec)) {
-			w.report(spec, "roles", pathOf(spec)+" is refused in the domain, which only uses itself and what computes")
+		if path := pathOf(spec); placeOf(path) != at && !isPure(path) {
+			w.report(spec, "roles", path+" is refused in the domain, which only uses itself and what computes")
 		}
 	}
 }
 
-// isPure tells whether a domain may use the package.
+// isPure tells whether any domain may use the package.
 func isPure(path string) bool {
 	root, _, _ := strings.Cut(path, "/")
 
@@ -82,7 +85,9 @@ func (at place) uses(to place) bool {
 		return to.layer != "http" && to.layer != "infrastructure"
 	}
 
-	return at.layer == "" || slices.Contains(lowerLayers[at.layer], to.layer)
+	lower, isLayer := lowerLayers[at.layer]
+
+	return !isLayer || at.layer == to.layer || slices.Contains(lower, to.layer)
 }
 
 // reach says what a file uses instead of a place that it may not import.

@@ -42,6 +42,10 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   success in the OpenAPI document, which now has `If-Match`, `412`, `428`, `ETag` and `Location` by itself.
 - `app.Problems(orbel.ProblemOf[*domain.ClosedError](409))` answers the errors of a domain that imports nothing of Orbel,
   and `WithType` gives them a `type` and a `title` (RFC 9457), as `problem.Error.WithType` does to a problem.
+  `orbel.ProblemIs(domain.ErrClosed, 409)` answers one error, even wrapped with `%w`, whose message alone is shown.
+  `ProblemOf[error]`, which would show every internal error, stops the start.
+- `orbel make migration idempotency` writes the table that the Idempotent routes need, for the database of the project.
+  Without it, the API does not start: `GET /ready` answered `200` and each request `500`.
 - **Experimental:** `Route.Idempotent()` runs a `POST` or a `PATCH` once per `Idempotency-Key`, whose answer is kept in the
   transaction of its writes for `IDEMPOTENCY_LIFETIME` seconds, a day by default. A missing key answers `400`, a request
   that still runs `409`, a key that came with another request `422`; a `5xx` is never kept. `orbel.WithActor` tells the
@@ -75,6 +79,13 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   answers `415`, and a body with a `Content-Encoding` too. A `PATCH` refused names its type in `Accept-Patch`.
 - A `401` without a challenge says `WWW-Authenticate: Bearer`, and a `405` without `Allow` is a `500`: the code forgot it.
 - The `ETag` that a handler gives in its `Response` stays.
+- A write that declares `.Precondition()` and whose handler never compares an `If-Match` that was sent answers a logged
+  `500`: it answered `200`, as if the version had been checked. What the handler already wrote stays, unless the route is
+  Idempotent: the test of the route finds the mistake.
+- `orbel migrate` and `orbel migrate status` read the settings alone, and run before the API can start.
+- **Breaking:** `orbel check` holds the folders under a layer to the role of the layer, `domain/values` to that of
+  `domain`, and refuses a package with those under it: `net`, `os` and all of Orbel in a use case, `problem` in a service
+  or in the infrastructure, `database/sql/driver` in a model. A layer imports no other folder of its domain.
 - **Breaking:** SQLite is the default storage, in `storage/database.sqlite`.
 - **Breaking:** an integer of a path says so, `{id:int}`; `{id}` is a text and `{key:uuid}` a UUID.
 - **Breaking:** `If-Match` is checked by the table on the row it holds, with `orbel.Precondition`, on a route that
@@ -105,7 +116,7 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 
 ### Fixed
 
-- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
+- An empty text in a body, JSON or a form, is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
   stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
   query string, `?name=` is still no value. `orbel make api` gives `min=1` to a required text without a `minLength`, and
   the test that `orbel make resource` writes tries an empty text.

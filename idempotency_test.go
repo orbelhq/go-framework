@@ -6,14 +6,16 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/database"
 	"github.com/orbelhq/go-framework/v2/orbeltest"
 	"github.com/orbelhq/go-framework/v2/store"
 )
 
-// createKeys is the migration that Route.Idempotent documents.
+// createKeys is the migration that orbel make migration idempotency writes, without its index.
 const createKeys = "CREATE TABLE idempotency_keys (id VARCHAR(64) PRIMARY KEY, fingerprint VARCHAR(64) NOT NULL, " +
 	"owner VARCHAR(32) NOT NULL, response TEXT NOT NULL, expires_at BIGINT NOT NULL)"
 
@@ -64,10 +66,27 @@ func notes(t *testing.T, ends func(r *orbel.Request) (int, error)) (*orbeltest.C
 		app.Routes(orbel.Routes{
 			orbel.Post("/notes", write).Idempotent(), orbel.Patch("/notes", write).Idempotent(),
 		})
-	})
-	execute(t, client, "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)", createKeys)
+	}, withTables(t, "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)", createKeys))
 
 	return client, func() [2]int { return [2]int{count(t, client, "notes"), count(t, client, "idempotency_keys")} }
+}
+
+// withTables creates tables before the API starts, as orbel migrate does.
+func withTables(t *testing.T, statements ...string) func(cfg *orbel.Config) {
+	t.Helper()
+
+	return func(cfg *orbel.Config) {
+		db, err := database.OpenForMigrations(t.Context(), cfg.DatabaseURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := db.ExecContext(t.Context(), strings.Join(statements, ";")); err != nil {
+			t.Fatal(err)
+		}
+
+		_ = db.Close()
+	}
 }
 
 func execute(t *testing.T, client *orbeltest.Client, statements ...string) {
@@ -237,6 +256,13 @@ func TestARouteWhoseKeyNoClientSendsStopsTheStart(t *testing.T) {
 	} {
 		holdsAll(t, refusal(t, func(app *orbel.App) { app.Routes(orbel.Routes{route}) }), part)
 	}
+}
+
+func TestAnIdempotentRouteWithoutItsTableStopsTheStart(t *testing.T) {
+	got := refusal(t, func(app *orbel.App) { app.Routes(orbel.Routes{orbel.Post("/notes", noNote).Idempotent()}) })
+
+	holdsAll(t, got, "orbel: POST /notes is Idempotent and needs the table idempotency_keys",
+		"orbel make migration idempotency writes and orbel migrate creates", "no such table")
 }
 
 func noNote(*orbel.Request, orbel.None) (orbel.None, error) { return orbel.None{}, nil }

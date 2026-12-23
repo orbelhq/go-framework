@@ -5,7 +5,10 @@ import (
 	"testing"
 )
 
-const store = "github.com/orbelhq/go-framework/v2/store"
+const (
+	module = "github.com/orbelhq/go-framework/v2"
+	store  = module + "/store"
+)
 
 // importing is a file of a package that imports these paths from its line 4, then holds the code.
 func importing(name, code string, paths ...string) string {
@@ -25,16 +28,37 @@ var layeredFiles = map[string][]string{
 		"6:2: os is refused in the domain, which only uses itself and what computes (roles)",
 		"7:2: shop/internal/orders/http is refused in the domain, which only uses itself and what computes (roles)",
 	},
+	"internal/orders/domain/totals.go": {importing("domain", "", "shop/internal/orders/domain/values")},
+	"internal/orders/domain/values/money.go": {
+		importing("values", "", "database/sql", "math", "net/http", "shop/internal/orders/domain/values/currency",
+			"shop/internal/billing/domain/values"),
+		"4:2: database/sql is refused in the domain, which only uses itself and what computes (roles)",
+		"6:2: net/http is refused in the domain, which only uses itself and what computes (roles)",
+		"8:2: shop/internal/billing/domain/values is refused in the domain, which only uses itself and what computes (roles)",
+	},
+	"internal/orders/application/refund/refund.go": {
+		importing("refund", "", module+"/cache", module+"/problem", "net/http/httputil", "net/url", "os", "os/exec",
+			"shop/internal/orders/application", "shop/internal/orders/domain/values", "strings"),
+		"4:2: " + module + "/cache is refused in a use case (roles)",
+		"5:2: " + module + "/problem is refused in a use case (roles)",
+		"6:2: net/http/httputil is refused in a use case (roles)", "7:2: net/url is refused in a use case (roles)",
+		"8:2: os is refused in a use case (roles)", "9:2: os/exec is refused in a use case (roles)",
+	},
 	"internal/orders/application/pay.go": {
 		importing("application", "", store, "shop/internal/orders/domain", "shop/internal/orders/infrastructure",
-			"shop/internal/billing/application", "shop/internal/billing/http"),
+			"shop/internal/billing/application", "shop/internal/billing/http", "shop/internal/orders/shared"),
 		"4:2: github.com/orbelhq/go-framework/v2/store is refused in a use case (roles)",
 		"6:2: shop/internal/orders/infrastructure is refused here: this layer uses domain only (roles)",
 		"8:2: shop/internal/billing/http is refused here: call the service or a use case of that domain (roles)",
+		"9:2: shop/internal/orders/shared is refused here: this layer uses domain only (roles)",
+	},
+	"internal/teams/clients/slack.go": {
+		importing("clients", "", "net/http", "shop/internal/teams"),
 	},
 	"internal/orders/infrastructure/orders.go": {
-		importing("infrastructure", "", store, "shop/internal/orders/http"),
+		importing("infrastructure", "", store, "shop/internal/orders/http", module+"/cache", module+"/problem", "net/http"),
 		"5:2: shop/internal/orders/http is refused here: this layer uses domain and application only (roles)",
+		"7:2: " + module + "/problem is refused in the infrastructure (roles)",
 	},
 	"internal/orders/http/handler.go": {
 		importing("http", "", "database/sql", "shop/internal/orders"),

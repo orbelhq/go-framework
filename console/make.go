@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	orbel "github.com/orbelhq/go-framework/v2"
 	"github.com/orbelhq/go-framework/v2/database"
 )
 
@@ -82,12 +81,12 @@ func (c *cli) makeResource(wanted resource) ([]string, error) {
 
 // projectDialect is the dialect of the database of the project.
 func projectDialect() (database.Dialect, error) {
-	cfg, err := orbel.LoadConfig(".env")
+	url, err := databaseURL()
 	if err != nil {
 		return nil, err
 	}
 
-	return database.DialectOf(cfg.DatabaseURL)
+	return database.DialectOf(url)
 }
 
 // plan is the code of the files of a resource that the project does not have, then of the file of its routes.
