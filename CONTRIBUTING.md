@@ -10,7 +10,7 @@ You need no access to the organization: work on your own fork.
 # 1. Fork orbelhq/go-framework on GitHub, then:
 git clone https://github.com/<you>/go-framework.git && cd go-framework
 git remote add upstream https://github.com/orbelhq/go-framework.git
-git switch -c fix/route-slug upstream/1.x   # one branch per change, from the default branch
+git switch -c fix/route-slug upstream/1.x   # one branch per change, from the branch of Orbel 1
 
 # 2. Install the git hooks once, work, then check
 make hooks
