@@ -7,10 +7,11 @@ import (
 	"testing"
 )
 
-// The pragmas that a SQLite source has unless its URL sets them.
+// The pragmas and the lock of the transactions that a SQLite source has unless its URL sets them.
 const (
-	busy     = "_pragma=busy_timeout(5000)"
-	defaults = busy + "&_pragma=foreign_keys(1)"
+	immediate = "&_txlock=immediate"
+	busy      = "_pragma=busy_timeout(5000)"
+	defaults  = busy + "&_pragma=foreign_keys(1)" + immediate
 )
 
 // sources are URLs and the source that the driver gets from each.
@@ -18,11 +19,13 @@ var sources = [][2]string{
 	{"sqlite:storage/database.sqlite", "storage/database.sqlite?" + defaults},
 	{"sqlite:/var/lib/shop.sqlite", "/var/lib/shop.sqlite?" + defaults},
 	{"sqlite:///var/lib/shop.sqlite", "/var/lib/shop.sqlite?" + defaults},
-	{"sqlite:shop.sqlite?_pragma=foreign_keys(0)", "shop.sqlite?_pragma=foreign_keys(0)&" + busy},
-	{"sqlite:shop.sqlite?_pragma=FOREIGN_KEYS%20=%200", "shop.sqlite?_pragma=FOREIGN_KEYS%20=%200&" + busy},
+	{"sqlite:shop.sqlite?_pragma=foreign_keys(0)", "shop.sqlite?_pragma=foreign_keys(0)&" + busy + immediate},
+	{"sqlite:shop.sqlite?_pragma=FOREIGN_KEYS%20=%200", "shop.sqlite?_pragma=FOREIGN_KEYS%20=%200&" + busy + immediate},
 	{"sqlite:shop.sqlite?_pragma=foreign_keys", "shop.sqlite?_pragma=foreign_keys&" + defaults},
-	{"sqlite:shop.sqlite?_pragma=main.foreign_keys(0)", "shop.sqlite?_pragma=main.foreign_keys(0)&" + busy},
-	{"sqlite:shop.sqlite?_pragma=busy_timeout(100)", "shop.sqlite?_pragma=busy_timeout(100)&_pragma=foreign_keys(1)"},
+	{"sqlite:shop.sqlite?_pragma=main.foreign_keys(0)", "shop.sqlite?_pragma=main.foreign_keys(0)&" + busy + immediate},
+	{"sqlite:shop.sqlite?_pragma=busy_timeout(100)", "shop.sqlite?_pragma=busy_timeout(100)&_pragma=foreign_keys(1)" +
+		immediate},
+	{"sqlite:shop.sqlite?_txlock=deferred", "shop.sqlite?_txlock=deferred&" + busy + "&_pragma=foreign_keys(1)"},
 	{"sqlite:shop.sqlite?mode=ro", "shop.sqlite?mode=ro&" + defaults},
 	{"postgres://ada@db:5432/shop", "postgres://ada@db:5432/shop"},
 	{"mysql://ada@db/shop?tls=true", "ada@tcp(db:3306)/shop?multiStatements=false&parseTime=true&tls=true"},

@@ -7,9 +7,9 @@ import (
 	"slices"
 )
 
-// uniqueColumns are the columns that the unique rule checks, guarded by the lock of the storage. A column is known
-// from the first check of its rule in the process, which comes before the first write that the rule lets through: a
-// write made before it, such as a seed, is not refused.
+// uniqueColumns are the columns that the unique rule checks, guarded by the lock of the storage, or of its transaction.
+// A column is known from the first check of its rule in the process, which comes before the first write that the rule
+// lets through: a write made before it, such as a seed, is not refused.
 type uniqueColumns map[uniqueColumn]bool
 
 // uniqueColumn is a column of a JSON file.
@@ -19,13 +19,16 @@ type uniqueColumn struct {
 
 // Unique tells whether no other row than id holds the value in the column, and keeps the column unique from then on.
 func (t jsonTable) Unique(ctx context.Context, column string, value any, id int) (bool, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
+	defer t.hold(ctx)()
+
+	rows, err := t.read(ctx)
+	if err != nil {
+		return false, err
+	}
 
 	t.unique[uniqueColumn{t.name, column}] = true
-	rows, err := t.read(ctx)
 
-	return !anyRowHolds(rows, column, value, id), err
+	return !anyRowHolds(rows, column, value, id), nil
 }
 
 // conflictOf is ErrConflict when another row than id holds a value of a unique column that the values write.

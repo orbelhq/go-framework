@@ -71,6 +71,9 @@ func (postgres) Quote(identifier string) string { return doubleQuoted(identifier
 func (postgres) ReturnsID() bool                { return true }
 func (postgres) CommitsDDL() bool               { return false }
 
+// LockClause locks the rows that a SELECT reads until the end of the transaction, for store.Table.Lock.
+func (postgres) LockClause() string { return " FOR UPDATE" }
+
 // IDParameter reads the id as a BIGINT, so that an id too large for an INTEGER column, such as /users/9999999999,
 // finds no row instead of failing.
 func (postgres) IDParameter(placeholder string) string { return "CAST(" + placeholder + " AS BIGINT)" }
@@ -93,6 +96,9 @@ func (mysql) Quote(identifier string) string        { return "`" + identifier + 
 func (mysql) IDParameter(placeholder string) string { return placeholder }
 func (mysql) ReturnsID() bool                       { return false }
 func (mysql) CommitsDDL() bool                      { return true }
+
+// LockClause locks the rows that a SELECT reads until the end of the transaction, for store.Table.Lock.
+func (mysql) LockClause() string { return " FOR UPDATE" }
 
 func (mysql) IsConstraintViolation(err error) bool {
 	return mysqlConstraint.MatchString(err.Error())
