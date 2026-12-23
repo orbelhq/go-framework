@@ -10,64 +10,55 @@ import (
 	"net/url"
 	"slices"
 
-	"github.com/orbelhq/go-framework/internal/mcp"
-	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/v2/internal/mcp"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 )
 
-// toRequest is the HTTP request of a tool call: the path parameters in the path, the other arguments in the query
-// string of a GET or in the JSON body.
-func (t routeTools) toRequest(ctx context.Context, route *Route, arguments map[string]any) *http.Request {
-	params, rest := route.splitArguments(arguments)
+// requestOf is the HTTP request of a tool call: each argument in the path, in the query string or in the JSON body, as
+// the input of the route says.
+func (t routeTools) requestOf(ctx context.Context, route *Route, arguments map[string]any) *http.Request {
+	sent := route.sort(arguments)
 	request := t.request.Clone(ctx)
-	request.Method, request.URL, request.RequestURI = route.Method, route.target(params), ""
-	body := encodeArguments(request, route.rules, rest)
+	request.Method, request.RequestURI = route.Method, ""
+	request.URL = &url.URL{
+		Path:     pathOf(route.segments, func(name string) string { return sent.path[name] }),
+		RawPath:  pathOf(route.segments, func(name string) string { return url.PathEscape(sent.path[name]) }),
+		RawQuery: sent.query.Encode(),
+	}
+
+	// The arguments were decoded from JSON.
+	body, _ := json.Marshal(sent.body)
 	request.Body, request.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	setCallHeaders(request.Header)
 
 	return request
 }
 
-// splitArguments are the path parameters, as text, and the other arguments.
-func (route *Route) splitArguments(arguments map[string]any) (map[string]string, map[string]any) {
-	rest, params := maps.Clone(arguments), maps.Clone(arguments)
-	maps.DeleteFunc(rest, func(name string, _ any) bool { return route.hasParameter(name) })
-	maps.DeleteFunc(params, func(name string, _ any) bool { return !route.hasParameter(name) })
-	texts := make(map[string]string, len(params))
-
-	for name, value := range params {
-		texts[name] = toText(value)
-	}
-
-	return texts, rest
+// sentArguments are the arguments of a tool call by the part of the request that carries them.
+type sentArguments struct {
+	path  map[string]string
+	query url.Values
+	body  map[string]any
 }
 
-// target is the URL of the route with the path parameters, decoded in Path and escaped in RawPath.
-func (route *Route) target(params map[string]string) *url.URL {
-	return &url.URL{
-		Path:    route.path(func(name string) string { return params[name] }),
-		RawPath: route.path(func(name string) string { return url.PathEscape(params[name]) }),
-	}
-}
+// sort gives each argument to a part of the request: the path and the query take those that the route names, and the
+// body the others, whose route judges them.
+func (route *Route) sort(arguments map[string]any) sentArguments {
+	sent := sentArguments{path: map[string]string{}, query: url.Values{}, body: map[string]any{}}
+	maps.Copy(sent.body, arguments)
 
-// encodeArguments puts the arguments in the query string of a GET, and returns the JSON body of another method.
-func encodeArguments(request *http.Request, rules validation.Rules, arguments map[string]any) []byte {
-	if request.Method == http.MethodGet {
-		request.URL.RawQuery = encodeQuery(rules, arguments)
-
-		return []byte{}
+	for _, parameter := range parametersOf(route.segments) {
+		sent.path[parameter.name] = toText(arguments[parameter.name])
+		delete(sent.body, parameter.name)
 	}
 
-	if len(arguments) == 0 {
-		return []byte{}
+	for _, name := range route.queryNames() {
+		field, _ := route.input.query.rules.Field(name)
+		sent.query[name] = queryTexts(field, arguments[name])
+		delete(sent.body, name)
 	}
 
-	body, _ := json.Marshal(arguments)
-
-	return body
-}
-
-func (route *Route) hasParameter(name string) bool {
-	return slices.ContainsFunc(route.parameters, func(parameter parameter) bool { return parameter.name == name })
+	return sent
 }
 
 // messageHeaders are the headers of the /mcp request that describe its own message or condition its own answer
@@ -85,17 +76,6 @@ func setCallHeaders(header http.Header) {
 	}
 
 	header.Set("Content-Type", "application/json")
-}
-
-func encodeQuery(rules validation.Rules, arguments map[string]any) string {
-	query := url.Values{}
-
-	for name, value := range arguments {
-		field, _ := rules.Field(name)
-		query[name] = queryTexts(field, value)
-	}
-
-	return query.Encode()
 }
 
 // queryTexts are the values of an argument in a query string: none for null, which a query string cannot hold, one
@@ -132,7 +112,12 @@ func elementTexts(elements []any) []string {
 	return texts
 }
 
+// toText is the value as a path or a query string writes it, empty for null.
 func toText(value any) string {
+	if value == nil {
+		return ""
+	}
+
 	if text, ok := value.(string); ok {
 		return text
 	}
@@ -147,10 +132,6 @@ type responseBuffer struct {
 	header http.Header
 	status int
 	body   bytes.Buffer
-}
-
-func newResponseBuffer() *responseBuffer {
-	return &responseBuffer{header: http.Header{}, status: http.StatusOK}
 }
 
 func (b *responseBuffer) Header() http.Header { return b.header }

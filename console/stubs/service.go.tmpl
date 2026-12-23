@@ -1,46 +1,48 @@
-// Package application is the use cases of the {{.Plural}}. It knows nothing of HTTP.
-package application
+// Package {{.Package}} is the domain of the {{.Many}}: routes, use cases and model.
+package {{.Package}}
 
 import (
 	"context"
 
-	"github.com/orbelhq/go-framework/store"
-
-	"{{.Module}}/internal/{{.Package}}/domain"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
-// Service holds the use cases of the {{.Plural}}, one per method.
-// An unknown id is a *store.NotFoundError, which the API answers with 404.
+// Service reads and changes the {{.Many}}. Every other domain goes through it.
+// An unknown id is a *domain.NotFoundError, which the API answers with 404.
 type Service struct {
-	table *store.Table[domain.{{.Name}}]
+	table *store.Table[{{.Model}}]
 }
 
-// NewService reads and changes the {{.Plural}} of the table.
-func NewService(table *store.Table[domain.{{.Name}}]) *Service {
-	return &Service{table: table}
+// NewService reads and changes the {{.Many}} of the storage.
+func NewService(storage *store.Storage) *Service {
+	return &Service{table: store.NewTable[{{.Model}}](storage)}
 }
 
-// List is a page of the {{.Plural}}.
-func (s *Service) List(ctx context.Context, page store.PageRequest) (store.Page[domain.{{.Name}}], error) {
-	return s.table.Paginate(ctx, page, nil)
+// List is a page of the {{.Many}}.
+func (s *Service) List(
+	ctx context.Context, page store.PageRequest, in ListParams,
+) (store.Page[{{.Model}}], error) {
+	return s.table.Paginate(ctx, page, nil, store.SortBy(in.Sort))
 }
 
-// Find is the {{.Singular}} of the id.
-func (s *Service) Find(ctx context.Context, id int) (domain.{{.Name}}, error) {
+// Find is {{.One}}, by its id.
+func (s *Service) Find(ctx context.Context, id int) ({{.Model}}, error) {
 	return s.table.Find(ctx, id)
 }
 
-// Create stores {{.A}} made of the params.
-func (s *Service) Create(ctx context.Context, params CreateParams) (domain.{{.Name}}, error) {
-	return s.table.Create(ctx, params)
+// Create stores {{.One}}.
+func (s *Service) Create(ctx context.Context, in CreateParams) ({{.Model}}, error) {
+	return s.table.Create(ctx, in)
 }
 
-// Update changes the fields of the {{.Singular}} that the params hold.
-func (s *Service) Update(ctx context.Context, id int, params UpdateParams) (domain.{{.Name}}, error) {
-	return s.table.Update(ctx, id, params)
+// Update changes the fields given, once the checks accept what is stored.
+func (s *Service) Update(
+	ctx context.Context, in UpdateParams, checks ...store.Check[{{.Model}}],
+) ({{.Model}}, error) {
+	return s.table.Update(ctx, in.ID, in, checks...)
 }
 
-// Delete deletes the {{.Singular}} of the id.
-func (s *Service) Delete(ctx context.Context, id int) error {
-	return s.table.Delete(ctx, id)
+// Delete deletes the row, once the checks accept what is stored.
+func (s *Service) Delete(ctx context.Context, id int, checks ...store.Check[{{.Model}}]) error {
+	return s.table.Delete(ctx, id, checks...)
 }

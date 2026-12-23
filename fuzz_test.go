@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
+	orbel "github.com/orbelhq/go-framework/v2"
 )
 
 // FuzzABodyNeverAnswers500 sends any body to a route with an input: the API answers it, or refuses it with a 4xx,
@@ -17,10 +17,12 @@ func FuzzABodyNeverAnswers500(f *testing.F) {
 		f.Add(seed)
 	}
 
-	app := isolated(f)
+	app := built(f, api)
 
 	f.Fuzz(func(t *testing.T, body string) {
-		if recorder := postJSON(t, app, "/v1/users", body); recorder.Code >= http.StatusInternalServerError {
+		recorder := httptest.NewRecorder()
+
+		if app.ServeHTTP(recorder, rawJSON(t, "/v1/users", body)); recorder.Code >= http.StatusInternalServerError {
 			t.Errorf("POST %q = %d %s", body, recorder.Code, recorder.Body)
 		}
 	})
@@ -33,7 +35,7 @@ func FuzzConditionalHeadersNeverAnswer500(f *testing.F) {
 		f.Add(seed[0], seed[1])
 	}
 
-	app := isolated(f)
+	app := built(f, api)
 
 	f.Fuzz(func(t *testing.T, ifMatch, ifNoneMatch string) {
 		for _, method := range []string{http.MethodGet, http.MethodPatch} {
@@ -58,15 +60,4 @@ func (p preconditions) neverFail(t *testing.T, app *orbel.App, method string) {
 	if app.ServeHTTP(recorder, request); recorder.Code >= http.StatusInternalServerError {
 		t.Errorf("%s with %q, %q = %d %s", method, p.ifMatch, p.ifNoneMatch, recorder.Code, recorder.Body)
 	}
-}
-
-// isolated is the API of the tests, with its tables, uploads and cache in folders of the fuzz test.
-func isolated(f *testing.F) *orbel.App {
-	f.Helper()
-
-	for _, name := range []string{"STORAGE_PATH", "UPLOAD_PATH", "CACHE_PATH"} {
-		f.Setenv(name, f.TempDir())
-	}
-
-	return built(f, api)
 }

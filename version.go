@@ -1,0 +1,130 @@
+package orbel
+
+import (
+	"cmp"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	// versionPrefix is the start of a path that names its version: /v1 or /v2/users.
+	versionPrefix = regexp.MustCompile(`^/v[0-9]+(/|$)`)
+	// versionNumber is the value of an Accept-Version header: 1 or v1.
+	versionNumber = regexp.MustCompile(`^v?([0-9]+)$`)
+)
+
+// version is a version of the API: when it was deprecated, and when it stops answering, zero when it does not.
+type version struct {
+	since  time.Time
+	sunset time.Time
+}
+
+// Version mounts the routes of version n under /v{n}, with one line per domain:
+//
+//	app.Version(1, users.Routes(app), products.Routes(app))
+func (a *App) Version(n int, domains ...Routes) {
+	a.mustDeclare("Version")
+
+	if n < 1 || a.versions[n] != nil {
+		a.refuse("the version %d is below 1 or declared twice", n)
+	}
+
+	a.versions[n] = &version{}
+
+	for _, routes := range domains {
+		for _, route := range routes.mount(scope{version: n, prefix: "/v" + strconv.Itoa(n)}) {
+			a.add(route)
+		}
+	}
+}
+
+// Deprecate announces that a version is deprecated since a date, and when it stops answering; a zero sunset means not
+// decided yet:
+//
+//	app.Deprecate(1, time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC))
+//
+// Every answer of its routes then carries the Deprecation header (RFC 9745) and the Sunset header (RFC 8594).
+func (a *App) Deprecate(n int, since, sunset time.Time) {
+	a.mustDeclare("Deprecate")
+
+	declared := a.versions[n]
+	if declared == nil {
+		a.refuse("the version %d is deprecated before it is declared", n)
+
+		return
+	}
+
+	if !sunset.IsZero() && sunset.Before(since) {
+		a.refuse("the version %d stops before it is deprecated", n)
+	}
+
+	*declared = version{since: since, sunset: sunset}
+}
+
+// announce adds the Deprecation and Sunset headers of a deprecated version.
+func (v version) announce(header http.Header) {
+	if !v.since.IsZero() {
+		header.Set("Deprecation", "@"+strconv.FormatInt(v.since.Unix(), 10))
+	}
+
+	if !v.sunset.IsZero() {
+		header.Set("Sunset", v.sunset.UTC().Format(http.TimeFormat))
+	}
+}
+
+// add checks a mounted route and adds it to the tree: what is wrong with it stops the start.
+func (a *App) add(route *Route) {
+	err := route.prepare()
+	err = cmp.Or(err, a.tree.insert(route))
+
+	if err != nil {
+		a.refuse("%s: %w", route, err)
+	}
+
+	route.chain = wrap(a.handle(route), route.guards.middlewares)
+	a.routes = append(a.routes, route)
+	a.addTool(route)
+}
+
+// prepare reads the path of a mounted route and checks the types of its handler against it.
+func (route *Route) prepare() error {
+	segments, err := readPath(route.Path)
+	route.segments = segments
+
+	return cmp.Or(err, route.input.check(route), route.output.err)
+}
+
+// canonical is the request on the path that the router matches: without a slash at the end, and with the version of
+// Accept-Version in front when no route has the path as it was sent. The middlewares and the handler read that path.
+func (a *App) canonical(r *http.Request) *http.Request {
+	path := strings.TrimSuffix(r.URL.EscapedPath(), "/")
+
+	if chosen := versionNumber.FindStringSubmatch(r.Header.Get("Accept-Version")); chosen != nil && a.lacks(path) {
+		path = "/v" + chosen[1] + path
+	}
+
+	if path == r.URL.EscapedPath() || path == "" {
+		return r
+	}
+
+	return onPath(r, path)
+}
+
+// lacks tells whether neither a route nor a version has the path.
+func (a *App) lacks(path string) bool {
+	return !versionPrefix.MatchString(path) && !a.servesMCP(path)
+}
+
+// onPath is a shallow copy of the request on another path, as http.StripPrefix makes: Clone would copy the headers too.
+func onPath(r *http.Request, escaped string) *http.Request {
+	moved, target := *r, *r.URL
+	target.Path, _ = url.PathUnescape(escaped)
+	target.RawPath = escaped
+	moved.URL = &target
+
+	return &moved
+}

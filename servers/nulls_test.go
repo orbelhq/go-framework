@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // seated is a filter on the seat, null when it is nil, and on the name when there is one.
@@ -25,11 +25,18 @@ func seats(t *testing.T) *store.Table[Product] {
 	return products
 }
 
-// idsOf are the ids of the products that the filter finds, in the order of the sort.
-func idsOf(t *testing.T, products *store.Table[Product], filter any, sort string) []int {
+// selection is a filter and a sort.
+type selection struct {
+	filter any
+	sort   string
+}
+
+// idsOf are the ids of the products that the selection finds.
+func idsOf(t *testing.T, products *store.Table[Product], chosen selection) []int {
 	t.Helper()
 
-	page, err := products.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 10}, filter, store.SortBy(sort))
+	page, err := products.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 10}, chosen.filter,
+		store.SortBy(chosen.sort))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,9 +52,9 @@ func idsOf(t *testing.T, products *store.Table[Product], filter any, sort string
 func TestANilFilterFindsTheRowsWithoutAValue(t *testing.T) {
 	products := seats(t)
 	got := [][]int{
-		idsOf(t, products, seated{}, "id"),
-		idsOf(t, products, seated{Name: "c"}, "id"),
-		idsOf(t, products, seated{Name: "b", Seat: new("B2")}, "id"),
+		idsOf(t, products, selection{seated{}, "id"}),
+		idsOf(t, products, selection{seated{Name: "c"}, "id"}),
+		idsOf(t, products, selection{seated{Name: "b", Seat: new("B2")}, "id"}),
 	}
 
 	if want := [][]int{{1, 3}, {3}, {2}}; !reflect.DeepEqual(got, want) {
@@ -57,7 +64,7 @@ func TestANilFilterFindsTheRowsWithoutAValue(t *testing.T) {
 
 func TestTheRowsWithoutAValueComeWhereTheirDatabasePutsThem(t *testing.T) {
 	products := seats(t)
-	got := [][]int{idsOf(t, products, nil, "seat"), idsOf(t, products, nil, "-seat")}
+	got := [][]int{idsOf(t, products, selection{nil, "seat"}), idsOf(t, products, selection{nil, "-seat"})}
 	want := [][]int{{1, 3, 2}, {2, 1, 3}}
 
 	if strings.HasPrefix(os.Getenv("DATABASE_URL"), "postgres") {

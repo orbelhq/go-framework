@@ -1,0 +1,120 @@
+{
+    "openapi": "3.1.0",
+    "paths": {
+        "/v1/product-lines": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/Product"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/orders": {
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "email"
+                                ],
+                                "properties": {
+                                    "email": {
+                                        "type": "string",
+                                        "format": "email"
+                                    },
+                                    "due": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date-time"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "Product": {
+                "required": [
+                    "name",
+                    "kind"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 80
+                    },
+                    "price": {
+                        "type": "number",
+                        "minimum": 2
+                    },
+                    "stock": {
+                        "type": "integer",
+                        "maximum": 0
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": [
+                            "draft",
+                            "live"
+                        ]
+                    },
+                    "rank": {
+                        "type": "integer",
+                        "enum": [
+                            3,
+                            4
+                        ]
+                    },
+                    "site": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uri"
+                    },
+                    "labels": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "maxItems": 3
+                    },
+                    "active": {
+                        "type": "boolean"
+                    },
+                    "day": {
+                        "type": "string",
+                        "format": "date"
+                    },
+                    "uid": {
+                        "anyOf": [
+                            {
+                                "type": "string",
+                                "format": "uuid"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    }
+}

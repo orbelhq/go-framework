@@ -19,16 +19,6 @@ var compressible = regexp.MustCompile(`(?i)^(application/([a-z0-9.-]+\+)?json|te
 // gzipWriters keeps the writers of past responses: each one holds hundreds of KB of state.
 var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
 
-// writeBody writes the status and the body, gzipped when the client takes it.
-func writeBody(w http.ResponseWriter, r *http.Request, status int, content []byte) {
-	if negotiateGzip(w.Header(), r, len(content)) {
-		content = compress(w.Header(), content)
-	}
-
-	w.WriteHeader(status)
-	_, _ = w.Write(content)
-}
-
 // negotiateGzip tells whether to gzip a body of that size for the client. A body that could be gzipped depends on
 // Accept-Encoding, so Vary names it.
 func negotiateGzip(header http.Header, r *http.Request, size int) bool {

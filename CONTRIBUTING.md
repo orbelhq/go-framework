@@ -16,7 +16,7 @@ git switch -c fix/route-slug upstream/1.x   # one branch per change, from the de
 make hooks
 make check
 
-# 3. One commit, then open the pull request against 1.x
+# 3. One commit, then open the pull request against 1.x, or main for a breaking change
 git commit -s -m "fix(router): accept dashes in slug parameters"
 git push -u origin fix/route-slug
 ```
@@ -28,7 +28,7 @@ Keep your branch up to date with `git fetch upstream && git rebase upstream/1.x`
 
 - Read [ARCHITECTURE.md](ARCHITECTURE.md): it shows where each feature lives and how to extend it.
 - Bug: open an issue with a failing example, or send a pull request with a failing test and its fix.
-- New feature: open an issue titled `RFC: ...` first. Orbel behaves the same in PHP, Go and Rust, so describe how
+- New feature: open an issue titled `RFC: ...` first. Orbel behaves the same in PHP, Go, Node.js and Rust, so describe how
   the feature reads in each language.
 
 ## Definition of done

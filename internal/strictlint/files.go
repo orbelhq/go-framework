@@ -147,13 +147,17 @@ var fileRules = []fileRule{
 		"the prefix or suffix of its name"},
 	{onOlderGo, "build", "a build constraint on a version of Go checks the file as that version of the language: " +
 		"drop it"},
-	{generated, "directive", "a generated file is not linted: generate code that holds the limits, or keep it in a " +
-		"published module that the project requires"},
+	{looksGenerated, "directive", "a linter takes the file for a generated one and skips it: write the line that marks " +
+		"generated code before the package clause, or leave it out"},
 	{usesC, "build", "code in C, which no step checks: write it in Go"},
 }
 
-// findingsOf are the findings of the file, in the order of its source.
+// findingsOf are the findings of the file, in the order of its source; none for a file that a tool generated.
 func (d *dirWalker) findingsOf(file goFile) []Finding {
+	if ast.IsGenerated(file.syntax) {
+		return nil
+	}
+
 	found := slices.Concat(d.fileFindings(file), CheckFile(d.files, file.syntax))
 	slices.SortStableFunc(found, byPosition)
 
@@ -191,9 +195,9 @@ func leftOut(file goFile) bool {
 // generatedLine is a line that marks a file as generated, for the linters that read every line of the source.
 var generatedLine = regexp.MustCompile(`(?m)^// (Code generated (.* )?DO NOT EDIT\.|Created by cgo - DO NOT EDIT)\r?$`)
 
-// generated tells whether a linter skips the file as generated: a marking line anywhere in its source, or a first
-// comment that speaks of generated code.
-func generated(file goFile) bool {
+// looksGenerated tells whether a linter skips as generated a file that the go command does not take for one: a marking
+// line elsewhere in its source, or a first comment that speaks of generated code.
+func looksGenerated(file goFile) bool {
 	return generatedLine.Match(file.source) || speaksOfGeneratedCode(file.syntax.Comments)
 }
 

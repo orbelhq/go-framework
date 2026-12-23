@@ -1,139 +1,80 @@
 package console_test
 
 import (
-	"bytes"
 	"reflect"
 	"testing"
-
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/console"
-	"github.com/orbelhq/go-framework/orbeltest"
 )
 
-func show(*orbel.Request, query) (any, error) { return nil, nil }
-
-// query is the input of the route of the tests.
-type query struct {
-	Name string `json:"name"`
-}
-
-func app(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/users/{id}", show).Summary("Show a user")
-	})
-
-	return app, nil
-}
-
-func run(t *testing.T, args []string, runner console.Runner) (string, int) {
-	t.Helper()
-
-	return runOn(t, built(t, app), args, runner)
-}
-
-// runOn runs the command on the API.
-func runOn(t *testing.T, api *orbel.App, args []string, runner console.Runner) (string, int) {
-	t.Helper()
-
-	var out bytes.Buffer
-
-	code := console.New(api, args).WithOutput(&out).WithRunner(runner).Run(t.Context())
-
-	return out.String(), code
-}
-
 func TestRoutesListsTheRoutes(t *testing.T) {
-	out, code := run(t, []string{"routes", "-json"}, nil)
+	emptyFolder(t)
+	command("routes").passes(t, "^METHOD  PATH       VERSION  HANDLER            SUMMARY\n"+
+		"GET     /v1/users  1        console_test.show  List the users\n$")
 
-	var result struct {
+	var printed struct {
 		Routes []map[string]any `json:"routes"`
 	}
 
-	decode(t, out, &result)
+	command("routes --json").run(t).decode(t, &printed)
 
-	route := result.Routes[0]
-	if got := []any{code, route["path"], route["handler"], route["summary"]}; !reflect.DeepEqual(got,
-		[]any{0, "/v1/users/{id}", "console_test.show", "Show a user"}) {
-		t.Errorf("code, path, handler, summary = %v", got)
-	}
-
-	expect(t, []string{"routes"}, nil, 0, "GET     /v1/users/{id}")
-}
-
-func TestListAndUnknownCommands(t *testing.T) {
-	expect(t, nil, nil, 0, "routes")
-	expect(t, []string{"list", "-json"}, nil, 0, `^{"version":"`, `"commands":[{"name":`)
-	expect(t, []string{"nope"}, nil, 2)
-}
-
-func TestOpenAPIPrintsTheDocument(t *testing.T) {
-	out, code := run(t, []string{"openapi"}, nil)
-
-	var document map[string]any
-
-	decode(t, out, &document)
-
-	if code != 0 || document["openapi"] != "3.1.0" {
-		t.Errorf("openapi = %d %s", code, out)
+	if want := []map[string]any{{
+		"method": "GET", "path": "/v1/users", "version": 1.0, "handler": "console_test.show",
+		"summary": "List the users", "rules": map[string]any{"name": "string"},
+	}}; !reflect.DeepEqual(printed.Routes, want) {
+		t.Errorf("routes = %v, want %v", printed.Routes, want)
 	}
 }
 
-func TestOpenAPIWritesTheDocument(t *testing.T) {
-	t.Chdir(t.TempDir())
-	expectOutput(t, []string{"openapi", "-output=openapi.json", "-json"}, 0, `{"written":"openapi.json"}`+"\n")
-	expectOutput(t, []string{"openapi", "-output=openapi.json"}, 0, "Written: openapi.json\n")
-	expect(t, []string{"openapi", "-output=missing/openapi.json"}, nil, 1)
-	expect(t, []string{"openapi", "-output=../openapi.json"}, nil, 1)
+func TestListShowsTheCommands(t *testing.T) {
+	emptyFolder(t)
+	command("").passes(t, "Orbel ", "  make resource ", "  version deprecate ")
+	command("list --json").passes(t, `{"version":"`, `"commands":[{"name":"about"`)
+}
+
+func TestAnUnknownCommandIsAUsageError(t *testing.T) {
+	emptyFolder(t)
+	command("nope").fails(t, 2, "^unknown command \"nope\": run orbel list\n$")
+	command("make").fails(t, 2, "unknown command")
+}
+
+func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
+	emptyFolder(t)
+	command("openapi").passes(t, `"openapi": "3.1.0"`, `"/v1/users"`)
+	command("openapi --output=openapi.json").passes(t, "^Written: openapi.json\n$")
+	holds(t, "openapi.json", `"/v1/users"`)
+	command("openapi --output=openapi.json --json").passes(t, `^{"written":"openapi.json"}`+"\n$")
+	command("openapi --output=missing/openapi.json").fails(t, 1, "missing/openapi.json")
+	command("openapi --output=../openapi.json").fails(t, 1, "../openapi.json")
 }
 
 func TestCacheClearEmptiesTheCache(t *testing.T) {
-	expectOutput(t, []string{"cache", "clear", "-json"}, 0, `{"cleared":true}`+"\n")
-	expectOutput(t, []string{"cache", "clear"}, 0, "Cache cleared.\n")
+	emptyFolder(t)
+	command("cache clear --json").passes(t, `^{"cleared":true}`+"\n$")
+	command("cache clear").passes(t, "^Cache cleared.\n$")
+	file(t, "storage/broken", "")
+	t.Setenv("CACHE_PATH", "storage/broken")
+	command("cache clear").fails(t, 1, "not a directory")
 }
 
-// built is the API of a builder, for a test, which stops on an error.
-func built(tb testing.TB, build func(cfg orbel.Config) (*orbel.App, error)) *orbel.App {
-	tb.Helper()
-
-	app, err := build(orbeltest.Config(tb))
-	if err != nil {
-		tb.Fatal(err)
-	}
-
-	return app
+func TestAFlagStandsAnywhere(t *testing.T) {
+	emptyFolder(t)
+	command("--json make migration create_a").passes(t, `"created":"database/migrations/0001_create_a.sql"`)
+	command("make migration --json create_b").passes(t, `"created":"database/migrations/0002_create_b.sql"`)
+	command("make migration create_c --json").passes(t, `"created":"database/migrations/0003_create_c.sql"`)
 }
 
 func TestACommandShowsItsFlagsWithH(t *testing.T) {
-	expect(t, []string{"openapi", "-h"}, nil, 0, "-output", "-json")
-}
-
-// streams runs the command and returns what it wrote to the output and to the error output.
-func streams(t *testing.T, args []string) (stdout, stderr string, code int) {
-	t.Helper()
-
-	var out, errs bytes.Buffer
-
-	console := console.New(built(t, app), args).WithOutput(&out)
-	console.SetErrors(&errs)
-	code = console.Run(t.Context())
-
-	return out.String(), errs.String(), code
-}
-
-func TestAnErrorGoesToTheErrorOutput(t *testing.T) {
-	t.Chdir(t.TempDir())
-	expectError(t, []string{"migrate"}, 1, "^no database")
-	expectError(t, []string{"nope"}, 2, `unknown command "nope"`)
-	expectError(t, []string{"openapi", "-nope"}, 2, "flag provided but not defined")
+	emptyFolder(t)
+	command("openapi -h").fails(t, 0, "-output", "-json")
+	command("openapi --nope").fails(t, 2, "flag provided but not defined: -nope")
 }
 
 func TestWithJSONAnErrorIsAJSONObject(t *testing.T) {
-	t.Chdir(t.TempDir())
-	expectJSONError(t, "migrate -json", 1)
-	expectJSONError(t, "make migration -json", 2)
+	emptyFolder(t)
+
+	got := command("make migration --json").run(t)
+	if got.code != 2 || got.errs != "" {
+		t.Errorf("make migration --json = %d, errors %q, want 2 and the output alone", got.code, got.errs)
+	}
+
+	got.prints(t, `^{"error":"usage: orbel make migration <name>, such as create_posts"}`+"\n$")
 }

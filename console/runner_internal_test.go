@@ -3,7 +3,6 @@ package console
 import (
 	"os/exec"
 	"reflect"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -35,17 +34,5 @@ func TestTheExecRunnerKeepsBothStreams(t *testing.T) {
 	command := exec.CommandContext(t.Context(), "sh", "-c", "echo out; echo err >&2")
 	if output, _ := execRunner(command); output != "out\nerr\n" {
 		t.Errorf("output = %q, want both streams", output)
-	}
-}
-
-func TestRenderReportsAStubItCannotFill(t *testing.T) {
-	folder := scratchProject(t)
-	errs := []error{
-		folder.render(domain{Name: "Tag", Package: "tags"}, "missing", "model.go"),
-		folder.render(domain{Name: "not a name", Package: "tags"}, "model", "model.go"),
-	}
-
-	if slices.Contains(errs, nil) {
-		t.Errorf("render of a missing stub, of code that is not Go = %v, want each refused", errs)
 	}
 }

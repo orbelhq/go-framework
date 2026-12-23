@@ -1,16 +1,26 @@
 package orbel
 
 import (
-	"errors"
 	"fmt"
-	"maps"
 	"net/http"
-	"runtime/debug"
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v2/store"
 )
+
+// Middleware wraps the handler of every route, the standard way: func(next http.Handler) http.Handler.
+type Middleware func(next http.Handler) http.Handler
+
+// wrap is the handler inside the middlewares, the first one outermost.
+func wrap(handler http.Handler, middlewares []Middleware) http.Handler {
+	for _, middleware := range slices.Backward(middlewares) {
+		handler = middleware(handler)
+	}
+
+	return handler
+}
 
 // ServeHTTP answers a request with an X-Request-Id: the entry points of the framework, such as GET /health, then
 // the middlewares and the route that matches the path and the method.
@@ -21,58 +31,15 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.access.ServeHTTP(w, r)
 }
 
-// panicError is a panic of a handler: its value reaches the client in debug, its stack only the log.
-type panicError struct {
-	value any
-	stack []byte
-}
-
-func (e *panicError) Error() string {
-	return fmt.Sprintf("panic: %v", e.value)
-}
-
-// recoverPanic answers a panic of a handler with a 500 problem, logged with its stack like any internal error.
-// http.ErrAbortHandler still aborts the connection.
-func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
-	value := recover()
-
-	if value == nil {
-		return
-	}
-
-	// An abort, even wrapped, goes on to net/http, which stops the connection.
-	if isAbort(value) {
-		panic(value)
-	}
-
-	a.writeError(w, r, &panicError{value: value, stack: debug.Stack()})
-}
-
-// isAbort tells whether a panic is http.ErrAbortHandler, even wrapped.
-func isAbort(value any) bool {
-	err, ok := value.(error)
-
-	return ok && errors.Is(err, http.ErrAbortHandler)
-}
-
-// healthPath is the path of the health check.
-const healthPath = "/health"
-
 // builtins are the entry points of the framework by path, answered to GET and HEAD before the middlewares and the
-// routes: /health, and in debug /openapi.json and the /docs page with its files.
+// routes: the probes, and in debug /openapi.json and the /docs page with its files.
 func (a *App) builtins() map[string]http.HandlerFunc {
-	entries := map[string]http.HandlerFunc{healthPath: a.serveHealth}
-
-	if a.config.Debug {
-		maps.Copy(entries, a.debugEntries())
+	entries := a.probes()
+	if !a.config.Debug {
+		return entries
 	}
 
-	return entries
-}
-
-// debugEntries are /openapi.json and the /docs page with its files.
-func (a *App) debugEntries() map[string]http.HandlerFunc {
-	entries := map[string]http.HandlerFunc{"/openapi.json": a.serveOpenAPI}
+	entries["/openapi.json"] = a.serveOpenAPI
 
 	for path := range docsAssets {
 		entries[path] = a.serveDocs
@@ -81,7 +48,8 @@ func (a *App) debugEntries() map[string]http.HandlerFunc {
 	return entries
 }
 
-// dispatch answers a request to a host of the API, and refuses another one.
+// dispatch answers a request to a host of the API, and refuses another one: an entry point of the framework, or else
+// the routes inside the middlewares.
 func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 	if a.refusesHost(r) {
 		a.serveMisdirected(w, r)
@@ -89,126 +57,113 @@ func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.serveHosted(w, r)
-}
-
-// serveHosted gives the request to an entry point of the framework, or to the routes.
-func (a *App) serveHosted(w http.ResponseWriter, r *http.Request) {
-	if entry, ok := a.entries[r.URL.Path]; ok && isReadMethod(r.Method) {
+	if entry, isBuiltin := a.entries[r.URL.Path]; isBuiltin && isReadMethod(r.Method) {
 		entry(w, r)
 
 		return
 	}
 
-	a.routesHandler().ServeHTTP(w, a.canonical(r))
+	a.handler.ServeHTTP(w, a.canonical(r))
 }
 
-// serveHealth answers GET /health, for a load balancer or an orchestrator.
-func (a *App) serveHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	a.writeJSON(w, r, http.StatusOK, map[string]any{"data": map[string]string{"status": "ok"}})
-}
-
-// serveRoute answers with the route that matches the path and the method; else OPTIONS on a known path answers 204
-// with Allow, another method 405, and an unknown path 404.
-func (a *App) serveRoute(w http.ResponseWriter, r *http.Request) {
-	if !a.serveMCP(w, r) {
-		a.serveMatched(w, r)
-	}
-}
-
-// serveMatched serves the route that matches the path and the method of the request.
-func (a *App) serveMatched(w http.ResponseWriter, r *http.Request) {
-	route, parts, allow := a.match(r.Method, r.URL.Path)
-	if route == nil {
-		a.answerUnmatched(w, r, allow)
+// serveRoutes answers with the route of the path and the method. The path comes first: 404 when no route has it, then
+// OPTIONS answers 204 with Allow, and a method that no route of the path takes 405.
+func (a *App) serveRoutes(w http.ResponseWriter, r *http.Request) {
+	if a.servesMCP(r.URL.Path) {
+		a.serveMCP(w, r)
 
 		return
 	}
 
-	route.setPathValues(r, parts)
-	route.chain().ServeHTTP(w, r)
-}
-
-// answerUnmatched answers a request that no route matches: 404 on an unknown path, 204 with Allow to OPTIONS on a
-// known one, 405 with Allow to another method.
-func (a *App) answerUnmatched(w http.ResponseWriter, r *http.Request, allow []string) {
-	if len(allow) == 0 {
-		a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
+	parts, isPath := splitPath(r.URL.EscapedPath())
+	if end := a.tree.find(parts); isPath && end != nil {
+		a.serveEnd(w, r, end)
 
 		return
 	}
+
+	a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
+}
+
+// serveEnd answers a request whose path ends at the node.
+func (a *App) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
+	if route := end.route(r.Method); route != nil {
+		a.versions[route.Version].announce(w.Header())
+		route.serve(w, r)
+
+		return
+	}
+
+	w.Header().Set("Allow", strings.Join(end.allow(), ", "))
 
 	if r.Method == http.MethodOptions {
-		w.Header().Set("Allow", strings.Join(allow, ", "))
 		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}
 
-	a.writeError(w, r, methodNotAllowed(r.Method, r.URL.Path, allow))
+	a.writeError(w, r, problem.New(http.StatusMethodNotAllowed,
+		fmt.Sprintf("Method %s is not allowed on %q.", r.Method, r.URL.Path)))
 }
 
-// methodNotAllowed is the 405 of a method that no route of the path takes, with the methods it takes in Allow.
-func methodNotAllowed(method, path string, allow []string) *problem.Error {
-	detail := fmt.Sprintf("Method %s is not allowed on %q.", method, path)
+// serve gives the request the parameters of the path, then to the handler inside its middlewares.
+func (route *Route) serve(w http.ResponseWriter, r *http.Request) {
+	parts, _ := splitPath(r.URL.EscapedPath())
 
-	return problem.New(http.StatusMethodNotAllowed, detail).WithHeader("Allow", strings.Join(allow, ", "))
-}
-
-// wrap builds the route inside its own middlewares. Route.chain calls it once, at the first request of the route: a
-// middleware is called once, as the standard func(http.Handler) http.Handler expects, and keeps its state from one
-// request to the next. One that panics then panics again at each request, which answers 500: no request skips a
-// middleware.
-func (route *Route) wrap() http.Handler {
-	var chain http.Handler = http.HandlerFunc(route.serveHTTP)
-
-	for _, middleware := range slices.Backward(route.middlewares) {
-		chain = middleware(chain)
+	for i, segment := range route.segments {
+		if segment.name != "" {
+			r.SetPathValue(segment.name, parts[i])
+		}
 	}
 
-	return chain
+	route.chain.ServeHTTP(w, r)
 }
 
-// serveHTTP serves the request with the handler of the route, inside its middlewares.
-func (route *Route) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	if err := route.app.serve(w, r, route); err != nil {
-		route.app.writeError(w, r, err)
+// handle is the handler of the route, inside its middlewares.
+func (a *App) handle(route *Route) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		defer removeFiles(r)
+
+		if err := a.answer(w, r, route); err != nil {
+			a.writeError(w, r, err)
+		}
 	}
 }
 
-// serve validates the input, calls the handler and writes its result.
-func (a *App) serve(w http.ResponseWriter, r *http.Request, route *Route) error {
-	a.announceDeprecation(w.Header(), route.Version)
-
-	defer removeFiles(r)
-
-	request, err := a.prepare(w, r, route)
+// answer checks the session, then the page and the input of the request, calls the handler and writes its reply.
+func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error {
+	request, err := a.requestOf(r, route)
 	if err != nil {
 		return err
 	}
 
-	return respond(w, request)
-}
-
-// respond calls the handler of the route, alone among the conditional writes of its resource, and writes its result.
-func respond(w http.ResponseWriter, request *Request) error {
-	result, err := call(request)
+	in, err := route.read(w, r)
 	if err != nil {
 		return err
 	}
 
-	return writeResult(w, request.Request, result)
-}
-
-// call calls the handler of the route; a conditional write holds the lock of its resource for the whole call.
-func call(request *Request) (any, error) {
-	release, err := request.route.app.holdResource(request)
+	answer, err := route.handler(request, in)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	defer release()
+	return writeReply(w, r, answer)
+}
 
-	return request.route.handler(request)
+// requestOf is the request that a handler gets: its session when the route requires one, its page when the route
+// answers one.
+func (a *App) requestOf(r *http.Request, route *Route) (*Request, error) {
+	request := &Request{Request: r, page: store.PageRequest{Number: 1, Size: store.DefaultPageSize}}
+
+	var err error
+
+	if route.guards.requiresSession {
+		request.session, err = a.session(r)
+	}
+
+	if err == nil && route.output.isPaginated {
+		request.page, err = readPage(r)
+	}
+
+	return request, err
 }

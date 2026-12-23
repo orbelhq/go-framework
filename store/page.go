@@ -1,10 +1,16 @@
 package store
 
+import "strconv"
+
 // DefaultPageSize is the number of items of a page when ?per_page is missing; MaxPageSize is the most a page holds.
 const (
 	DefaultPageSize = 20
 	MaxPageSize     = 100
 )
+
+// A table keeps every id as an int, which needs 64 bits: on a 32-bit platform (386, arm...), this constant is negative
+// and the build stops here.
+const _ uint = strconv.IntSize - 64
 
 // PageRequest is the page a list asks for, read from ?page=2&per_page=20.
 type PageRequest struct {

@@ -14,9 +14,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/orbelhq/go-framework/internal/noun"
-	"github.com/orbelhq/go-framework/internal/validation"
-	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/v2/internal/noun"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
 // maxForm is the largest multipart/form-data body read, 10 MB, of which maxFormMemory is kept in memory and the rest in
@@ -162,7 +162,7 @@ func readForm(w http.ResponseWriter, r *http.Request, rules validation.Rules) (m
 		return nil, formError(err)
 	}
 
-	input := validation.Cast(r.MultipartForm.Value, rules)
+	input := rules.Cast(r.MultipartForm.Value)
 	maps.Copy(input, firstFiles(r.MultipartForm.File))
 
 	return input, nil

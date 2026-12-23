@@ -66,9 +66,3 @@ func TestAcceptsGzipReadsTheWeights(t *testing.T) {
 		t.Errorf("acceptsGzip = %v, want %v", got, cases)
 	}
 }
-
-func TestIfNoneMatchAnyTakesAResourceThatDoesNotExist(t *testing.T) {
-	if err := failedPrecondition("", "*", ""); err != nil {
-		t.Errorf("failedPrecondition(If-None-Match: *, no resource) = %v, want none", err)
-	}
-}

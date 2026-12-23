@@ -3,7 +3,9 @@ package orbel_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/netip"
 	"reflect"
 	"strconv"
 	"strings"
@@ -12,30 +14,31 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 func TestThrottleAnswers429BeyondTheLimit(t *testing.T) {
-	client := orbeltest.New(t, quota{requests: 2}.build)
+	client := orbeltest.New(t, throttled(2))
 
-	want(t, client.Get("/v1/users"), http.StatusOK, header("RateLimit-Limit", "2"), header("RateLimit-Remaining", "1"))
-	want(t, client.Get("/v1/missing"), http.StatusNotFound, header("RateLimit-Remaining", "0"))
+	want(t, client.Get("/v1/users"), status(http.StatusOK), header("RateLimit-Limit", "2"),
+		header("RateLimit-Remaining", "1"))
+	want(t, client.Get("/v1/missing"), status(http.StatusNotFound), header("RateLimit-Remaining", "0"))
 	want(
 		t,
 		client.Get("/v1/users"),
-		http.StatusTooManyRequests,
+		status(http.StatusTooManyRequests),
 		header("RateLimit-Remaining", "0"),
 		header("Content-Type", "application/problem+json"),
 		retriesWithinAnHour,
 	)
-	want(t, client.Get("/health"), http.StatusOK, header("RateLimit-Limit", ""))
+	want(t, client.Get("/health"), status(http.StatusOK), header("RateLimit-Limit", ""))
 }
 
 func TestThrottleCountsConcurrentRequests(t *testing.T) {
 	var wait sync.WaitGroup
 
-	burst := &burst{client: orbeltest.New(t, quota{requests: 5}.build)}
+	burst := &burst{client: orbeltest.New(t, throttled(5))}
 
 	for range 20 {
 		wait.Go(burst.get)
@@ -54,7 +57,7 @@ func retriesWithinAnHour(t *testing.T, res *orbeltest.Response) {
 	t.Helper()
 
 	reset := res.Header.Get("RateLimit-Reset")
-	want(t, res, 0, header("Retry-After", reset), body("detail", "Retry in "+reset+" seconds."))
+	want(t, res, header("Retry-After", reset), body("detail", "Retry in "+reset+" seconds."))
 
 	if seconds, _ := strconv.Atoi(reset); seconds < 1 || seconds > 3600 {
 		t.Errorf("RateLimit-Reset = %q, want the seconds left in the hour window", reset)
@@ -86,35 +89,32 @@ func (c *counter) Hit(_ context.Context, key string, window time.Duration) (int,
 	return c.count, c.err
 }
 
-// quota builds the test API with a throttle of requests per hour for each client, counted by rates when set.
-type quota struct {
-	requests int
-	rates    orbel.RateCounter
+// throttled is the API of the tests with a throttle of requests per hour for each client.
+func throttled(requests int) func(app *orbel.App) {
+	return func(app *orbel.App) {
+		app.Use(app.Throttle(requests, time.Hour))
+		api(app)
+	}
 }
 
-func (q quota) build(cfg orbel.Config) (*orbel.App, error) {
-	if q.rates != nil {
-		cfg.RateCounter = q.rates
-	}
+// countedBy counts the requests of the throttles with the counter.
+func countedBy(counter orbel.RateCounter) func(cfg *orbel.Config) {
+	return func(cfg *orbel.Config) { cfg.RateCounter = counter }
+}
 
-	app, err := api(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	app.Use(app.Throttle("api", q.requests, time.Hour))
-
-	return app, nil
+// proxied trusts the proxy that the requests of a test come from.
+func proxied(cfg *orbel.Config) {
+	cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
 }
 
 func TestThrottleCountsWithTheRateCounterOfTheApp(t *testing.T) {
 	shared := &counter{count: 3}
-	client := orbeltest.New(t, quota{2, shared}.build)
+	client := orbeltest.New(t, throttled(2), countedBy(shared))
 
-	want(t, client.Get("/v1/users"), http.StatusTooManyRequests, header("RateLimit-Remaining", "0"))
+	want(t, client.Get("/v1/users"), status(http.StatusTooManyRequests), header("RateLimit-Remaining", "0"))
 
 	keys := strings.Join(shared.keys, "\n")
-	got := []any{len(shared.keys), strings.HasPrefix(keys, "throttle.api."), strings.HasSuffix(keys, " 1h0m0s")}
+	got := []any{len(shared.keys), strings.HasPrefix(keys, "throttle.1."), strings.HasSuffix(keys, " 1h0m0s")}
 
 	if !reflect.DeepEqual(got, []any{1, true, true}) {
 		t.Errorf("keys = %v, want one key of the first Throttle, in a window of an hour", shared.keys)
@@ -122,113 +122,87 @@ func TestThrottleCountsWithTheRateCounterOfTheApp(t *testing.T) {
 }
 
 func TestThrottleAnswers500WhenTheCounterFails(t *testing.T) {
-	client := orbeltest.New(t, quota{2, &counter{err: errors.New("the store is down")}}.build)
+	client := orbeltest.New(t, throttled(2), countedBy(&counter{err: errors.New("the store is down")}))
 
-	want(t, client.Get("/v1/users"), http.StatusInternalServerError, header("RateLimit-Limit", ""))
+	want(t, client.Get("/v1/users"), status(http.StatusInternalServerError), header("RateLimit-Limit", ""))
 }
 
 func TestThrottleCountsEachClientBehindATrustedProxy(t *testing.T) {
-	direct := orbeltest.New(t, quota{requests: 1}.build)
+	direct := orbeltest.New(t, throttled(1))
 
-	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusOK)
-	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusTooManyRequests)
+	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), status(http.StatusOK))
+	want(t, direct.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), status(http.StatusTooManyRequests))
 
-	t.Setenv("TRUSTED_PROXIES", "192.0.2.0/24")
+	forwarded := orbeltest.New(t, throttled(1), proxied)
 
-	proxied := orbeltest.New(t, quota{requests: 1}.build)
-
-	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusOK)
-	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusOK)
-	want(t, proxied.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), http.StatusTooManyRequests)
+	want(t, forwarded.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), status(http.StatusOK))
+	want(t, forwarded.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), status(http.StatusOK))
+	want(t, forwarded.Get("/v1/users", "X-Forwarded-For", "198.51.100.1"), status(http.StatusTooManyRequests))
 }
 
 func TestThrottleCountsAnIPv6NetworkAsOneClient(t *testing.T) {
-	t.Setenv("TRUSTED_PROXIES", "192.0.2.0/24")
+	client := orbeltest.New(t, throttled(1), proxied)
 
-	client := orbeltest.New(t, quota{requests: 1}.build)
-
-	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2::1"), http.StatusOK)
-	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2:ffff::9"), http.StatusTooManyRequests)
-	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:3::1"), http.StatusOK)
-	want(t, client.Get("/v1/users", "X-Forwarded-For", "::ffff:198.51.100.1"), http.StatusOK)
-	want(t, client.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), http.StatusOK)
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2::1"), status(http.StatusOK))
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:2:ffff::9"), status(http.StatusTooManyRequests))
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "2001:db8:1:3::1"), status(http.StatusOK))
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "::ffff:198.51.100.1"), status(http.StatusOK))
+	want(t, client.Get("/v1/users", "X-Forwarded-For", "198.51.100.2"), status(http.StatusOK))
 }
 
-func TestAThrottleThatCannotCountPanicsWhenDeclared(t *testing.T) {
-	for _, bad := range []badThrottle{
-		{"name not snake_case", "Login", 5, time.Minute},
-		{"empty name", "", 5, time.Minute},
-		{"name taken with another window", "api", 1, time.Minute},
-		{"name taken with other requests", "api", 5, time.Hour},
-		{"no request", "login", 0, time.Minute},
-		{"window under a second", "login", 5, time.Millisecond},
-		{"window not in seconds", "login", 5, 1500 * time.Millisecond},
-	} {
-		t.Run(bad.name, bad.panics)
+func TestAThrottleThatCannotCountStopsTheStart(t *testing.T) {
+	for _, wrong := range []struct {
+		requests int
+		window   time.Duration
+	}{{0, time.Minute}, {5, 0}, {5, -time.Second}, {5, time.Millisecond}, {5, 1500 * time.Millisecond}} {
+		got := refusal(t, func(app *orbel.App) { app.Throttle(wrong.requests, wrong.window) })
+
+		holdsAll(t, got, fmt.Sprintf("not %d in %v", wrong.requests, wrong.window))
 	}
 }
 
-// badThrottle is a throttle that Throttle refuses to declare.
-type badThrottle struct {
-	name     string
-	throttle string
-	requests int
-	window   time.Duration
+// login is an API with a throttle of its own on the login, under the one of the API.
+func login(app *orbel.App) {
+	app.Use(app.Throttle(10, time.Minute))
+	app.Version(1, orbel.Routes{
+		orbel.Post("/login", ok).Use(app.Throttle(2, time.Minute)).MCP(),
+		orbel.Get("/home", ok),
+	})
 }
 
-// panics fails the test unless declaring the throttle panics.
-func (bad badThrottle) panics(t *testing.T) {
-	app := built(t, quota{requests: 1}.build)
+func TestEachThrottleCountsOnItsOwn(t *testing.T) {
+	client := orbeltest.New(t, login)
 
-	defer bad.recovered(t)
-
-	app.Throttle(bad.throttle, bad.requests, bad.window)
-}
-
-// recovered fails the test unless the declaration of the throttle panicked.
-func (bad badThrottle) recovered(t *testing.T) {
-	t.Helper()
-
-	if recover() == nil {
-		t.Errorf("Throttle(%q, %d, %v) did not panic", bad.throttle, bad.requests, bad.window)
-	}
-}
-
-// throttled is the API of the routes behind a Throttle of app.Use, of a number of requests an hour.
-func throttled(routes func(r *orbel.Router, app *orbel.App), requests int) func(cfg orbel.Config) (*orbel.App, error) {
-	return func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := versioned(routes)(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Use(app.Throttle("api", requests, time.Hour))
-
-		return app, nil
-	}
-}
-
-func TestThrottleCountsAToolCallOnce(t *testing.T) {
-	client := orbeltest.New(t, throttled(userTools, 2))
-
-	want(t, callTool(client, "get_v1_users", nil), http.StatusOK, header("RateLimit-Remaining", "1"),
-		body("result.isError", false))
-	want(t, callTool(client, "get_v1_users", nil), http.StatusOK, header("RateLimit-Remaining", "0"),
-		body("result.isError", false))
-	want(t, client.Get("/v1/users"), http.StatusTooManyRequests)
-}
-
-// loginTool is a tool whose route has a Throttle of its own, of one request an hour.
-func loginTool(r *orbel.Router, app *orbel.App) {
-	orbel.Post(r, "/login", func(*orbel.Request, orbel.None) (any, error) { return nil, nil }).
-		Use(app.Throttle("login", 1, time.Hour)).MCP()
+	want(t, client.Post("/v1/login", nil), status(http.StatusOK), header("RateLimit-Remaining", "1"))
+	want(t, client.Post("/v1/login", nil), status(http.StatusOK), header("RateLimit-Remaining", "0"))
+	want(t, client.Post("/v1/login", nil), status(http.StatusTooManyRequests))
+	want(t, client.Get("/v1/home"), status(http.StatusOK), header("RateLimit-Remaining", "6"))
 }
 
 func TestEachThrottleCountsAToolCallOnce(t *testing.T) {
-	client := orbeltest.New(t, throttled(loginTool, 3))
+	client := orbeltest.New(t, login)
 
-	want(t, callTool(client, "post_v1_login", nil), http.StatusOK, header("RateLimit-Remaining", "2"),
-		body("result.isError", false))
-	want(t, callTool(client, "post_v1_login", nil), http.StatusOK, header("RateLimit-Remaining", "1"),
+	for _, remaining := range []string{"9", "8"} {
+		want(t, callTool(client, "post_v1_login", nil), status(http.StatusOK), header("RateLimit-Remaining", remaining),
+			body("result.isError", false))
+	}
+
+	want(t, callTool(client, "post_v1_login", nil), status(http.StatusOK), header("RateLimit-Remaining", "7"),
 		body("result.isError", true), body("result.structuredContent.status", 429))
+}
+
+// sharedLogin is an API whose two versions, and a group, are behind one throttle.
+func sharedLogin(app *orbel.App) {
+	guard := app.Throttle(2, time.Minute)
+	routes := orbel.Routes{orbel.Group("/admin").Use(guard).Routes(orbel.Post("/login", ok).Use(guard))}
+	app.Version(1, routes)
+	app.Version(2, routes)
+}
+
+func TestAThrottleThatTwoVersionsShareCountsOneTotal(t *testing.T) {
+	client := orbeltest.New(t, sharedLogin)
+
+	want(t, client.Post("/v1/admin/login", nil), status(http.StatusOK), header("RateLimit-Remaining", "1"))
+	want(t, client.Post("/v2/admin/login", nil), status(http.StatusOK), header("RateLimit-Remaining", "0"))
+	want(t, client.Post("/v1/admin/login", nil), status(http.StatusTooManyRequests))
 }

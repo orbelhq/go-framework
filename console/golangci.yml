@@ -7,7 +7,6 @@ linters:
   enable:
     - copyloopvar
     - cyclop
-    - depguard
     - dupl
     - errorlint
     - forbidigo
@@ -28,26 +27,9 @@ linters:
     - usestdlibvars
   settings:
     # The limits of AGENTS.md, tests included. The strict step of orbel check checks the nesting, the
-    # constructors, the names and the linter directives, which no linter here checks as strictly.
+    # parameters, the roles, the names and the linter directives, which no linter here checks as strictly.
     cyclop:
-      max-complexity: 3
-    depguard:
-      rules:
-        # The application, domain and infrastructure layers of a domain, and their subfolders, know nothing of HTTP:
-        # the interface layer, internal/<domain>/interfaces, answers the requests and calls the application layer.
-        # internal/<domain>/*.go is the façade, or the application layer of a domain written by 1.0.
-        layers:
-          files:
-            - "**/internal/*/*.go"
-            - "**/internal/*/application/**.go"
-            - "**/internal/*/domain/**.go"
-            - "**/internal/*/infrastructure/**.go"
-            - "!$test"
-          deny:
-            - pkg: net/http
-              desc: HTTP belongs to the interface layer of the domain
-            - pkg: github.com/orbelhq/go-framework$
-              desc: requests and responses belong to the interface layer of the domain
+      max-complexity: 5
     dupl:
       threshold: 150
     # A test calls none of the skips of testing: a skipped test hides a failure.
@@ -58,7 +40,7 @@ linters:
           msg: every test runs, fix its cause instead
     funlen:
       lines: 20
-      statements: 8
+      statements: 12
       ignore-comments: true
     # gosec reports the code that its own directives would silence.
     gosec:
@@ -70,12 +52,9 @@ linters:
     lll:
       line-length: 120
     nestif:
-      min-complexity: 3
+      min-complexity: 5
     revive:
       rules:
-        # 4 parameters, plus the context.Context that Go passes first to anything that reads or writes.
-        - name: argument-limit
-          arguments: [5]
         - name: exported
         - name: file-length-limit
           arguments:

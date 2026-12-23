@@ -8,23 +8,23 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/internal/strictlint"
+	"github.com/orbelhq/go-framework/v2/internal/strictlint"
 )
 
-const aBlockNestedOnceIsAllowedSource = `package p
+const aBlockNestedTwiceIsAllowedSource = `package p
 
 func f(values []int) int {
 	for _, value := range values {
-		_ = value
+		if value > 1 {
+			return 1
+		} else if value > 0 {
+			return 2
+		} else {
+			return 3
+		}
 	}
 
-	if len(values) > 1 {
-		return 1
-	} else if len(values) > 0 {
-		return 2
-	} else {
-		return 3
-	}
+	return 0
 }
 `
 
@@ -33,54 +33,52 @@ const everyKindOfBlockCountsInTheNestingSource = `package p
 func f(values []int, c chan int, v any) {
 	for _, value := range values {
 		if value > 0 {
+			for {
+			}
 		}
 	}
 	for {
-		switch {
-		}
-	}
-	switch v.(type) {
-	case int:
-		select {
-		case <-c:
-			for range values {
+		switch v.(type) {
+		case int:
+			select {
+			case <-c:
+				switch {
+				}
 			}
 		}
 	}
-}
-`
-
-const aFunctionLiteralKeepsTheDepthOfItsBlockSource = `package p
-
-func f(values []int) {
-	for range values {
-		go func() {
+	func() {
+		for range values {
 			if true {
 			}
-		}()
-	}
+		}
+	}()
 }
 `
 
-const aConstructorTakesTwoParametersAtMostSource = `package p
+const aFunctionTakesThreeParametersAtMostSource = `package p
+
+import "context"
 
 type T struct{}
 
-func New(a, b int) T                    { return T{} }
-func NewT(a, b, c int) T                { return T{} }
-func Newf(code int, f string, a ...any) {}
-func newT[V any](a int, b string, c V)  {}
-func (T) NewT(a, b, c int)              {}
-func Newline(a, b, c int)               {}
+func New(a, b, c int) T                                 { return T{} }
+func NewT(a, b, c, d int) T                             { return T{} }
+func list(ctx context.Context, a, b, c int)             {}
+func find(ctx context.Context, a int, b string, c, d V) {}
+func (T) Show(a, b, c, d int)                           {}
+
+var none = func() {}
+var many = func(a, b, c, d int) {}
 `
 
 const aVagueNameIsRefusedWhereverItIsDeclaredSource = `package utils
 
 import tmp "os"
 
-type ItemList struct{ JSONData string }
+type Item struct{ Data string }
 
-var userData, count = 1, 2
+var data, count = 1, 2
 
 func helper(manager int) (foo int) {
 	temp := 1
@@ -92,7 +90,7 @@ Tmp:
 }
 `
 
-const namesThatHoldAVagueWordInsideAWordAreAllowedSource = `package metadata
+const aVagueWordBesideARoleIsAllowedSource = `package metadata
 
 import (
 	_ "embed"
@@ -103,6 +101,8 @@ var (
 	itemize, Database, template = 1, 2, 3
 	_, barrier                  = 4, 5
 )
+
+type OrderItem struct{ JSONData string }
 `
 
 // findingsOf checks a source and returns its findings as file:line:column: message (rule).
@@ -137,59 +137,54 @@ func assertFindings(t *testing.T, source string, want ...string) {
 	}
 }
 
-func TestABlockNestedOnceIsAllowed(t *testing.T) {
-	assertFindings(t, aBlockNestedOnceIsAllowedSource)
+func TestABlockNestedTwiceIsAllowed(t *testing.T) {
+	assertFindings(t, aBlockNestedTwiceIsAllowedSource)
 }
 
 func TestEveryKindOfBlockCountsInTheNesting(t *testing.T) {
 	assertFindings(t, everyKindOfBlockCountsInTheNestingSource,
-		"source.go:5:3: block nested 2 deep, the limit is 1 (nesting)",
-		"source.go:9:3: block nested 2 deep, the limit is 1 (nesting)",
-		"source.go:14:3: block nested 2 deep, the limit is 1 (nesting)",
-		"source.go:16:4: block nested 3 deep, the limit is 1 (nesting)",
+		"source.go:6:4: block nested 3 deep, the limit is 2 (nesting)",
+		"source.go:13:4: block nested 3 deep, the limit is 2 (nesting)",
+		"source.go:15:5: block nested 4 deep, the limit is 2 (nesting)",
+		"source.go:22:4: block nested 3 deep, the limit is 2 (nesting)",
 	)
 }
 
-func TestAFunctionLiteralKeepsTheDepthOfItsBlock(t *testing.T) {
-	assertFindings(t, aFunctionLiteralKeepsTheDepthOfItsBlockSource,
-		"source.go:6:4: block nested 2 deep, the limit is 1 (nesting)",
-	)
-}
-
-func TestAConstructorTakesTwoParametersAtMost(t *testing.T) {
-	assertFindings(t, aConstructorTakesTwoParametersAtMostSource,
-		"source.go:6:6: constructor NewT takes 3 parameters, the limit is 2 (constructor)",
-		"source.go:7:6: constructor Newf takes 3 parameters, the limit is 2 (constructor)",
-		"source.go:8:6: constructor newT takes 3 parameters, the limit is 2 (constructor)",
+func TestAFunctionTakesThreeParametersAtMost(t *testing.T) {
+	assertFindings(t, aFunctionTakesThreeParametersAtMostSource,
+		"source.go:8:1: NewT takes 4 parameters, the limit is 3 (parameters)",
+		"source.go:10:1: find takes 4 parameters, the limit is 3 (parameters)",
+		"source.go:11:1: Show takes 4 parameters, the limit is 3 (parameters)",
+		"source.go:14:12: a function literal takes 4 parameters, the limit is 3 (parameters)",
 	)
 }
 
 func TestAVagueNameIsRefusedWhereverItIsDeclared(t *testing.T) {
 	assertFindings(t, aVagueNameIsRefusedWhereverItIsDeclaredSource,
-		"source.go:1:9: utils is vague: \"utils\" names no role (naming)",
-		"source.go:3:8: tmp is vague: \"tmp\" names no role (naming)",
-		"source.go:5:6: ItemList is vague: \"item\" names no role (naming)",
-		"source.go:5:23: JSONData is vague: \"data\" names no role (naming)",
-		"source.go:7:5: userData is vague: \"data\" names no role (naming)",
-		"source.go:9:6: helper is vague: \"helper\" names no role (naming)",
-		"source.go:9:13: manager is vague: \"manager\" names no role (naming)",
-		"source.go:9:27: foo is vague: \"foo\" names no role (naming)",
-		"source.go:10:2: temp is vague: \"temp\" names no role (naming)",
-		"source.go:11:9: item is vague: \"item\" names no role (naming)",
-		"source.go:14:1: Tmp is vague: \"tmp\" names no role (naming)",
+		"source.go:1:9: utils is vague: name its role (naming)",
+		"source.go:3:8: tmp is vague: name its role (naming)",
+		"source.go:5:6: Item is vague: name its role (naming)",
+		"source.go:5:19: Data is vague: name its role (naming)",
+		"source.go:7:5: data is vague: name its role (naming)",
+		"source.go:9:6: helper is vague: name its role (naming)",
+		"source.go:9:13: manager is vague: name its role (naming)",
+		"source.go:9:27: foo is vague: name its role (naming)",
+		"source.go:10:2: temp is vague: name its role (naming)",
+		"source.go:11:9: item is vague: name its role (naming)",
+		"source.go:14:1: Tmp is vague: name its role (naming)",
 	)
 }
 
-func TestNamesThatHoldAVagueWordInsideAWordAreAllowed(t *testing.T) {
-	assertFindings(t, namesThatHoldAVagueWordInsideAWordAreAllowedSource)
+func TestAVagueWordBesideARoleIsAllowed(t *testing.T) {
+	assertFindings(t, aVagueWordBesideARoleIsAllowedSource)
 }
 
-// writeFiles writes the files, by path under the folder, with the same source.
-func writeFiles(t *testing.T, folder, source string, paths ...string) {
+// writeFiles writes files of the package data, by path under the folder.
+func writeFiles(t *testing.T, folder string, paths ...string) {
 	t.Helper()
 
 	for _, path := range paths {
-		writeFile(t, filepath.Join(folder, path), source)
+		writeFile(t, filepath.Join(folder, path), "package data\n")
 	}
 }
 
@@ -207,11 +202,11 @@ func writeFile(t *testing.T, path, source string) {
 
 func TestCheckDirSkipsTheFoldersThatGoIgnores(t *testing.T) {
 	folder := t.TempDir()
-	writeFiles(t, folder, "package data\n", "a.go", "b/b_test.go", "testdata/c.go", ".cache/d.go", "e.txt")
+	writeFiles(t, folder, "a.go", "b/b_test.go", "testdata/c.go", ".cache/d.go", "e.txt")
 	findings, err := strictlint.CheckDir(folder)
 	want := []string{
-		filepath.Join(folder, "a.go") + `:1:9: data is vague: "data" names no role (naming)`,
-		filepath.Join(folder, "b", "b_test.go") + `:1:9: data is vague: "data" names no role (naming)`,
+		filepath.Join(folder, "a.go") + `:1:9: data is vague: name its role (naming)`,
+		filepath.Join(folder, "b", "b_test.go") + `:1:9: data is vague: name its role (naming)`,
 	}
 
 	if got := format(findings); err != nil || !slices.Equal(got, want) {
@@ -221,7 +216,7 @@ func TestCheckDirSkipsTheFoldersThatGoIgnores(t *testing.T) {
 
 func TestCheckDirStopsAtAFileThatDoesNotParse(t *testing.T) {
 	folder := t.TempDir()
-	writeFiles(t, folder, "package", "a.go")
+	writeFile(t, filepath.Join(folder, "a.go"), "package")
 
 	if _, err := strictlint.CheckDir(folder); err == nil {
 		t.Error("CheckDir of a broken file: no error")

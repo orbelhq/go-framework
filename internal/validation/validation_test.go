@@ -1,269 +1,221 @@
 package validation_test
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"errors"
-	"maps"
-	"mime/multipart"
-	"reflect"
-	"slices"
-	"strconv"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v2/nullable"
 )
 
-// nested is the message of a list or an object that holds a text that is not clean.
-const nested = "The field field must hold only UTF-8 text without a NUL character."
-
-// oneNulAmongTexts is an object of twenty clean texts and one with a NUL, which no order of its keys hides.
-func oneNulAmongTexts() map[string]any {
-	object := map[string]any{"nul": "v\x00"}
-
-	for i := range 20 {
-		object[strconv.Itoa(i)] = "v"
-	}
-
-	return object
+// account holds a field of each kind and format, with their rules.
+type account struct {
+	Name   string            `json:"name" validate:"required,min=2,max=5"`
+	Email  string            `json:"email" validate:"email,lowercase"`
+	Age    int               `json:"age" validate:"min=18"`
+	Score  float64           `json:"score" validate:"max=10,oneof=9.5 1000000 10 11"`
+	Admin  bool              `json:"admin"`
+	Site   string            `json:"site" validate:"url"`
+	Born   string            `json:"born" validate:"date"`
+	Seen   time.Time         `json:"seen"`
+	Key    string            `json:"key" validate:"uuid"`
+	Role   string            `json:"role" validate:"oneof=admin user"`
+	Tags   []string          `json:"tags" validate:"max=3"`
+	Labels map[string]string `json:"labels" validate:"max=1"`
+	Extra  any               `json:"extra"`
 }
 
-// messages are the message of each rule for a value that breaks it.
+// messages are the values that a field refuses, each with its message.
 var messages = []struct {
-	rule  string
+	field string
 	value any
 	want  string
 }{
-	{"string", 3.0, "The field field must be a string."},
-	{"string", "A\x00da", "The field field must be UTF-8 text without a NUL character."},
-	{"string", "Ad\xffa", "The field field must be UTF-8 text without a NUL character."},
-	{"integer", "1\x00", "The field field must be an integer."},
-	{"array", []any{[]any{"y\x00"}}, nested},
-	{"array", []any{oneNulAmongTexts()}, nested},
-	{"email,max=3", "a\x00@b.co", "The field field must be UTF-8 text without a NUL character."},
-	{"lowercase", "AD\xffA", "The field field must be UTF-8 text without a NUL character."},
-	{"array", []any{"x", "y\x00"}, "The field field must hold only UTF-8 text without a NUL character."},
-	{"", map[string]any{"k": []any{"v\x00"}}, "The field field must hold only UTF-8 text without a NUL character."},
-	{"", map[string]any{"k\x00": "v"}, "The field field must hold only UTF-8 text without a NUL character."},
-	{"integer", 1.5, "The field field must be an integer."},
-	{"numeric", "3", "The field field must be a number."},
-	{"boolean", "yes", "The field field must be a boolean."},
-	{"array", "a", "The field field must be an array."},
-	{"email", "ada", "The field field must be a valid email address."},
-	{"url", "ftp://example.com", "The field field must be a valid http or https URL."},
-	{"date", "2026-02-30", "The field field must be a date such as 2026-12-31."},
-	{"uuid", "123", "The field field must be a UUID."},
-	{"oneof=a b", "c", "The field field must be one of: a, b."},
-	{"min=3", "ab", "The field field must be at least 3 characters."},
-	{"max=2", []any{1.0, 2.0, 3.0}, "The field field must be at most 2 items."},
-	{"max=10", 11.0, "The field field must be at most 10."},
+	{"name", 3, "must be a string"},
+	{"name", json.Number("3"), "must be a string"},
+	{"name", "A\x00da", "must be UTF-8 text without a NUL character"},
+	{"name", "Ad\xffa", "must be UTF-8 text without a NUL character"},
+	{"name", "A", "must be at least 2 characters"},
+	{"name", "Augusta", "must be at most 5 characters"},
+	{"email", "ada", "must be a valid email address"},
+	{"email", "Ada <ada@example.com>", "must be a valid email address"},
+	{"email", "AD\xffA", "must be UTF-8 text without a NUL character"},
+	{"age", "18", "must be an integer"},
+	{"age", json.Number("36.0"), "must be an integer"},
+	{"age", 17, "must be at least 18"},
+	{"score", "3", "must be a number"},
+	{"score", math.NaN(), "must be a number"},
+	{"score", json.Number("1e999"), "must be a number"},
+	{"score", 11.0, "must be at most 10"},
+	{"score", 2.5, "must be one of: 9.5, 1000000, 10, 11"},
+	{"admin", "yes", "must be a boolean"},
+	{"site", "ftp://example.com", "must be a valid http or https URL"},
+	{"born", "2026-02-30", "must be a date such as 2026-12-31"},
+	{"seen", "2026-12-31 20:00:00", "must be a date and time such as 2026-12-31T20:00:00Z"},
+	{"key", "123", "must be a UUID"},
+	{"role", "root", "must be one of: admin, user"},
+	{"tags", "a", "must be an array"},
+	{"tags", []any{"a", "b", "c", "d"}, "must be at most 3 items"},
+	{"labels", []any{"a"}, "must be an object"},
+	{"labels", map[string]any{"a": "1", "b": "2"}, "must be at most 1 entries"},
+	{"labels", map[string]any{"a\x00": "1"}, "must hold only UTF-8 text without a NUL character"},
+	{"extra", map[string]any{"k": []any{"v\x00"}}, "must hold only UTF-8 text without a NUL character"},
+	{"extra", []any{map[string]any{"k\x00": 1}}, "must hold only UTF-8 text without a NUL character"},
 }
 
 func TestEachRuleReportsItsMessage(t *testing.T) {
-	got := make([]string, len(messages))
-	want := make([]string, len(messages))
+	rules := rulesOf(t, account{})
 
-	for i, test := range messages {
-		rules := ruleset(map[string]string{"field": test.rule})
-		got[i] = strings.Join(fieldErrors(t, validation.Validator{}, rules, "field", test.value), " | ")
-		want[i] = test.want
-	}
-
-	if !slices.Equal(got, want) {
-		t.Errorf("messages = %q, want %q", got, want)
+	for _, test := range messages {
+		_, errs := validated(t, rules, map[string]any{"name": "Ada", test.field: test.value})
+		equal(t, errs, validation.Errors{test.field: {"The " + test.field + " field " + test.want + "."}})
 	}
 }
 
-func TestValidValuesPass(t *testing.T) {
-	input := map[string]any{
-		"name": "Ada", "age": json.Number("36"), "score": json.Number("9.5"), "admin": true, "tags": []any{"a"},
-		"email": "ada@example.com", "site": "https://example.com", "born": "1815-12-10",
-		"key": "123e4567-e89b-12d3-a456-426614174000", "role": "admin", "extra": "dropped",
-	}
-	rules := ruleset(map[string]string{
-		"name": "required,string,min=2,max=80", "age": "integer,min=18", "score": "numeric,max=10",
-		"admin": "boolean", "tags": "array,max=3", "email": "email", "site": "url", "born": "date", "key": "uuid",
-		"role": "oneof=admin user", "missing": "string",
+func TestAValidInputIsReadByTheKindsOfItsFields(t *testing.T) {
+	valid, errs := validated(t, rulesOf(t, account{}), map[string]any{
+		"name": "Ad", "email": "Ada@Example.com", "age": json.Number("9007199254740993"), "score": json.Number("9.5"),
+		"admin": true, "site": "https://example.com", "born": "1815-12-10", "seen": "2026-12-31t20:00:00.5z",
+		"key": "123e4567-e89b-12d3-a456-426614174000", "role": "admin", "tags": []any{"a", "b", "c"},
+		"labels": map[string]any{"a": "1"}, "extra": nil, "unknown": "dropped",
 	})
 
-	valid, errs, err := validation.Validator{}.Validate(t.Context(), input, rules, 0)
-	got, want := []any{err, errs, valid["age"], valid["extra"], len(valid)}, []any{nil, validation.Errors{}, 36, nil, 10}
-
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("error, errors, age, extra, valid fields = %v, want %v", got, want)
-	}
-}
-
-func TestRequiredAndNullable(t *testing.T) {
-	rules := ruleset(map[string]string{
-		"a": "required", "b": "required,nullable", "c": "nullable,string", "d": "string", "e": "required,string",
+	equal(t, errs, validation.Errors{})
+	equal(t, valid, map[string]any{
+		"name": "Ad", "email": "ada@example.com", "age": 9007199254740993, "score": 9.5,
+		"admin": true, "site": "https://example.com", "born": "1815-12-10", "seen": "2026-12-31T20:00:00.5Z",
+		"key": "123e4567-e89b-12d3-a456-426614174000", "role": "admin", "tags": []any{"a", "b", "c"},
+		"labels": map[string]any{"a": "1"}, "extra": nil,
 	})
-	input := map[string]any{"a": "", "b": nil, "c": nil, "d": nil, "e": nil}
-	_, errors, _ := validation.Validator{}.Validate(t.Context(), input, rules, 0)
-
-	want := validation.Errors{
-		"a": {"The a field is required."}, "d": {"The d field must not be null."}, "e": {"The e field is required."},
-	}
-
-	if !reflect.DeepEqual(errors, want) {
-		t.Errorf("errors = %v, want %v", errors, want)
-	}
 }
 
-func TestUniqueAsksTheStorage(t *testing.T) {
-	var asked []any
-
-	validator := validation.Validator{
-		Unique: func(_ context.Context, table, column string, value any, id int) (bool, error) {
-			asked = []any{table, column, value, id}
-
-			return false, nil
-		},
+func TestARequiredFieldIsNeitherMissingNullNorEmpty(t *testing.T) {
+	type input struct {
+		A string                 `json:"a" validate:"required"`
+		B nullable.Value[string] `json:"b" validate:"required"`
+		C nullable.Value[string] `json:"c" validate:"max=2"`
+		D *string                `json:"d" validate:"min=2"`
+		E int                    `json:"e" validate:"required"`
+		F string                 `json:"f" validate:"required"`
 	}
 
-	_, errors, _ := validator.Validate(
-		t.Context(),
-		map[string]any{"email": "a@b.co"},
-		ruleset(map[string]string{"email": "unique=users"}),
-		7,
-	)
-
-	if !reflect.DeepEqual(asked, []any{"users", "email", "a@b.co", 7}) || len(errors["email"]) != 1 {
-		t.Errorf("asked = %v, errors = %v", asked, errors)
-	}
-}
-
-func TestUniqueOnlyAsksAboutAValidValue(t *testing.T) {
-	asked := &storage{free: true}
-	validator := validation.Validator{Unique: asked.unique}
-	rules := ruleset(map[string]string{"email": "string,email,unique=users"})
-
-	accepted := slices.DeleteFunc([]any{[]any{"a"}, map[string]any{"a": 1.0}, 42.0, "not an email"}, func(value any) bool {
-		return fieldErrors(t, validator, rules, "email", value) != nil
+	valid, errs := validated(t, rulesOf(t, input{}), map[string]any{"a": "", "b": nil, "c": nil, "d": "", "e": nil})
+	equal(t, errs, validation.Errors{
+		"a": {"The a field is required."}, "e": {"The e field is required."}, "f": {"The f field is required."},
 	})
-	tags := fieldErrors(t, validator, ruleset(map[string]string{"tags": "array,unique=posts"}), "tags", []any{"a"})
+	equal(t, []any{valid["b"], valid["c"], valid["d"]}, []any{nil, nil, ""})
 
-	if got := []any{accepted, tags, asked.asked}; !reflect.DeepEqual(got, []any{[]any{}, []string(nil), []any(nil)}) {
-		t.Errorf("accepted, errors of an array, questions to the storage = %v, want none", got)
-	}
+	_, errs = validated(t, rulesOf(t, input{}), map[string]any{"a": "x", "b": "", "d": nil, "e": 0, "f": "x"})
+	equal(t, errs, validation.Errors{"b": {"The b field is required."}, "d": {"The d field must not be null."}})
 }
 
-func TestQueryCastsTextToTheTypeOfTheRules(t *testing.T) {
-	query := map[string][]string{"id": {"3"}, "price": {"9.5"}, "active": {"true"}, "name": {"7"}, "page": {"x"}}
-	rules := ruleset(map[string]string{"id": "integer", "price": "numeric", "active": "boolean", "name": "string"})
-
-	got := validation.Cast(query, rules)
-	want := map[string]any{"id": 3, "price": 9.5, "active": true, "name": "7", "page": "x"}
-
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Query = %v, want %v", got, want)
-	}
+// line is a struct inside an order.
+type line struct {
+	SKU      string `json:"sku" validate:"required,max=8"`
+	Quantity int    `json:"quantity" validate:"min=1"`
 }
 
-func TestAnUnknownRulePanics(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("no panic")
-		}
-	}()
-
-	validation.Parse("name", "required,strin")
+// audited is embedded in an order: its fields are those of the order.
+type audited struct {
+	Reason string `json:"reason" validate:"max=3"`
 }
 
-func TestAWrongArgumentPanics(t *testing.T) {
-	calm := slices.DeleteFunc([]string{
-		"max", "max=eighty", "max=Inf", "min=NaN", "min=1 2", "oneof", "unique",
-		"unique=Users", "exists=venue-list", "exists=../users",
-	}, parsePanics)
+// order holds structs in a struct, a list and a map.
+type order struct {
+	audited
 
-	if len(calm) > 0 {
-		t.Errorf("Parse did not panic on %q", calm)
-	}
+	Main   line               `json:"main" validate:"required"`
+	Lines  []line             `json:"lines" validate:"min=1"`
+	Spare  map[string]*line   `json:"spare"`
+	Prices map[string]float64 `json:"prices"`
 }
 
-func TestUniqueIsSkippedWithoutStorageAndStopsOnItsError(t *testing.T) {
-	input, rules := map[string]any{"email": "a@b.co"}, ruleset(map[string]string{"email": "unique=users"})
-	down := &storage{err: errors.New("database down")}
+func TestTheRulesOfANestedStructAreCheckedWithThePathOfTheField(t *testing.T) {
+	_, errs := validated(t, rulesOf(t, order{}), map[string]any{
+		"main": map[string]any{"quantity": 0}, "reason": "lost", "prices": map[string]any{"ada": "free"},
+		"lines": []any{map[string]any{"sku": "a"}, map[string]any{"sku": 7}, "b", nil},
+		"spare": map[string]any{"b": map[string]any{"sku": ""}, "a": map[string]any{"sku": "a\x00"}},
+	})
 
-	valid, errs, err := (validation.Validator{}).Validate(t.Context(), input, rules, 0)
-	_, _, stopped := validation.Validator{Unique: down.unique}.Validate(t.Context(), input, rules, 0)
-	got, want := []any{valid["email"], errs, err, errors.Is(stopped, down.err)},
-		[]any{"a@b.co", validation.Errors{}, nil, true}
-
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("without storage: email, errors, error; with a failing storage: its error = %v, want %v", got, want)
-	}
+	equal(t, errs, validation.Errors{
+		"main.sku":      {"The main.sku field is required."},
+		"main.quantity": {"The main.quantity field must be at least 1."},
+		"lines.1.sku":   {"The lines.1.sku field must be a string."},
+		"lines.2":       {"The lines.2 field must be an object."},
+		"lines.3":       {"The lines.3 field must not be null."},
+		"spare.a.sku":   {"The spare.a.sku field must be UTF-8 text without a NUL character."},
+		"spare.b.sku":   {"The spare.b.sku field is required."},
+		"prices.ada":    {"The prices.ada field must be a number."},
+		"reason":        {"The reason field must be at most 3 characters."},
+	})
 }
 
-func TestAnImageIsReadFromTheFile(t *testing.T) {
-	empty, _ := upload(t, nil)
-	rules := ruleset(map[string]string{"photo": "image"})
+func TestANestedStructKeepsItsDeclaredFieldsOnly(t *testing.T) {
+	valid, errs := validated(t, rulesOf(t, order{}), map[string]any{
+		"main": map[string]any{"sku": "a", "admin": true}, "lines": []any{map[string]any{"sku": "b", "admin": true}},
+	})
 
-	_, errs, err := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": empty}, rules, 0)
-	if err != nil || len(errs["photo"]) != 1 {
-		t.Errorf("an empty file: errors = %v, %v, want it refused as an image", errs, err)
+	equal(t, errs, validation.Errors{})
+	equal(t, valid, map[string]any{"main": map[string]any{"sku": "a"}, "lines": []any{map[string]any{"sku": "b"}}})
+}
+
+// search is a query string with each kind.
+type search struct {
+	ID     int                   `json:"id"`
+	Price  float64               `json:"price"`
+	Active bool                  `json:"active"`
+	Name   string                `json:"name"`
+	Page   int                   `json:"page"`
+	Rank   int                   `json:"rank"`
+	Empty  string                `json:"empty"`
+	Tags   []string              `json:"tags"`
+	IDs    []int                 `json:"ids"`
+	Ratios []float64             `json:"ratios"`
+	Flags  nullable.Value[[]int] `json:"flags"`
+	Unsent []int                 `json:"unsent"`
+}
+
+func TestCastReadsATextByTheKindOfItsField(t *testing.T) {
+	got := rulesOf(t, search{}).Cast(map[string][]string{
+		"id": {"3"}, "price": {"9.5"}, "active": {"false"}, "name": {"7", "8"}, "page": {"+1"}, "rank": {""},
+		"empty": {""}, "tags": {"7", "", "a,b"}, "ids": {"1", "x"}, "ratios": {"0.5", "NaN", "Inf"}, "flags": {""},
+		"unknown": {"1"},
+	})
+
+	equal(t, got, map[string]any{
+		"id": 3, "price": 9.5, "active": false, "name": "7", "page": "+1", "empty": "", "tags": []any{"7", "a,b"},
+		"ids": []any{1, "x"}, "ratios": []any{0.5, "NaN", "Inf"}, "flags": []any{},
+	})
+}
+
+func TestAnUploadedImageIsKnownByItsContent(t *testing.T) {
+	rules := rulesOf(t, portrait{})
+
+	for size, want := range map[int]validation.Errors{
+		100: {}, 1024: {}, 2048: {"photo": {"The photo field must be at most 1 KB."}},
+		0: {"photo": {"The photo field must be a JPEG, PNG, GIF or WebP image."}},
+	} {
+		file, _ := upload(t, png(size))
+		_, errs := validated(t, rules, map[string]any{"photo": file})
+		equal(t, errs, want)
 	}
+
+	_, errs := validated(t, rules, map[string]any{"photo": "x", "notes": "x"})
+	equal(t, errs, validation.Errors{
+		"photo": {"The photo field must be a JPEG, PNG, GIF or WebP image."},
+		"notes": {"The notes field must be an uploaded file."},
+	})
 }
 
 func TestAnUploadThatCannotBeReadIsAnError(t *testing.T) {
-	removed, removeTemporary := upload(t, []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+	removed, removeTemporary := upload(t, png(100))
 	removeTemporary()
 
-	_, _, err := validation.Validator{}.Validate(t.Context(), map[string]any{"photo": removed},
-		ruleset(map[string]string{"photo": "image"}), 0)
+	_, _, err := rulesOf(t, portrait{}).Validate(map[string]any{"photo": removed})
 	if err == nil || !strings.Contains(err.Error(), "cannot be opened") {
 		t.Errorf("a removed file: error = %v, want the error of the disk", err)
-	}
-}
-
-// upload is the file of a form read the way a server reads a large upload: in a temporary file, which
-// removeTemporary deletes.
-func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTemporary func()) {
-	t.Helper()
-
-	body, boundary := photoForm(content)
-
-	form, err := multipart.NewReader(body, boundary).ReadForm(0)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() { _ = form.RemoveAll() })
-
-	return form.File["photo"][0], func() { _ = form.RemoveAll() }
-}
-
-// photoForm is a multipart form with the file photo.png, and its boundary. A multipart writer on a bytes.Buffer
-// cannot fail: the buffer grows as needed.
-func photoForm(content []byte) (*bytes.Buffer, string) {
-	var body bytes.Buffer
-
-	writer := multipart.NewWriter(&body)
-	part, _ := writer.CreateFormFile("photo", "photo.png")
-	_, _ = part.Write(content)
-	_ = writer.Close()
-
-	return &body, writer.Boundary()
-}
-
-// ruleset compiles the rules of each field from its validate tag, sorted by name as RulesOf sorts them.
-func ruleset(tags map[string]string) validation.Rules {
-	var rules validation.Rules
-
-	for _, name := range slices.Sorted(maps.Keys(tags)) {
-		rules = append(rules, validation.Parse(name, tags[name]))
-	}
-
-	return rules
-}
-
-func TestOneOfComparesANumberAsItIsWritten(t *testing.T) {
-	rules := ruleset(map[string]string{"limit": "numeric,oneof=1000000 2.5"})
-	got := eachFieldErrors(t, validation.Validator{}, rules, "limit", []any{1e6, 2.5})
-
-	if want := (map[any][]string{1e6: nil, 2.5: nil}); !reflect.DeepEqual(got, want) {
-		t.Errorf("errors = %v, want none", got)
 	}
 }

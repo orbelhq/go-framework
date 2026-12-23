@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/cache"
+	"github.com/orbelhq/go-framework/v2/cache"
 )
 
 // pruneCase is a cache with an entry kept forever, one for an hour, one expired, one damaged, and a file that is not
@@ -17,11 +17,11 @@ func pruneCase(t *testing.T) (*cache.Cache, string) {
 	t.Helper()
 
 	store, dir := newCache(t)
-	set(t, store, "forever", "forever", 0)
-	set(t, store, "later", "later", time.Hour)
-	set(t, store, "gone", "gone", time.Nanosecond)
-	writeFile(t, dir, entryFile("damaged"), "{garbage")
-	writeFile(t, dir, "openapi.json", "{garbage")
+	must(t, store.Set(t.Context(), "forever", "forever", 0))
+	must(t, store.Set(t.Context(), "later", "later", time.Hour))
+	must(t, store.Set(t.Context(), "gone", "gone", time.Nanosecond))
+	must(t, os.WriteFile(filepath.Join(dir, entryFile("damaged")), []byte("{garbage"), 0o600))
+	must(t, os.WriteFile(filepath.Join(dir, "openapi.json"), []byte("{garbage"), 0o600))
 
 	return store, dir
 }
@@ -46,7 +46,7 @@ func TestPruneOfACacheNeverWrittenDoesNothing(t *testing.T) {
 
 func TestPruneStopsWhenTheContextEnds(t *testing.T) {
 	store, dir := newCache(t)
-	set(t, store, "gone", 1, time.Nanosecond)
+	must(t, store.Set(t.Context(), "gone", 1, time.Nanosecond))
 	expire()
 
 	ctx, cancel := context.WithCancel(t.Context())

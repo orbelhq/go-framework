@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 func TestFakeValuesAreTheSameEveryTime(t *testing.T) {
@@ -49,4 +49,15 @@ func TestPickOfNoValueIsTheZeroValue(t *testing.T) {
 	if got := store.Pick(&store.Fake{}, []string{}); got != "" {
 		t.Errorf("Pick = %q, want the zero value", got)
 	}
+}
+
+// repeat is the next n values.
+func repeat[T any](n int, next func() T) []T {
+	values := make([]T, n)
+
+	for i := range values {
+		values[i] = next()
+	}
+
+	return values
 }

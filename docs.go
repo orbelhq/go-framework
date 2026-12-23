@@ -20,7 +20,7 @@ var docsAssets = map[string]string{
 // serveOpenAPI answers GET /openapi.json with the OpenAPI document, in debug only.
 func (a *App) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	a.writeJSON(w, r, http.StatusOK, a.OpenAPI())
+	a.writeJSON(w, r, a.OpenAPI())
 }
 
 // serveDocs answers GET /docs and its files with a page to read and try the routes, in debug only.

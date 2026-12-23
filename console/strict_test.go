@@ -47,7 +47,7 @@ func TestCheckPassesOnPackagesOfTheStandardLibraryAndTheModuleCache(t *testing.T
 		"func Open() (*sql.DB, error) { return sql.Open(\"sqlite\", \":memory:\") }\n")
 	file(t, "store/store_test.go", "package store_test\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { t.Log(1) }\n")
 	mains(t, "main.go", "internal/vendor/main.go")
-	expect(t, []string{"check"}, passing, 0, "✓ strict")
+	command("check").through(passing).passes(t, "✓ strict")
 }
 
 // outsideModule is the folder of a module outside the project, example.com/hid, whose package hid has One.
@@ -69,7 +69,7 @@ func TestCheckFailsOnAPackageThatTheBuildUsesAndNoStepChecks(t *testing.T) {
 	file(t, "main.go", "package main\n\nimport \"example.com/hid\"\n\nfunc main() { println(hid.One) }\n")
 	file(t, "main_test.go", "package main\n\nimport (\n\t\"testing\"\n\n\t\"app/testdata/kept\"\n)\n\n"+
 		"func TestTwo(t *testing.T) { t.Log(kept.Two) }\n")
-	expect(t, []string{"check"}, passing, 1, "✗ strict\n", "\napp/testdata/kept: the build uses this package, which the "+
+	command("check").rejects(t, "✗ strict\n", "\napp/testdata/kept: the build uses this package, which the "+
 		"other steps do not check: move it into the packages of the project, or require a published module\n",
 		"\nexample.com/hid: the build uses this package")
 }
@@ -82,7 +82,7 @@ func TestCheckFailsOnAMainPackageThatAllPackagesLeaveOut(t *testing.T) {
 	file(t, "server/go.mod", "module server\n")
 	file(t, ".cache/fixture.go", "package fixture\n")
 	left := ": ./... leaves this file out, unchecked: move it into a package of the project"
-	expect(t, []string{"check"}, passing, 1, "✗ strict\n.cmd/api/main.go"+left+"\n_cmd/main.go"+left+
+	command("check").rejects(t, "✗ strict\n.cmd/api/main.go"+left+"\n_cmd/main.go"+left+
 		"\ncmd/extra/main.go"+left+"\nserver/main.go"+left+"\ntestdata/api/main.go"+left+"\nvendor/x/x.go"+left+"\n")
 }
 
@@ -94,7 +94,7 @@ func TestCheckSkipsAGoFileThatCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, []string{"check"}, passing, 0, "✓ strict")
+	command("check").through(passing).passes(t, "✓ strict")
 }
 
 func TestCheckFailsOnAProjectItCannotWalk(t *testing.T) {
@@ -105,10 +105,10 @@ func TestCheckFailsOnAProjectItCannotWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expect(t, []string{"check"}, passing, 1, "✗ strict\n", "no such file or directory")
+	command("check").rejects(t, "✗ strict\n", "no such file or directory")
 }
 
 func TestCheckFailsWhenGoCannotListThePackages(t *testing.T) {
-	t.Chdir(t.TempDir())
-	expect(t, []string{"check"}, passing, 1, "✗ strict", "go list -deps -test", "./...: exit status 1\npattern ./...")
+	emptyFolder(t)
+	command("check").rejects(t, "✗ strict", "go list -deps -test", "./...: exit status 1\npattern ./...")
 }

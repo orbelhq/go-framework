@@ -1,73 +1,87 @@
 package validation_test
 
 import (
-	"context"
-	"slices"
+	"bytes"
+	"mime/multipart"
+	"reflect"
 	"testing"
 
-	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 )
 
-// fieldErrors validates the value of the field alone and returns the messages of the field, nil when it is valid.
-// An error of the storage fails the test.
-func fieldErrors(t *testing.T, v validation.Validator, rules validation.Rules, field string, value any) []string {
+// compiled is the input of a test: a struct whose fields give the rules.
+func compiled(input any) (validation.Rules, error) {
+	field, err := validation.Compile(reflect.StructField{Name: "Input", Type: reflect.TypeOf(input)}, "input")
+
+	return field.Fields, err
+}
+
+// rulesOf are the rules of a struct, for a test, which stops on a mistake in them.
+func rulesOf(t *testing.T, input any) validation.Rules {
 	t.Helper()
 
-	_, errs, err := v.Validate(t.Context(), map[string]any{field: value}, rules, 0)
+	rules, err := compiled(input)
 	if err != nil {
-		t.Errorf("Validate(%v) = %v", value, err)
+		t.Fatal(err)
 	}
 
-	return errs[field]
+	return rules
 }
 
-// eachFieldErrors is the fieldErrors of each value.
-func eachFieldErrors[K comparable](
-	t *testing.T, v validation.Validator, rules validation.Rules, field string, values []K,
-) map[K][]string {
+// validated is the valid input and the errors, for a test, which stops on an upload that cannot be read.
+func validated(t *testing.T, rules validation.Rules, input map[string]any) (map[string]any, validation.Errors) {
 	t.Helper()
 
-	got := make(map[K][]string, len(values))
-
-	for _, value := range values {
-		got[value] = fieldErrors(t, v, rules, field, value)
+	valid, errs, err := rules.Validate(input)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	return got
+	return valid, errs
 }
 
-// panics tells whether the function panics.
-func panics(function func()) (panicked bool) {
-	defer func() { panicked = recover() != nil }()
+// equal fails the test unless the two values are the same.
+func equal(t *testing.T, got, want any) {
+	t.Helper()
 
-	function()
-
-	return false
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %#v\nwant %#v", got, want)
+	}
 }
 
-// parsePanics tells whether Parse panics on the tag.
-func parsePanics(tag string) bool {
-	return panics(func() { validation.Parse("name", tag) })
+// upload is the file of a form read the way a server reads a large upload: in a temporary file, which
+// removeTemporary deletes.
+func upload(t *testing.T, content []byte) (file *multipart.FileHeader, removeTemporary func()) {
+	t.Helper()
+
+	body, boundary := photoForm(content)
+
+	form, err := multipart.NewReader(body, boundary).ReadForm(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = form.RemoveAll() })
+
+	return form.File["photo"][0], func() { _ = form.RemoveAll() }
 }
 
-// storage is a fake storage: it records the questions of the unique and exists rules and answers them. A value is
-// free when free is set; a row of venues exists when its id is in existing.
-type storage struct {
-	asked    []any
-	ids      []int
-	existing []int
-	free     bool
-	err      error
+// photoForm is a multipart form with the file photo.png, and its boundary. A multipart writer on a bytes.Buffer
+// cannot fail: the buffer grows as needed.
+func photoForm(content []byte) (*bytes.Buffer, string) {
+	var body bytes.Buffer
+
+	writer := multipart.NewWriter(&body)
+	part, _ := writer.CreateFormFile("photo", "photo.png")
+	_, _ = part.Write(content)
+	_ = writer.Close()
+
+	return &body, writer.Boundary()
 }
 
-func (s *storage) unique(_ context.Context, table, column string, value any, id int) (bool, error) {
-	s.asked = append(s.asked, []any{table, column, value, id})
+// png is the start of a PNG image, padded to size bytes.
+func png(size int) []byte {
+	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
 
-	return s.free, s.err
-}
-
-func (s *storage) exists(_ context.Context, table string, id int) (bool, error) {
-	s.ids = append(s.ids, id)
-
-	return table == "venues" && slices.Contains(s.existing, id), s.err
+	return append(head, bytes.Repeat([]byte{0}, max(0, size-len(head)))...)[:size]
 }

@@ -14,19 +14,19 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 func TestLoadConfig(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.StoragePath, cfg.CachePath,
-		cfg.UploadPath, cfg.DatabaseURL, cfg.StoreInDatabase, cfg.SessionLifetime, cfg.SessionCookie,
-		cfg.Logger != nil, cfg.TrustedProxies}
-	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", "", false, 2 * time.Hour, false, true, []netip.Prefix(nil)}
+	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.CachePath,
+		cfg.UploadPath, cfg.DatabaseURL, cfg.SessionLifetime, cfg.SessionCookie,
+		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections}
+	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/cache",
+		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, false, true, []netip.Prefix(nil), 25}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
@@ -35,13 +35,13 @@ func TestLoadConfig(t *testing.T) {
 
 func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())
-	writeEnv(t, "APP_NAME=Library\nPORT=9000\nSTORAGE_DRIVER=database\nDATABASE_URL=sqlite:db.sqlite\n"+
+	writeEnv(t, "APP_NAME=Library\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
 		"TRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
 	t.Setenv("PORT", "9001")
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Address, cfg.StoreInDatabase, cfg.Hosts, cfg.TrustedProxies}
-	want := []any{"Library", "127.0.0.1:9001", true, []string{"api.example.com", "192.0.2.1"},
+	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Hosts, cfg.TrustedProxies}
+	want := []any{"Library", "127.0.0.1:9001", "sqlite:db.sqlite", []string{"api.example.com", "192.0.2.1"},
 		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
 
 	if !reflect.DeepEqual(got, want) {
@@ -81,8 +81,6 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 		{"SESSION_LIFETIME", "two hours", `config: SESSION_LIFETIME must be an integer, not "two hours"`},
 		{"LOG_LEVEL", "loud", `orbel: unknown LOG_LEVEL "loud": use debug, info, warn or error`},
 		{"TRUSTED_PROXIES", "proxy.local", `orbel: TRUSTED_PROXIES holds "proxy.local"`},
-		{"STORAGE_DRIVER", "memory", `orbel: STORAGE_DRIVER is json or database, not "memory"`},
-		{"STORAGE_DRIVER", "database", "orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL"},
 		{"PORT", "http", `orbel: PORT is a number from 0 to 65535, not "http"`},
 		{"PORT", "65536", `orbel: PORT is a number from 0 to 65535, not "65536"`},
 		{"SESSION_LIFETIME", "0", "orbel: SESSION_LIFETIME is a number of seconds from 1 to 9223372036, not 0"},
@@ -111,8 +109,8 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 			"orbel: SessionLifetime must be 1 second or more, not 1ms"},
 		{"a negative session lifetime", func(cfg *orbel.Config) { cfg.SessionLifetime = -time.Minute },
 			"orbel: SessionLifetime must be 1 second or more, not -1m0s"},
-		{"a database storage without a database", func(cfg *orbel.Config) { cfg.StoreInDatabase = true },
-			"orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL (DATABASE_URL)"},
+		{"a negative pool", func(cfg *orbel.Config) { cfg.DatabaseMaxConnections = -1 },
+			"orbel: DatabaseMaxConnections must be 1 or more, not -1"},
 		{"an unknown database", func(cfg *orbel.Config) { cfg.DatabaseURL = "oracle://localhost/shop" },
 			`orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`},
 	} {
@@ -123,11 +121,11 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 func TestNewGivesEachEmptyFieldItsDefault(t *testing.T) {
 	t.Chdir(t.TempDir())
 
-	cfg := built(t, configured(orbel.New, func(cfg *orbel.Config) { *cfg = orbel.Config{} })).Config()
-	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Address, cfg.StoragePath, cfg.CachePath, cfg.UploadPath,
-		cfg.SessionLifetime, cfg.Logger != nil}
-	want := []any{"Orbel API", "1.0.0", "production", "127.0.0.1:8000", "storage/data", "storage/cache",
-		"storage/uploads", 2 * time.Hour, true}
+	cfg := built(t, empty, func(cfg *orbel.Config) { *cfg = orbel.Config{} }).Config()
+	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Address, cfg.CachePath, cfg.UploadPath, cfg.DatabaseURL,
+		cfg.SessionLifetime, cfg.Logger != nil, cfg.DatabaseMaxConnections}
+	want := []any{"Orbel API", "1.0.0", "production", "127.0.0.1:8000", "storage/cache",
+		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, true, 25}
 
 	if !slices.Equal(got, want) {
 		t.Errorf("Config() = %v, want %v", got, want)
@@ -136,7 +134,7 @@ func TestNewGivesEachEmptyFieldItsDefault(t *testing.T) {
 
 func TestConfigGivesACopyOfTheTrustedProxies(t *testing.T) {
 	proxies := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
-	app := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.TrustedProxies = proxies }))
+	app := built(t, empty, func(cfg *orbel.Config) { cfg.TrustedProxies = proxies })
 	proxies[0] = netip.MustParsePrefix("192.0.2.0/24")
 	app.Config().TrustedProxies[0] = proxies[0]
 
@@ -180,7 +178,7 @@ func shownParts(text string, parts ...string) string {
 
 func TestConfigGivesACopyOfTheHosts(t *testing.T) {
 	hosts := []string{"API.example.com"}
-	app := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.Hosts = hosts }))
+	app := built(t, empty, func(cfg *orbel.Config) { cfg.Hosts = hosts })
 	app.Config().Hosts[0] = "evil.example"
 
 	if got := app.Config().Hosts; got[0] != "api.example.com" || hosts[0] != "API.example.com" {
@@ -248,7 +246,10 @@ type brokenConfig struct {
 
 // refused fails the test unless New refuses the changed configuration with its message.
 func (broken brokenConfig) refused(t *testing.T) {
-	app, err := configured(orbel.New, broken.change)(orbeltest.Config(t))
+	cfg := orbeltest.Config(t)
+	broken.change(&cfg)
+
+	app, err := orbel.New(cfg, empty)
 	if app != nil || fmt.Sprint(err) != broken.message {
 		t.Errorf("New() = %v, %v, want the error %q", app, err, broken.message)
 	}

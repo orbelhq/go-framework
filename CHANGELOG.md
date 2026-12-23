@@ -5,6 +5,114 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+The next major version, 2.0: an application is written another way, simpler, and the same one in every language of
+Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and command.
+
+### Added
+
+- A route is a value: `orbel.Get("/users/{id:int}", handler.Show)`, and a domain gives the list of its own,
+  `orbel.Routes`. A group writes a guard once: `orbel.Group("/admin").RequireSession().Routes(...)`.
+- An input is one struct whose tags say where each field comes from: `path:"id"`, `query:"sort"`, `json:"email"`. The
+  rules hold at any depth, in a list or a map of structs, and an error names the path of its field, `lines.0.quantity`.
+- `orbel.Created[T]` answers `201` with its `Location`, `orbel.Response[T]` chooses a status and headers, and both keep
+  the type of their body in the OpenAPI document.
+- `Table.Change` applies a rule of the model to the row that it holds, so of two requests at once, the second gets what
+  the first stored. `Storage.Transaction` holds the writes of several tables. `store:"unique"` names the field of a
+  taken value.
+- `domain.Refused`, `domain.NotFound` and `domain.Taken`: a business rule refuses without naming HTTP. The client reads
+  the message in a `409`, a `404` or a `422` problem document, from a route and from an MCP tool.
+- `GET /ready` answers `503` while the database does not answer.
+- `CACHE_PATH`, `UPLOAD_PATH`, `APP_NAME` and `APP_VERSION` in `.env`.
+- `orbel make resource` takes the types `email`, `url`, `uuid`, `date` and `datetime`, and writes the migration of the
+  table with the domain.
+- `orbel check` holds each file of a domain to its role (rule `roles`): storage in the service, HTTP in the handler, and
+  another domain through its service.
+
+### Changed
+
+- **Breaking:** the module is `github.com/orbelhq/go-framework/v2`.
+- **Breaking:** `orbel.New(cfg, routes.API)` takes the declaration of the API, `func API(app *orbel.App)`, and returns
+  every mistake of the declaration in one error, where a wrong route panicked.
+- **Breaking:** a domain is a flat folder with a file per role. The façade and the four layers are gone.
+- **Breaking:** SQLite is the default storage, in `storage/database.sqlite`.
+- **Breaking:** an integer of a path says so, `{id:int}`; `{id}` is a text and `{key:uuid}` a UUID.
+- **Breaking:** `If-Match` is checked by the table on the row it holds, with `orbel.Precondition`.
+- **Breaking:** a taken value answers `422` with its field, no longer `409`.
+- **Breaking:** a middleware of `app.Use` runs once for a message of `POST /mcp`. Those of a group and of a route run
+  for each tool call.
+- The limits of the code are 5 paths, 12 statements, 20 lines, 2 levels of nesting and 3 parameters, constructors
+  included: they were 3, 8, 20, 1 and 2 or 4.
+- The flags of a command are written `--json`, anywhere among its arguments.
+- `orbel make api` tells what it created, updated, skipped and refused, and exits `1` when it refused a path.
+
+### Removed
+
+- **Breaking:** the storage in JSON files, `Router`, `Request.ID`, `Request.Int`, `Request.Location`,
+  `Request.CheckPrecondition`, `Config.WriteLocker`, the rules `unique` and `exists`, `STORAGE_DRIVER`, and the routes
+  files per version.
+
+### Fixed
+
+- A field with two tags, such as `query` and `json`, is always read from the path first, then the query, then the body.
+
+## [1.2.0] - not released yet
+
+### Added
+
+- `App.Version` takes the routes of several domains: `app.Version(1, users.Routes, products.Routes)`. Each function has
+  a router of its own, whose `Use` holds for its routes only. `app.Version(1, routes.V1)` works as before.
+- `DATABASE_MAX_CONNECTIONS` (`Config.DatabaseMaxConnections`), 25 by default: each process of the API keeps at most
+  that many connections open to its database. A request waits for a free one until it ends, which may be when its
+  client leaves; the number times the processes must stay under the `max_connections` of the server. Each connection
+  is renewed after 30 minutes, or after 5 minutes unused.
+
+### Changed
+
+- `routes/api.go` is the only file of routes of a new project: a list for each version, `v1`, with a line per domain,
+  `users.Routes`. `orbel make resource` and `orbel make api` write the endpoints of a domain in its interface layer,
+  `internal/products/interfaces/routes.go`, and add `products.Routes` to the list; `orbel version new` copies the list
+  of the last version. A project with `routes/v1.go` keeps it: they add `products.Routes` there.
+- The `routes` field of `orbel make resource -json` is `products.Routes`, where 1.1 wrote `productRoutes`.
+- `orbel check` lets the façade of a domain, `internal/products/products.go`, import `orbel`, which its `Routes`
+  function needs. `net/http` stays refused there.
+- `orbel make resource` and `orbel make api` write the test of a domain in `tests/feature/`, in a package of
+  its own, `tests/feature/products/products_test.go`, where it calls the API through the façade of the domain:
+  `products.CreateParams` and `products.Response`. They refuse a domain whose test exists before they write anything.
+- `orbel check` keeps the storage of a domain in its `infrastructure` layer (rule `layers`): the three other layers
+  never import `database/sql` or `database`, nor build a table with `store.NewTable`, and `domain` never imports
+  `store`. Tests are free, and the façade is not checked.
+- SQLite enforces the foreign keys of a database opened by `database.Open`, as PostgreSQL and MySQL do: deleting a row
+  that another row needs answers `409`. `sqlite:shop.sqlite?_pragma=foreign_keys(0)` turns them off.
+- `database.Migrate` runs on one connection of the database. On SQLite with the foreign keys on, they are off while the
+  files run, so that a file can rebuild a table as SQLite documents it, without deleting the child rows through `ON
+  DELETE CASCADE`; `ON DELETE` and `ON UPDATE` actions do not run in a migration file either. A file after which more
+  rows have no parent row than before it fails, names the first such rows of the database, which may be older than the
+  file, and is rolled back. The check counts those rows: it misses a file that repairs one row and breaks another, a
+  `REFERENCES` left to a dropped table that has no child row, and a row that another connection repairs while a file
+  runs. The keys are on again when the run ends, or the connection is closed.
+
+- `orbel make migration` writes in the new file how each database writes the `id` column of a table, and that MySQL
+  ignores a `REFERENCES` written on a column.
+
+### Fixed
+
+- The OpenAPI document gives the status that a route answers: `204` for `None`, `200` for a value and `201` for a `POST`
+  that returns `Created`. It said `201` for every `POST` and `204` for every `DELETE`.
+- An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them, and
+  a wrong value reached the handler.
+- An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
+  `New` opens for any `DATABASE_URL` had no limit. `database.Open` alone keeps the pool of `database/sql`.
+- `New` stops with an error when the database does not answer within 10 seconds, where it could wait without end.
+- A value stored in the cache for a negative time, such as the time left until a past date, has expired. It was kept
+  forever.
+- `min` and `max` on an object count its entries, as the OpenAPI document said. They were not checked.
+- A `_pragma` in a SQLite `DATABASE_URL` no longer drops the wait of 5 seconds for the lock of another writer.
+- Two `orbel migrate` at once, such as two instances that migrate as they start, apply each file once. The second
+  could run a file again, and fail on the table that the first created. On MySQL, a run holds a lock of the database,
+  `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
+  records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
+  A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

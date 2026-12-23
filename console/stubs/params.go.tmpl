@@ -1,17 +1,36 @@
-package application
-{{if .Nullable}}
-import "github.com/orbelhq/go-framework/nullable"
+package {{.Package}}
+{{if and (.Uses "time") (.Uses "nullable")}}
+import (
+	"time"
+
+	"github.com/orbelhq/go-framework/v2/nullable"
+)
+{{else if .Uses "time"}}
+import "time"
+{{else if .Uses "nullable"}}
+import "github.com/orbelhq/go-framework/v2/nullable"
 {{end}}
-// CreateParams is the body of POST /v{{.Version}}/{{.Path}}.
+// ListParams are how a list of {{.Many}} is sorted: ?sort=-id.
+type ListParams struct {
+	Sort string `query:"sort" validate:"oneof=id -id"`
+}
+
+// ShowParams name {{.One}}.
+type ShowParams struct {
+	ID int `path:"id"`
+}
+
+// CreateParams are what a request that creates {{.One}} gives.
 type CreateParams struct {
 {{- range .Fields}}
-	{{.Go}} {{.CreateType}} `json:"{{.JSON}}{{if not .Required}},omitempty{{end}}"{{with .CreateTag}} validate:"{{.}}"{{end}}`
+	{{.Created}}
 {{- end}}
 }
 
-// UpdateParams is the body of PATCH /v{{.Version}}/{{.Path}}/1: only the fields sent change.
+// UpdateParams are what a change of {{.One}} gives: only the fields sent change.
 type UpdateParams struct {
-{{- range .Fields}}
-	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},{{.Omit}}"{{with .Tag}} validate:"{{.}}"{{end}}`
+	ID int `path:"id"`
+{{range .Fields}}
+	{{.Updated}}
 {{- end}}
 }

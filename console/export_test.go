@@ -4,23 +4,20 @@ import (
 	"context"
 	"io"
 
-	orbel "github.com/orbelhq/go-framework"
+	orbel "github.com/orbelhq/go-framework/v2"
 )
 
 // Runner runs a process, for the tests of the package.
 type Runner = processRunner
 
-// New returns a console of the API that writes to the standard output, for the tests of the package.
-func New(app *orbel.App, args []string) *cli {
-	console := newCLI(args, nil)
-	console.app = app
-
-	return console
+// New returns a console of the API, for the tests of the package.
+func New(declare func(app *orbel.App), args []string) *cli {
+	return newCLI(declare, args)
 }
 
-// WithOutput sets where the console writes its results and its errors, for the tests of the package.
-func (c *cli) WithOutput(out io.Writer) *cli {
-	c.out, c.errs = out, out
+// WithOutputs sets where the console writes its results and its errors, for the tests of the package.
+func (c *cli) WithOutputs(out, errs io.Writer) *cli {
+	c.out, c.errs = out, errs
 
 	return c
 }
@@ -31,9 +28,6 @@ func (c *cli) WithRunner(runner Runner) *cli {
 
 	return c
 }
-
-// SetErrors sets where the console writes its errors, for the tests of the package.
-func (c *cli) SetErrors(errs io.Writer) { c.errs = errs }
 
 // SetInput sets what the console reads, for the tests of the package.
 func (c *cli) SetInput(in io.Reader) { c.in = in }

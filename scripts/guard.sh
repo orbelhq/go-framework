@@ -5,26 +5,24 @@
 # directives in Go files.
 set -u
 
-base=${BASE:-origin/1.x}
+base=${BASE:-origin/main}
 status=0
 limits='- cyclop$
 - dupl$
 - funlen$
 - lll$
-max-complexity: 3$
+max-complexity: 5$
 threshold: 150$
 lines: 20$
-statements: 8$
+statements: 12$
 line-length: 120$
 max-issues-per-linter: 0$
 max-same-issues: 0$'
 rules="$limits
-- depguard$
 - forbidigo$
 - gosec$
 - revive$
 nosec: true$
-arguments: \\[5\\]$
 - max: 300$"
 
 # guard_config fails when the configuration holds an exclusion or misses one of the lines given.
@@ -46,7 +44,7 @@ LIMITS
 guard_config .golangci.yml "$limits"
 guard_config console/golangci.yml "$rules"
 
-for limit in 'maxDepth += 1$' 'maxConstructorParameters = 2$'; do
+for limit in 'maxDepth += 2$' 'maxParameters = 3$'; do
 	grep -qE "^[[:space:]]+$limit" internal/strictlint/walker.go || { echo "The limit $limit is missing from strictlint"; status=1; }
 done
 

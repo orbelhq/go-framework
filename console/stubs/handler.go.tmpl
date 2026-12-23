@@ -1,74 +1,49 @@
-// Package interfaces answers the routes of the {{.Plural}}: the typed handlers and the JSON they give.
-// It is in the plural since interface is a keyword of Go.
-package interfaces
+package {{.Package}}
 
 import (
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/store"
-
-	"{{.Module}}/internal/{{.Package}}/application"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
-// Handler answers the routes of {{.Plural}}. An unknown id answers 404 by itself.
+// Handler answers the routes of the {{.Many}}. An unknown id answers 404 by itself.
 type Handler struct {
-	service *application.Service
+	service *Service
 }
 
-// NewHandler answers with the {{.Plural}} of the service.
-func NewHandler(service *application.Service) *Handler {
+// NewHandler answers with the {{.Many}} of the service.
+func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
-// List answers GET /v{{.Version}}/{{.Path}}: the {{.Plural}}, 20 per page (?page=2).
-func (h *Handler) List(r *orbel.Request, _ orbel.None) (store.Page[Response], error) {
-	page, err := h.service.List(r.Context(), r.Page())
+// List answers a page of the {{.Many}}, sorted: ?page=2&sort=-id.
+func (h *Handler) List(r *orbel.Request, in ListParams) (store.Page[Response], error) {
+	page, err := h.service.List(r.Context(), r.Page(), in)
 
 	return store.MapPage(page, NewResponse), err
 }
 
-// Get answers GET /v{{.Version}}/{{.Path}}/1: one {{.Singular}}.
-func (h *Handler) Get(r *orbel.Request, _ orbel.None) (Response, error) {
-	{{.Variable}}, err := h.service.Find(r.Context(), r.ID())
+// Create creates {{.One}}, and answers 201 with its location.
+func (h *Handler) Create(r *orbel.Request, in CreateParams) (orbel.Created[Response], error) {
+	{{.Variable}}, err := h.service.Create(r.Context(), in)
+
+	return orbel.Created[Response]{Body: NewResponse({{.Variable}})}, err
+}
+
+// Show answers {{.One}}.
+func (h *Handler) Show(r *orbel.Request, in ShowParams) (Response, error) {
+	{{.Variable}}, err := h.service.Find(r.Context(), in.ID)
 
 	return NewResponse({{.Variable}}), err
 }
 
-// Create answers POST /v{{.Version}}/{{.Path}}: creates {{.A}} from the validated body, answers 201 with its Location.
-func (h *Handler) Create(r *orbel.Request, params application.CreateParams) (*orbel.Response, error) {
-	{{.Variable}}, err := h.service.Create(r.Context(), params)
-	if err != nil {
-		return nil, err
-	}
-
-	return orbel.Created(r.Location({{.Variable}}.ID), NewResponse({{.Variable}})), nil
-}
-
-// Update answers PATCH /v{{.Version}}/{{.Path}}/1: changes the fields sent, unless If-Match names another version.
-func (h *Handler) Update(r *orbel.Request, params application.UpdateParams) (Response, error) {
-	if err := h.unchanged(r); err != nil {
-		return Response{}, err
-	}
-
-	{{.Variable}}, err := h.service.Update(r.Context(), r.ID(), params)
+// Update changes the fields sent, unless If-Match names another version of it.
+func (h *Handler) Update(r *orbel.Request, in UpdateParams) (Response, error) {
+	{{.Variable}}, err := h.service.Update(r.Context(), in, orbel.Precondition(r, NewResponse))
 
 	return NewResponse({{.Variable}}), err
 }
 
-// Delete answers DELETE /v{{.Version}}/{{.Path}}/1: deletes the {{.Singular}}, answers 204.
-func (h *Handler) Delete(r *orbel.Request, _ orbel.None) (orbel.None, error) {
-	if err := h.unchanged(r); err != nil {
-		return orbel.None{}, err
-	}
-
-	return orbel.None{}, h.service.Delete(r.Context(), r.ID())
-}
-
-// unchanged answers 412 when the If-Match of the request does not name the {{.Singular}} as GET answers it now.
-func (h *Handler) unchanged(r *orbel.Request) error {
-	{{.Variable}}, err := h.service.Find(r.Context(), r.ID())
-	if err != nil {
-		return err
-	}
-
-	return r.CheckPrecondition(NewResponse({{.Variable}}))
+// Delete deletes {{.One}}, unless If-Match names another version of it.
+func (h *Handler) Delete(r *orbel.Request, in ShowParams) (orbel.None, error) {
+	return orbel.None{}, h.service.Delete(r.Context(), in.ID, orbel.Precondition(r, NewResponse))
 }

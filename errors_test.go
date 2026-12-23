@@ -4,101 +4,102 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
-	"github.com/orbelhq/go-framework/problem"
-	"github.com/orbelhq/go-framework/store"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
-// Measure is the input of /v1/measures: a number of the query and a list of the body.
-type Measure struct {
-	Weight float64  `json:"weight"`
-	Tags   []string `json:"tags"`
-}
-
 func TestAnInvalidUserIsRejectedWith422(t *testing.T) {
-	client := orbeltest.New(t, api)
-
-	want(
-		t,
-		client.Post("/v1/users", orbel.JSON{"email": "not-an-email"}),
-		http.StatusUnprocessableEntity,
-		header("Content-Type", "application/problem+json"),
-		body("detail", "The request is invalid."),
-		body("errors", map[string]any{
+	want(t, orbeltest.New(t, api).Post("/v1/users", orbel.JSON{"email": "not-an-email"}),
+		status(http.StatusUnprocessableEntity), header("Content-Type", "application/problem+json"),
+		body("detail", "The request is invalid."), body("errors", map[string]any{
 			"email": []string{"The email field must be a valid email address."},
 			"name":  []string{"The name field is required."},
-		}),
-	)
+		}))
 }
 
 func TestAnEmailIsUsedOnlyOnce(t *testing.T) {
+	client := withAdaAndAlan(t)
+	taken := body("errors.email", []string{"The email field is already taken."})
+
+	want(t, client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Other"}),
+		status(http.StatusUnprocessableEntity), taken)
+	want(t, client.Patch("/v1/users/2", orbel.JSON{"email": "ada@example.com"}), status(http.StatusUnprocessableEntity),
+		taken)
+	want(t, client.Patch("/v1/users/1", orbel.JSON{"email": "ada@example.com"}), status(http.StatusOK))
+}
+
+// race sends requests at once and counts their answers by status.
+type race struct {
+	lock   sync.Mutex
+	counts map[int]int
+}
+
+// run sends the request of each number from 0 at once.
+func (r *race) run(requests int, send func(number int) *orbeltest.Response) {
+	var wait sync.WaitGroup
+
+	r.counts = map[int]int{}
+
+	for number := range requests {
+		wait.Go(func() { r.count(send(number).Status) })
+	}
+
+	wait.Wait()
+}
+
+func (r *race) count(status int) {
+	r.lock.Lock()
+	defer r.lock.Unlock()
+
+	r.counts[status]++
+}
+
+func TestManyCreatesOfOneEmailAtOnceStoreOneUser(t *testing.T) {
 	client := orbeltest.New(t, api)
-	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}), http.StatusCreated)
 
-	want(
-		t,
-		client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Other"}),
-		http.StatusUnprocessableEntity,
-		body("errors.email", []string{"The email field is already taken."}),
-	)
-	want(t, client.Patch("/v1/users/1", orbel.JSON{"email": "ada@example.com"}), http.StatusOK)
-}
+	var creates race
 
-// TestUniqueLeavesOutOnlyTheResourceOfThePath checks that a route under /users/{id} that is not the user itself
-// does not leave the user out of a unique rule.
-func TestUniqueLeavesOutOnlyTheResourceOfThePath(t *testing.T) {
-	client := orbeltest.New(t, renamingAPI)
-	want(t, client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"}), http.StatusCreated)
-
-	want(t, client.Post("/v1/users/1/aliases", orbel.JSON{"email": "ada@example.com"}),
-		http.StatusUnprocessableEntity, body("errors.email", []string{"The email field is already taken."}))
-}
-
-// renamingAPI is the API of the users with a route under /users/{id} that checks a unique email.
-func renamingAPI(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		userRoutes(r, store.NewTable[User](app.Storage()))
-		orbel.Post(r, "/users/{id}/aliases", func(*orbel.Request, UpdateParams) (orbel.None, error) {
-			return orbel.None{}, nil
-		})
+	creates.run(50, func(int) *orbeltest.Response {
+		return client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Ada"})
 	})
 
-	return app, err
+	got := []int{creates.counts[http.StatusCreated], creates.counts[http.StatusUnprocessableEntity]}
+	if !slices.Equal(got, []int{1, 49}) {
+		t.Errorf("answers by status = %v, want one 201 and 49 of 422", creates.counts)
+	}
 }
 
 func TestErrorsAreProblemDetails(t *testing.T) {
 	client := orbeltest.New(t, api)
 
-	want(t, client.Get("/v1/conflict"), 409, body("title", "Conflict"), body("detail", "Taken."))
-	want(t, client.Get("/v1/crash"), 500, body("detail", nil))
-	want(t, client.Get("/v1/panic"), 500, body("detail", nil), header("X-Content-Type-Options", "nosniff"))
+	want(t, client.Get("/v1/conflict"), status(409), body("title", "Conflict"), body("detail", "Taken."))
+	want(t, client.Get("/v1/refused"), status(409), body("detail", "The order is already paid."))
+	want(t, client.Get("/v1/crash"), status(500), body("detail", nil))
+	want(t, client.Get("/v1/panic"), status(500), body("detail", nil), header("X-Content-Type-Options", "nosniff"))
 }
 
-func TestDebugShowsTheMessageOfAnInternalError(t *testing.T) {
-	t.Setenv("APP_DEBUG", "true")
-	t.Setenv("APP_ENV", "local")
-	client := orbeltest.New(t, api)
+func TestDebugShowsTheMessageOfAnInternalErrorAndLogsTheStackOfAPanic(t *testing.T) {
+	var log bytes.Buffer
 
-	want(t, client.Get("/v1/crash"), 500, body("detail", "database password leaked"))
-	want(t, client.Get("/v1/panic"), 500, body("title", "Internal Server Error"))
+	client := orbeltest.New(t, api, inDebug, logging(&log))
+
+	want(t, client.Get("/v1/crash"), status(500), body("detail", "database password leaked"))
+	want(t, client.Get("/v1/panic"), status(500), body("detail", "panic: index out of range"))
+	holdsAll(t, log.String(), "stack=", "runtime/debug.Stack")
 }
 
 func TestAnAbortedHandlerStillAbortsTheConnection(t *testing.T) {
 	for _, abort := range []error{http.ErrAbortHandler, fmt.Errorf("client gone: %w", http.ErrAbortHandler)} {
-		app := built(t, orbel.New)
-		app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-			orbel.Get(r, "/abort", func(*orbel.Request, orbel.None) (any, error) { panic(abort) })
-		})
-
-		aborts(t, app)
+		aborts(t, built(t, serving(orbel.Get("/abort", func(*orbel.Request, orbel.None) (any, error) { panic(abort) }))))
 	}
 }
 
@@ -112,44 +113,21 @@ func aborts(t *testing.T, app *orbel.App) {
 		}
 	}()
 
-	app.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), "GET", "/v1/abort", nil))
-}
-
-func TestAProblemIsAnError(t *testing.T) {
-	if got := problem.New(409, "Taken.").Error(); got != "409 Conflict: Taken." {
-		t.Errorf("Error() = %q", got)
-	}
-}
-
-func TestAValueThatDoesNotFitItsFieldAnswers422(t *testing.T) {
-	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
-		measure := func(_ *orbel.Request, in Measure) (any, error) { return in, nil }
-
-		orbel.Get(r, "/measures", measure)
-		orbel.Post(r, "/measures", measure)
-	}))
-
-	want(t, client.Get("/v1/measures?weight=Inf"), http.StatusUnprocessableEntity,
-		body("errors.weight", []any{"The weight field must be a number."}))
-	want(t, client.Get("/v1/measures?weight=-Inf"), http.StatusUnprocessableEntity)
-	want(t, client.Post("/v1/measures", orbel.JSON{"tags": []any{"a", 1}}), http.StatusUnprocessableEntity,
-		body("errors.tags", []any{"The tags field holds a value of the wrong type."}))
-	want(t, client.Post("/v1/measures", orbel.JSON{"weight": 2.5, "tags": []any{"a"}}), http.StatusOK,
-		body("data.weight", 2.5))
-}
-
-func TestAWriteThatAConstraintRefusesAnswers409(t *testing.T) {
-	want(t, orbeltest.New(t, api).Get("/v1/taken"), http.StatusConflict,
-		body("detail", "The data conflicts with a stored row, such as a value that must be unique."))
+	app.ServeHTTP(httptest.NewRecorder(), bare(t, http.MethodGet, "/v1/abort"))
 }
 
 func TestTheCauseOfAServerProblemIsLoggedNotShown(t *testing.T) {
 	var log bytes.Buffer
 
-	client := orbeltest.New(t, extended(logged(api, &log), func(app *orbel.App) { app.Version(2, causedRoutes) }))
-	response := client.Get("/v2/busy")
-	want(t, response, http.StatusServiceUnavailable, header("Retry-After", "30"), body("detail", "Try again later."))
-	want(t, client.Get("/v2/taken"), http.StatusConflict)
+	client := orbeltest.New(t, serving(
+		orbel.Get("/busy", failing(problem.New(http.StatusServiceUnavailable, "Try again later.").
+			WithHeader("Retry-After", "30").WithCause(errors.New("the disk is full")))),
+		orbel.Get("/taken", failing(problem.New(http.StatusConflict, "Taken.").WithCause(errors.New("unique email")))),
+	), logging(&log))
+	response := client.Get("/v1/busy")
+	want(t, response, status(http.StatusServiceUnavailable), header("Retry-After", "30"),
+		body("detail", "Try again later."))
+	want(t, client.Get("/v1/taken"), status(http.StatusConflict))
 
 	// The body never shows the cause; the log holds the cause of the 503, not the one of the 409.
 	got := []bool{strings.Contains(string(response.Body), "disk"), strings.Contains(log.String(), "the disk is full"),
@@ -159,13 +137,25 @@ func TestTheCauseOfAServerProblemIsLoggedNotShown(t *testing.T) {
 	}
 }
 
-// causedRoutes answer problems with a cause: a 503 whose cause is logged, a 409 whose cause is not.
-func causedRoutes(r *orbel.Router, _ *orbel.App) {
-	orbel.Get(r, "/busy", func(*orbel.Request, orbel.None) (any, error) {
-		return nil, problem.New(http.StatusServiceUnavailable, "Try again later.").
-			WithHeader("Retry-After", "30").WithCause(errors.New("the disk is full"))
-	})
-	orbel.Get(r, "/taken", func(*orbel.Request, orbel.None) (any, error) {
-		return nil, problem.New(http.StatusConflict, "Taken.").WithCause(errors.New("unique email"))
-	})
+func TestABodyThatJSONCannotEncodeIsALoggedInternalError(t *testing.T) {
+	var log bytes.Buffer
+
+	client := orbeltest.New(t, serving(
+		orbel.Get("/infinite", answering(orbel.JSON{"ratio": math.Inf(1)})),
+		orbel.Get("/infinite-problem", failing(problem.New(http.StatusConflict, "Taken.").
+			WithExtension("ratio", math.Inf(1)))),
+	), logging(&log))
+
+	for _, path := range []string{"/v1/infinite", "/v1/infinite-problem"} {
+		want(t, client.Get(path), status(http.StatusInternalServerError),
+			header("Content-Type", "application/problem+json"), body("title", "Internal Server Error"))
+	}
+
+	holdsAll(t, log.String(), `msg="internal error"`, `msg="unencodable response"`)
+}
+
+func TestAJSONResponseEscapesHTML(t *testing.T) {
+	created := orbeltest.New(t, api).Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "<b>Ada & co</b>"})
+
+	holdsAll(t, string(created.Body), `"\u003cb\u003eAda \u0026 co\u003c/b\u003e"`)
 }

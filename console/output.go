@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-// result is what a command gives back: one JSON object with -json, through the json tags of its fields, and its
+// result is what a command gives back: one JSON object with --json, through the json tags of its fields, and its
 // text otherwise.
 type result interface {
 	text() string
@@ -61,7 +61,7 @@ func failureCode(err error) int {
 }
 
 // render writes the result of a command to its output and its error to the error output, or both as one JSON
-// object with -json, {"error": "..."} on failure. It returns the exit code: 1 when the output cannot be written.
+// object with --json, {"error": "..."} on failure. It returns the exit code: 1 when the output cannot be written.
 func (c *cli) render(output result, err error) int {
 	write := c.writeText
 

@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/orbelhq/go-framework/internal/atomicfile"
+	"github.com/orbelhq/go-framework/v2/internal/atomicfile"
 )
 
 // entryName is the name of a file of the cache: the SHA-256 of its key, in hexadecimal.
@@ -24,8 +24,8 @@ type Cache struct {
 	dir string
 }
 
-// entry is what a cache file holds: the value as JSON and when it expires (zero for never).
-type entry struct {
+// record is what a cache file holds: the value as JSON and when it expires (zero for never).
+type record struct {
 	Expires time.Time       `json:"expires"`
 	Value   json.RawMessage `json:"value"`
 }
@@ -63,13 +63,13 @@ func readValue(folder *os.Root, file string, target any) (bool, error) {
 }
 
 // readEntry reads the entry of a file: false for a file that is missing or damaged.
-func readEntry(folder *os.Root, file string) (entry, bool, error) {
+func readEntry(folder *os.Root, file string) (record, bool, error) {
 	content, err := folder.ReadFile(file)
 	if err != nil {
-		return entry{}, false, ignoreMissing(err)
+		return record{}, false, ignoreMissing(err)
 	}
 
-	var stored entry
+	var stored record
 
 	return stored, json.Unmarshal(content, &stored) == nil, nil
 }
@@ -83,7 +83,8 @@ func ignoreMissing(err error) error {
 	return err
 }
 
-// Set stores the value of key for ttl, or forever when ttl is 0.
+// Set stores the value of key for ttl, or forever when ttl is 0. With a negative ttl, the time left until a past date,
+// the value has already expired.
 func (c *Cache) Set(ctx context.Context, key string, value any, ttl time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -105,14 +106,14 @@ func encodeEntry(value any, ttl time.Duration) ([]byte, error) {
 	}
 
 	// An entry of a time and a valid JSON value always encodes.
-	content, _ := json.Marshal(entry{Value: encoded, Expires: expiry(ttl)})
+	content, _ := json.Marshal(record{Value: encoded, Expires: expiry(ttl)})
 
 	return content, nil
 }
 
 // expiry is when an entry stored now for ttl expires: never for a ttl of 0.
 func expiry(ttl time.Duration) time.Time {
-	if ttl <= 0 {
+	if ttl == 0 {
 		return time.Time{}
 	}
 
@@ -238,7 +239,7 @@ func expired(folder *os.Root, name string) bool {
 }
 
 // expired tells whether the entry is past its time at now.
-func (e entry) expired(now time.Time) bool {
+func (e record) expired(now time.Time) bool {
 	return !e.Expires.IsZero() && !now.Before(e.Expires)
 }
 
@@ -247,32 +248,33 @@ func removeFile(folder *os.Root, name string) error {
 	return ignoreMissing(folder.Remove(name))
 }
 
-// Remember returns the cached value of key, or computes it with the context, stores it for ttl and returns it:
-// cache.Remember(ctx, app.Cache(), "stats", time.Hour, countUsers). Two calls at the same time on a missing key
-// both compute it, and the last one to finish stays cached.
+// Entry is a value to remember: its key, and how long it stays, for good when TTL is 0.
+type Entry struct {
+	Key string
+	TTL time.Duration
+}
+
+// Remember returns the cached value of the entry, or computes it with the context and stores it:
+//
+//	users, err := cache.Remember(ctx, app.Cache(), cache.Entry{Key: "users", TTL: time.Hour}, countUsers)
+//
+// Two calls at the same time on a missing entry both compute it, and the last one to finish stays cached.
 func Remember[T any](
-	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func(ctx context.Context) (T, error),
+	ctx context.Context, c *Cache, entry Entry, compute func(ctx context.Context) (T, error),
 ) (T, error) {
 	var value T
 
-	found, err := c.Get(ctx, key, &value)
+	found, err := c.Get(ctx, entry.Key, &value)
 	if found || err != nil {
 		return value, err
 	}
 
-	return computeAndSet(ctx, c, key, ttl, compute)
-}
-
-// computeAndSet computes the value of key and stores it for ttl.
-func computeAndSet[T any](
-	ctx context.Context, c *Cache, key string, ttl time.Duration, compute func(ctx context.Context) (T, error),
-) (T, error) {
-	value, err := compute(ctx)
+	value, err = compute(ctx)
 	if err != nil {
 		return value, err
 	}
 
-	return value, c.Set(ctx, key, value, ttl)
+	return value, c.Set(ctx, entry.Key, value, entry.TTL)
 }
 
 // name is the file name of a key: the SHA-256 of the key, so that any key is a safe file name.

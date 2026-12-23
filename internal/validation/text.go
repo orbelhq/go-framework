@@ -1,6 +1,7 @@
 package validation
 
 import (
+	"maps"
 	"mime/multipart"
 	"slices"
 	"strings"
@@ -27,6 +28,30 @@ func holdsCleanText(value any) bool {
 	return cleanObject(value)
 }
 
+// isClean tells whether the value holds clean text. The elements of a list, the values of a map and the fields of a
+// struct are fields of their own: here, only the keys of a map count.
+func (f Field) isClean(value any) bool {
+	switch f.Kind {
+	case Any:
+		return holdsCleanText(value)
+	case Array:
+		return true
+	case Object:
+		return f.Fields != nil || cleanKeys(value)
+	}
+
+	text, _ := textOf(value)
+
+	return IsText(text)
+}
+
+// cleanKeys tells whether every key of an object is clean text.
+func cleanKeys(value any) bool {
+	object, _ := value.(map[string]any)
+
+	return !slices.ContainsFunc(slices.Collect(maps.Keys(object)), func(key string) bool { return !IsText(key) })
+}
+
 // textOf is the text of a value that is one, or the name of an uploaded file.
 func textOf(value any) (string, bool) {
 	switch value := value.(type) {
@@ -42,18 +67,8 @@ func textOf(value any) (string, bool) {
 // cleanObject tells whether every key and value of an object holds clean text; any other value holds none.
 func cleanObject(value any) bool {
 	object, _ := value.(map[string]any)
-	clean := true
 
-	for key, field := range object {
-		clean = clean && cleanEntry(key, field)
-	}
-
-	return clean
-}
-
-// cleanEntry tells whether the key and the value of an entry of an object hold clean text.
-func cleanEntry(key string, value any) bool {
-	return IsText(key) && holdsCleanText(value)
+	return cleanKeys(value) && holdsCleanText(slices.Collect(maps.Values(object)))
 }
 
 // textMessage is the message of a value that holds text that is not UTF-8 or that holds a NUL character.

@@ -1,63 +1,96 @@
-package interfaces_test
+package {{.Package}}_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/orbeltest"
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 
-	"{{.Module}}/internal/{{.Package}}/application"
-	"{{.Module}}/internal/{{.Package}}/interfaces"
 	"{{.Module}}/routes"
 )
 
-func Test{{.Name}}IsCreatedWithItsLocation(t *testing.T) {
-	_, res := withOne{{.Name}}(t)
-	location := res.Header.Get("Location")
+const (
+	path = "/v{{.Version}}/{{.Path}}"
+	// fields are the members of the JSON of {{.One}}, and before and after the one that a test changes.
+	fields = `{{.Sample}}`
+	before = `{{.Changed.Before}}`
+	after  = `{{.Changed.After}}`
+)
 
-	if res.Status != http.StatusCreated || location != "/v{{.Version}}/{{.Path}}/1" {
-		t.Fatalf("POST = %d, Location %q; body: %s", res.Status, location, res.Body)
+func TestOneIsCreatedWithItsLocation(t *testing.T) {
+	res := apiWithOne(t).Post(path, sent(fields))
+	want(t, res, answer{http.StatusCreated, `{"data":{"id":2,` + fields + `}}`})
+
+	if location := res.Header.Get("Location"); location != path+"/2" {
+		t.Errorf("Location = %q, want %s/2", location, path)
 	}
 }
 
-func Test{{.Name}}IsShownAndListed(t *testing.T) {
-	api, _ := withOne{{.Name}}(t)
+func TestAllAreListedWithTheirPage(t *testing.T) {
+	want(t, apiWithOne(t).Get(path+"?sort=-id"), answer{http.StatusOK,
+		`{"data":[{"id":1,` + fields + `}],"meta":{"page":1,"per_page":20,"total":1,"last_page":1}}`})
+}
 
-	var (
-		shown struct {
-			Body interfaces.Response `json:"data"`
-		}
-		list struct{ Meta store.Meta }
-	)
+func TestAChangeKeepsTheFieldsThatWereNotSent(t *testing.T) {
+	changed := strings.Replace(fields, before, after, 1)
+	want(t, apiWithOne(t).Patch(path+"/1", sent(after)), answer{http.StatusOK, `{"data":{"id":1,` + changed + `}}`})
+}
 
-	api.Get("/v{{.Version}}/{{.Path}}/1").Decode(&shown)
-	api.Get("/v{{.Version}}/{{.Path}}").Decode(&list)
+func TestAWriteOnAVersionThatTheClientDidNotReadIsRefused(t *testing.T) {
+	api := apiWithOne(t)
+	read := api.Get(path + "/1").Header.Get("ETag")
+	api.Patch(path+"/1", sent(after))
 
-	if shown.Body.ID != 1 || list.Meta.Total != 1 {
-		t.Errorf("GET id = %d, list total = %d, want 1 and 1", shown.Body.ID, list.Meta.Total)
+	if res := api.Delete(path+"/1", "If-Match", read); res.Status != {{.Changed.Late}} {
+		t.Errorf("DELETE = %d, want %d; body: %s", res.Status, {{.Changed.Late}}, res.Body)
 	}
 }
 
-func Test{{.Name}}IsDeleted(t *testing.T) {
-	api, _ := withOne{{.Name}}(t)
-	deleted := api.Delete("/v{{.Version}}/{{.Path}}/1").Status
-	missing := api.Get("/v{{.Version}}/{{.Path}}/1").Status
+func TestADeletedOneIsGone(t *testing.T) {
+	api := apiWithOne(t)
+	want(t, api.Delete(path+"/1"), answer{status: http.StatusNoContent})
 
-	if deleted != http.StatusNoContent || missing != http.StatusNotFound {
-		t.Errorf("DELETE then GET = %d, %d, want 204 and 404", deleted, missing)
+	if res := api.Get(path + "/1"); res.Status != http.StatusNotFound {
+		t.Errorf("GET = %d, want 404; body: %s", res.Status, res.Body)
 	}
 }
 
-// withOne{{.Name}} is a client of the API where {{.A}} was created, and the answer to its POST.
-func withOne{{.Name}}(t *testing.T) (*orbeltest.Client, *orbeltest.Response) {
+func TestAWrongFieldIsRefusedByName(t *testing.T) {
+	res := apiWithOne(t).Post(path, sent(strings.Replace(fields, before, `{{.Changed.Wrong}}`, 1)))
+
+	if res.Status != http.StatusUnprocessableEntity || !strings.Contains(string(res.Body), `{"{{.Changed.Name}}":[`) {
+		t.Errorf("POST = %d, want 422 on {{.Changed.Name}}; body: %s", res.Status, res.Body)
+	}
+}
+
+// answer is what the API must answer.
+type answer struct {
+	status int
+	body   string
+}
+
+// want fails the test unless the response is the answer.
+func want(t *testing.T, res *orbeltest.Response, expected answer) {
+	t.Helper()
+
+	if got := (answer{res.Status, string(res.Body)}); got != expected {
+		t.Errorf("answer = %+v, want %+v", got, expected)
+	}
+}
+
+// sent is a JSON object of these members.
+func sent(members string) json.RawMessage {
+	return json.RawMessage("{" + members + "}")
+}
+
+// apiWithOne is the API where {{.One}} was created.
+func apiWithOne(t *testing.T) *orbeltest.Client {
 	t.Helper()
 
 	api := orbeltest.New(t, routes.API)
+	want(t, api.Post(path, sent(fields)), answer{http.StatusCreated, `{"data":{"id":1,` + fields + `}}`})
 
-	return api, api.Post("/v{{.Version}}/{{.Path}}", application.CreateParams{
-{{- range .Fields}}{{if not .Nullable}}
-		{{.Go}}: {{.Example}},
-{{- end}}{{end}}
-	})
+	return api
 }

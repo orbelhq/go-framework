@@ -18,7 +18,7 @@ You get an answer within 72 hours. A fix is released, then the advisory is publi
 ## Security model
 
 - SQL is always prepared, and table and column names are checked before they reach a query.
-- Only the fields of the input struct of a route reach the handler, and `id` is never written from the body.
+- Only the fields of the input struct of a route reach the handler, and a field of the path is never written.
 - A JSON body is limited to 128 KiB, unless the route sets `MaxBody`, and to 32 nested levels, a multipart form to
   10 MB, a list to 100 items per page; `null` is refused unless the field is nullable.
 - Session tokens are 256 random bits; only their SHA-256 hash is stored. The cookie `__Host-orbel_session` is

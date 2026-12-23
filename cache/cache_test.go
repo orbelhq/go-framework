@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/cache"
+	"github.com/orbelhq/go-framework/v2/cache"
 )
 
 // missing is what read gives for a key that is not stored.
@@ -26,7 +26,7 @@ func missing[T any]() []any {
 func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 	store := cache.New(t.TempDir() + "/cache")
 	empty := read[string](t.Context(), store, "user:1")
-	set(t, store, "user:1", "Ada", 0)
+	must(t, store.Set(t.Context(), "user:1", "Ada", 0))
 	stored := read[string](t.Context(), store, "user:1")
 	deleted, gone := store.Delete(t.Context(), "user:1"), read[string](t.Context(), store, "user:1")
 
@@ -40,7 +40,7 @@ func TestAValueIsStoredReadAndDeleted(t *testing.T) {
 func TestAValueIsTakenOnce(t *testing.T) {
 	store := cache.New(t.TempDir() + "/cache")
 	beforeAnyValue, folderErr := store.Take(t.Context(), "user:1")
-	set(t, store, "user:1", "Ada", 0)
+	must(t, store.Set(t.Context(), "user:1", "Ada", 0))
 	first, firstErr := store.Take(t.Context(), "user:1")
 	second, secondErr := store.Take(t.Context(), "user:1")
 	got := []any{beforeAnyValue, folderErr, first, firstErr, second, secondErr}
@@ -52,11 +52,21 @@ func TestAValueIsTakenOnce(t *testing.T) {
 
 func TestAnExpiredValueIsNotTaken(t *testing.T) {
 	store := cache.New(t.TempDir())
-	set(t, store, "user:1", "Ada", time.Nanosecond)
+	must(t, store.Set(t.Context(), "user:1", "Ada", time.Nanosecond))
 	time.Sleep(time.Millisecond)
 
 	if taken, err := store.Take(t.Context(), "user:1"); taken || err != nil {
 		t.Errorf("Take of an expired value = %v, %v, want false, nil", taken, err)
+	}
+}
+
+func TestAValueStoredUntilAPastDateHasExpired(t *testing.T) {
+	store := cache.New(t.TempDir())
+	must(t, store.Set(t.Context(), "user:1", "Ada", 0))
+	must(t, store.Set(t.Context(), "user:1", "Grace", -time.Second))
+
+	if got := read[string](t.Context(), store, "user:1"); !reflect.DeepEqual(got, missing[string]()) {
+		t.Errorf("a value stored for -1s = %v, want it missing", got)
 	}
 }
 
@@ -75,7 +85,7 @@ func TestAnUnreadableValueIsNotTaken(t *testing.T) {
 
 func TestAValueExpires(t *testing.T) {
 	store := cache.New(t.TempDir())
-	set(t, store, "count", 3, time.Nanosecond)
+	must(t, store.Set(t.Context(), "count", 3, time.Nanosecond))
 	expire()
 
 	if got := read[int](t.Context(), store, "count"); !reflect.DeepEqual(got, missing[int]()) {
@@ -96,8 +106,8 @@ func (c *counter) compute(context.Context) (int, error) {
 
 func TestRememberComputesOnce(t *testing.T) {
 	store, answer := cache.New(t.TempDir()), &counter{}
-	first, firstErr := cache.Remember(t.Context(), store, "answer", time.Minute, answer.compute)
-	second, secondErr := cache.Remember(t.Context(), store, "answer", time.Minute, answer.compute)
+	first, firstErr := cache.Remember(t.Context(), store, cache.Entry{Key: "answer", TTL: time.Minute}, answer.compute)
+	second, secondErr := cache.Remember(t.Context(), store, cache.Entry{Key: "answer", TTL: time.Minute}, answer.compute)
 
 	got := []any{first, firstErr, second, secondErr, answer.calls}
 	if want := []any{42, nil, 42, nil, 1}; !reflect.DeepEqual(got, want) {
@@ -109,7 +119,7 @@ func TestRememberReturnsTheErrorOfTheComputation(t *testing.T) {
 	failure := errors.New("down")
 	failing := func(context.Context) (int, error) { return 0, failure }
 
-	_, err := cache.Remember(t.Context(), cache.New(t.TempDir()), "other", time.Minute, failing)
+	_, err := cache.Remember(t.Context(), cache.New(t.TempDir()), cache.Entry{Key: "other", TTL: time.Minute}, failing)
 	if !errors.Is(err, failure) {
 		t.Errorf("Remember error = %v, want %v", err, failure)
 	}
@@ -117,9 +127,9 @@ func TestRememberReturnsTheErrorOfTheComputation(t *testing.T) {
 
 func TestClearRemovesEveryKey(t *testing.T) {
 	store, dir := newCache(t)
-	set(t, store, "a", "a", 0)
-	set(t, store, "b", "b", 0)
-	writeFile(t, dir, "openapi.json", "{}")
+	must(t, store.Set(t.Context(), "a", "a", 0))
+	must(t, store.Set(t.Context(), "b", "b", 0))
+	must(t, os.WriteFile(filepath.Join(dir, "openapi.json"), []byte("{}"), 0o600))
 
 	got := []any{store.Clear(t.Context()), fileNames(t, dir)}
 	if !reflect.DeepEqual(got, []any{nil, []string{"openapi.json"}}) {
@@ -130,7 +140,7 @@ func TestClearRemovesEveryKey(t *testing.T) {
 func TestAnUnreadableEntryIsAnError(t *testing.T) {
 	store := cache.New(t.TempDir())
 	function := store.Set(t.Context(), "bad", func() {}, 0)
-	set(t, store, "number", 1, 0)
+	must(t, store.Set(t.Context(), "number", 1, 0))
 
 	if asText := read[string](t.Context(), store, "number"); function == nil || asText[2] == nil {
 		t.Errorf("Set of a function = %v, Get of a number into a string = %v, want both refused", function, asText)
@@ -139,9 +149,9 @@ func TestAnUnreadableEntryIsAnError(t *testing.T) {
 
 func TestADamagedEntryIsMissingUntilItIsReplaced(t *testing.T) {
 	store, dir := newCache(t)
-	writeFile(t, dir, entryFile("count"), "{garbage")
+	must(t, os.WriteFile(filepath.Join(dir, entryFile("count")), []byte("{garbage"), 0o600))
 	damaged := read[int](t.Context(), store, "count")
-	set(t, store, "count", 1, 0)
+	must(t, store.Set(t.Context(), "count", 1, 0))
 
 	got := []any{damaged, read[int](t.Context(), store, "count")}
 	if want := []any{missing[int](), []any{1, true, nil}}; !reflect.DeepEqual(got, want) {
@@ -185,7 +195,7 @@ func TestAValueThatJSONCannotEncodeIsNotStored(t *testing.T) {
 
 func TestGetStopsWhenTheFolderIsAFile(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, "cache", "")
+	must(t, os.WriteFile(filepath.Join(dir, "cache"), []byte(""), 0o600))
 
 	if got := read[string](t.Context(), cache.New(filepath.Join(dir, "cache")), "key"); got[1] == true || got[2] == nil {
 		t.Errorf("Get = %v, want the error of the folder", got)
@@ -207,7 +217,7 @@ func TestAnEntryThatIsAFolderIsAnError(t *testing.T) {
 
 func TestGetLeavesAnExpiredEntryToPrune(t *testing.T) {
 	store, dir := newCache(t)
-	set(t, store, "count", 3, time.Nanosecond)
+	must(t, store.Set(t.Context(), "count", 3, time.Nanosecond))
 	expire()
 
 	expired, kept := read[int](t.Context(), store, "count"), len(fileNames(t, dir))

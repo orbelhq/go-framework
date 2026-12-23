@@ -1,0 +1,186 @@
+package orbel
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"reflect"
+	"strings"
+
+	"github.com/orbelhq/go-framework/v2/problem"
+)
+
+const (
+	// maxBody is the largest JSON body read, 128 KiB, unless the route sets another limit.
+	maxBody = 128 << 10
+	// maxDepth is the most arrays and objects that a JSON body nests in one another.
+	maxDepth = 32
+)
+
+var uploadType = reflect.TypeFor[*multipart.FileHeader]()
+
+// readBody reads the body of a route that takes one: the form and files of multipart/form-data, or JSON.
+func (route *Route) readBody(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	if !takesBody(route.Method) {
+		return nil, nil
+	}
+
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if media == "multipart/form-data" && route.takesFiles() {
+		return readForm(w, r, route.input.body.rules)
+	}
+
+	return route.readJSON(w, r)
+}
+
+// takesFiles tells whether the body of the route is a form with files.
+func (route *Route) takesFiles() bool {
+	return route.input.body.rules.TakesFiles()
+}
+
+// readJSON reads a JSON body. A declared type that is not JSON is refused even without a body: a form of another site
+// always declares one. An empty body is an empty input, and a body that declares no type is refused.
+func (route *Route) readJSON(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if !mayBeJSON(media) {
+		return nil, route.unsupportedMedia()
+	}
+
+	content, err := readLimited(http.MaxBytesReader(w, r.Body, route.maxBody))
+	if err != nil || len(bytes.TrimSpace(content)) == 0 {
+		return nil, err
+	}
+
+	if media == "" {
+		return nil, route.unsupportedMedia()
+	}
+
+	return decode(content)
+}
+
+// mayBeJSON tells whether a media type is JSON, or missing: application/json, or a type with the +json suffix of RFC
+// 6839 such as application/merge-patch+json.
+func mayBeJSON(media string) bool {
+	return media == "" || media == "application/json" || strings.HasPrefix(media,
+		"application/") && strings.HasSuffix(media, "+json")
+}
+
+// unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form.
+func (route *Route) unsupportedMedia() error {
+	detail := "Send the body as application/json."
+
+	if route.takesFiles() {
+		detail = "Send the body as application/json, or multipart/form-data with files."
+	}
+
+	return problem.New(http.StatusUnsupportedMediaType, detail)
+}
+
+// decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of
+// their field: a body that is not JSON, or holds more than one value, answers 400, and so does JSON that is not an
+// object.
+func decode(content []byte) (map[string]any, error) {
+	var input map[string]any
+
+	decoder := json.NewDecoder(bytes.NewReader(content))
+	decoder.UseNumber()
+	err := decoder.Decode(&input)
+
+	if isNotObject(input, err) {
+		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
+	}
+
+	if !endsAfter(decoder, err) {
+		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
+	}
+
+	return input, nil
+}
+
+// isNotObject tells whether the decoded JSON is another value than an object: an array, text, a number or null.
+func isNotObject(input map[string]any, err error) bool {
+	_, mismatch := errors.AsType[*json.UnmarshalTypeError](err)
+
+	return mismatch || err == nil && input == nil
+}
+
+// endsAfter tells whether the value decoded without error and nothing follows it.
+func endsAfter(decoder *json.Decoder, err error) bool {
+	_, trailing := decoder.Token()
+
+	return err == nil && errors.Is(trailing, io.EOF)
+}
+
+// readLimited reads a JSON body, and answers 413 beyond its limit: the server then closes the connection. A body cut
+// short by the client, or nested too deep, answers 400.
+func readLimited(body io.Reader) ([]byte, error) {
+	content, err := io.ReadAll(body)
+	if err != nil {
+		return nil, bodyError(err)
+	}
+
+	if depthOf(content) > maxDepth {
+		return nil, problem.New(http.StatusBadRequest,
+			fmt.Sprintf("The request body nests more than %d arrays or objects.", maxDepth))
+	}
+
+	return content, nil
+}
+
+// bodyError is the 413 of a body beyond its limit, the 400 of one that cannot be read.
+func bodyError(err error) error {
+	if beyond, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		return problem.New(http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("The request body is larger than %d bytes.", beyond.Limit))
+	}
+
+	return problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)
+}
+
+// depthOf is the most arrays and objects that the JSON nests in one another, read in one pass without a copy.
+func depthOf(content []byte) int {
+	var scan nesting
+
+	for _, character := range content {
+		scan.read(character)
+	}
+
+	return scan.deepest
+}
+
+// nesting counts the arrays and objects open in a JSON text, those of a string left out.
+type nesting struct {
+	depth, deepest    int
+	inString, escaped bool
+}
+
+// read reads one character.
+func (n *nesting) read(character byte) {
+	switch {
+	case n.escaped:
+		n.escaped = false
+	case n.inString:
+		n.escaped = character == '\\'
+		n.inString = character != '"'
+	default:
+		n.open(character)
+	}
+}
+
+// open reads a character out of a string.
+func (n *nesting) open(character byte) {
+	switch character {
+	case '"':
+		n.inString = true
+	case '{', '[':
+		n.depth++
+		n.deepest = max(n.deepest, n.depth)
+	case '}', ']':
+		n.depth--
+	}
+}

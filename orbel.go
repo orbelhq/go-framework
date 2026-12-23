@@ -1,117 +1,185 @@
-// Package orbel is a micro framework to design and serve JSON APIs in minutes: versioned routes, validation,
+// Package orbel is a framework for JSON APIs that are built to run in production: versioned routes, validation,
 // typed inputs and responses, and errors as RFC 9457 problem details.
 package orbel
 
 import (
 	"cmp"
 	"context"
-	"database/sql"
+	"errors"
 	"fmt"
 	"iter"
 	"net/http"
 	"slices"
-	"sync"
-	"sync/atomic"
+	"time"
 
-	"github.com/orbelhq/go-framework/cache"
-	"github.com/orbelhq/go-framework/database"
-	"github.com/orbelhq/go-framework/internal/validation"
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/cache"
+	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // Version is the version of Orbel.
-const Version = "1.1.0"
+const Version = "2.0.0-dev"
 
-// App is an Orbel API: its configuration, its database, its storage, its cache, its sessions and its routes.
+// App is an Orbel API: its configuration, its storage, its cache, its sessions and its routes.
 type App struct {
 	config   Config
-	db       *sql.DB
-	dialect  database.Dialect
+	db       *database.DB
 	storage  *store.Storage
 	cache    *cache.Cache
 	sessions *Sessions
 
+	middlewares []Middleware
 	routes      []*Route
 	tree        *node
-	entries     map[string]http.HandlerFunc
-	validator   validation.Validator
-	tools       []*Route
-	toolsByName map[string]*Route
-	middlewares []Middleware
-	deprecated  map[int]deprecation
-	seeds       []func(ctx context.Context, seed *store.Seeder) error
-	// routesHandler is the router inside the middlewares of app.Use, built at its first call. A middleware that
-	// panics when it is built panics again at each request, which answers 500: no request skips a middleware.
-	routesHandler func() http.Handler
-	chainBuilt    atomic.Bool
-	access        http.Handler
-	throttles     map[string]*limiter
-	writes        WriteLocker
-	versions      map[int]bool
+	versions    map[int]*version
+	tools       map[string]*Route
+	seeds       []Seed
+	throttles   int
+
+	// errs are the mistakes of the declaration, which stop the start; the API is built once it ended.
+	errs    []error
+	isBuilt bool
+	entries map[string]http.HandlerFunc
+	handler http.Handler
+	access  http.Handler
 }
 
-// New returns the API of the configuration, each empty field given its default: it opens the database of
-// DatabaseURL, if any, and keeps the tables of the stores in it with StoreInDatabase.
+// Seed inserts rows for development: a function of database/seeds.
+type Seed func(ctx context.Context, seeder *store.Seeder) error
+
+// New returns the API of the configuration, each empty field given its default, with what the declaration gives it: its
+// middlewares, its versions and its seeds. It opens the database first, and returns every mistake of the declaration in
+// one error: a path declared twice, a rule unknown, a type of the path that its handler does not take.
 //
 //	cfg, err := orbel.LoadConfig(".env")
-//	app, err := orbel.New(cfg)
-func New(cfg Config) (*App, error) {
+//	app, err := orbel.New(cfg, routes.API)
+//
+// with, in routes/api.go:
+//
+//	func API(app *orbel.App) {
+//		app.Use(app.Throttle(60, time.Minute))
+//		app.Version(1, users.Routes(app), products.Routes(app))
+//		app.Seeds(seeds.Users, seeds.Products)
+//	}
+func New(cfg Config, declare func(app *App)) (*App, error) {
 	cfg = cfg.withDefaults()
-
 	if err := cfg.check(); err != nil {
 		return nil, err
 	}
 
-	app := assemble(cfg)
-	if err := app.useDatabase(); err != nil {
+	db, err := openDatabase(cfg)
+	if err != nil {
 		return nil, err
 	}
 
-	app.validator = validation.Validator{Unique: app.storage.Unique, Exists: app.storage.Exists}
+	app := assemble(cfg, db)
+	declare(app)
+
+	if err := app.build(); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 
 	return app, nil
 }
 
-// assemble is the API of a checked configuration, without its database.
-func assemble(cfg Config) *App {
-	app := &App{
-		config: cfg, storage: store.NewStorage(cfg.StoragePath), cache: cache.New(cfg.CachePath),
-		throttles: map[string]*limiter{}, versions: map[int]bool{}, deprecated: map[int]deprecation{}, tree: newNode(),
-		writes: cmp.Or[WriteLocker](cfg.WriteLocker, newWriteLocks()),
-	}
-	app.sessions = &Sessions{
-		store:    cmp.Or[SessionStore](cfg.SessionStore, app.cache),
-		lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
-	}
-	app.routesHandler = sync.OnceValue(app.wrapRoutes)
-	app.entries = app.builtins()
-	app.access = accessLog{logger: cfg.Logger, next: app.dispatch}
+// assemble is the API of a checked configuration, before its declaration.
+func assemble(cfg Config, db *database.DB) *App {
+	files := cache.New(cfg.CachePath)
 
-	return app
+	return &App{
+		config: cfg, db: db, storage: store.New(db), cache: files,
+		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*Route{},
+		sessions: &Sessions{
+			store: cmp.Or[SessionStore](cfg.SessionStore, files), lifetime: cfg.SessionLifetime, cookies: cfg.SessionCookie,
+		},
+	}
 }
 
-// useDatabase opens DatabaseURL, if set, and stores the tables in it with StoreInDatabase.
-func (a *App) useDatabase() error {
-	if a.config.DatabaseURL == "" {
-		return nil
-	}
+// build ends the declaration: it returns its mistakes, or wraps the routes in the middlewares.
+func (a *App) build() error {
+	a.isBuilt = true
+	a.entries = a.builtins()
+	a.handler = wrap(http.HandlerFunc(a.serveRoutes), a.middlewares)
+	a.access = accessLog{logger: a.config.Logger, next: a.dispatch}
 
-	db, dialect, err := database.Open(context.Background(), a.config.DatabaseURL)
+	return errors.Join(a.errs...)
+}
+
+// refuse keeps a mistake of the declaration for New to return.
+func (a *App) refuse(format string, values ...any) {
+	a.errs = append(a.errs, fmt.Errorf("orbel: "+format, values...))
+}
+
+// mustDeclare panics once the API is built: what is declared then would never run.
+func (a *App) mustDeclare(name string) {
+	if a.isBuilt {
+		panic("orbel: call " + name + " in the function given to orbel.New: the API is already built")
+	}
+}
+
+// connectTimeout is how long New waits for the database to answer: a server that is down stops the start, it does
+// not hang it.
+const connectTimeout = 10 * time.Second
+
+// The lifetimes of a connection of the pool: a database or a proxy that closes the connections it finds old or idle
+// would otherwise hand a dead one to a request.
+const (
+	connectionLifetime = 30 * time.Minute
+	connectionIdleTime = 5 * time.Minute
+)
+
+// openDatabase opens the database of the configuration, and stops when it does not answer within connectTimeout. Its
+// pool keeps at most DatabaseMaxConnections connections open, all of them ready for the next request, and renews each
+// one before a database or a proxy drops it.
+func openDatabase(cfg Config) (*database.DB, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
+	defer cancel()
+
+	db, err := database.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	a.db, a.dialect = db, dialect
-	a.storeInDatabase()
+	db.SetMaxOpenConns(cfg.DatabaseMaxConnections)
+	db.SetMaxIdleConns(cfg.DatabaseMaxConnections)
+	db.SetConnMaxLifetime(connectionLifetime)
+	db.SetConnMaxIdleTime(connectionIdleTime)
 
-	return nil
+	return db, nil
 }
 
-// storeInDatabase keeps the tables of the stores in the database with StoreInDatabase.
-func (a *App) storeInDatabase() {
-	if a.config.StoreInDatabase {
-		a.storage = store.NewSQLStorage(a.db, a.dialect)
+// Use adds middlewares around every route, the first one outermost. They also see the 404, 405 and OPTIONS answers, but
+// not the probes. Each is called once, when the API starts, and wraps a tool call of POST /mcp once, with its message.
+func (a *App) Use(middlewares ...Middleware) {
+	a.mustDeclare("Use")
+	a.middlewares = append(a.middlewares, middlewares...)
+}
+
+// Seeds adds the seeds that orbel db seed runs, in their order.
+func (a *App) Seeds(seeds ...Seed) {
+	a.mustDeclare("Seeds")
+	a.seeds = append(a.seeds, seeds...)
+}
+
+// Seed runs the seeds in one transaction, and returns the number of rows inserted in each table: on an error, none is
+// kept.
+func (a *App) Seed(ctx context.Context) (map[string]int, error) {
+	seeder := store.NewSeeder(a.storage)
+
+	err := a.storage.Transaction(ctx, func(ctx context.Context) error {
+		var err error
+
+		for i := 0; i < len(a.seeds) && err == nil; i++ {
+			err = a.seeds[i](ctx, seeder)
+		}
+
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
+
+	return seeder.Counts(), nil
 }
 
 // Config returns the configuration of the API, its defaults given.
@@ -123,20 +191,15 @@ func (a *App) Config() Config {
 	return cfg
 }
 
-// DB returns the database of DatabaseURL, or nil without one.
-func (a *App) DB() *sql.DB {
-	return a.db
-}
-
-// Dialect returns the SQL dialect of the database: database.SQLite, database.Postgres or database.MySQL, or nil
-// without one.
-func (a *App) Dialect() database.Dialect {
-	return a.dialect
-}
-
-// Storage returns where the stores keep their tables: store.NewTable[User](app.Storage()).
+// Storage returns the tables of the API: store.NewTable[User](app.Storage()).
 func (a *App) Storage() *store.Storage {
 	return a.storage
+}
+
+// DB returns the database of the API, for its pool; a query goes through Storage().Connection, which knows the
+// transaction it is in.
+func (a *App) DB() *database.DB {
+	return a.db
 }
 
 // Cache returns the cache of the API.
@@ -149,38 +212,12 @@ func (a *App) Sessions() *Sessions {
 	return a.sessions
 }
 
-// Version declares the routes of version n, served under /v{n}: app.Version(1, routes.V1).
-//
-// It panics on a version below 1 or declared twice.
-func (a *App) Version(n int, routes func(r *Router, app *App)) {
-	if n < 1 || a.versions[n] {
-		panic(fmt.Sprintf("orbel: version %d is below 1 or declared twice", n))
-	}
-
-	a.mustDeclare("a version is declared")
-	a.versions[n] = true
-	routes(&Router{version: n, app: a}, a)
-}
-
-// AddSeeds adds the seeds that orbel db seed runs: app.AddSeeds(users.Seed).
-func (a *App) AddSeeds(seeds ...func(ctx context.Context, seed *store.Seeder) error) {
-	a.seeds = append(a.seeds, seeds...)
-}
-
-// Seed runs the seeds in the storage, until one fails, and returns the number of rows inserted in each table.
-func (a *App) Seed(ctx context.Context) (map[string]int, error) {
-	seeder := store.NewSeeder(a.storage)
-
-	var err error
-
-	for i := 0; i < len(a.seeds) && err == nil; i++ {
-		err = a.seeds[i](ctx, seeder)
-	}
-
-	return seeder.Counts(), err
-}
-
 // Routes gives the routes in the order they were declared.
 func (a *App) Routes() iter.Seq[*Route] {
 	return slices.Values(a.routes)
+}
+
+// Close closes the database. Run closes it when it ends.
+func (a *App) Close() error {
+	return a.db.Close()
 }

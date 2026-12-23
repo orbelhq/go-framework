@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
 // hostName is a host name, such as api.example.com or a service of Docker Compose.
@@ -62,14 +62,9 @@ func hostOf(authority string) string {
 	return canonicalHost(host)
 }
 
-// refusesHost tells whether the Host of the request is not one of the API; the health check answers any.
+// refusesHost tells whether the Host of the request is not one of the API; a probe answers any.
 func (a *App) refusesHost(r *http.Request) bool {
-	return !isHealthCheck(r) && a.checksHost() && !a.ownsHost(r.Host)
-}
-
-// isHealthCheck tells whether the request is GET or HEAD /health, which a probe calls by the address of the API.
-func isHealthCheck(r *http.Request) bool {
-	return r.URL.Path == healthPath && isReadMethod(r.Method)
+	return !isProbe(r) && a.checksHost() && !a.ownsHost(r.Host)
 }
 
 // checksHost tells whether the API checks the Host: always in debug, where a page of another site whose DNS name was

@@ -1,255 +1,208 @@
 package store
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"io/fs"
-	"maps"
-	"math"
-	"os"
-	"path/filepath"
-	"slices"
-	"strconv"
-	"sync"
+	"reflect"
 
-	"github.com/orbelhq/go-framework/internal/atomicfile"
+	"github.com/orbelhq/go-framework/v2/domain"
 )
 
-// A table keeps every integer of the database as an int, which needs 64 bits: on a 32-bit platform (386, arm…), this
-// constant is negative and the build stops here.
-const _ uint = strconv.IntSize - 64
-
-// record is one stored item, with its "id".
-type record = map[string]any
-
-// rowTable stores rows keyed by an integer id: a JSON file, or a table of the database.
-type rowTable interface {
-	// Find returns the row, or nil when it does not exist.
-	Find(ctx context.Context, id int) (record, error)
-	// FindMany returns the rows of the ids that exist, in no particular order.
-	FindMany(ctx context.Context, ids []int) ([]record, error)
-	// Count returns the number of rows equal to every field of where.
-	Count(ctx context.Context, where record) (int, error)
-	// Select returns the rows of the query that the window holds, in the order of its sort.
-	Select(ctx context.Context, q query, rows window) ([]record, error)
-	// Insert stores a new row and returns it with its id.
-	Insert(ctx context.Context, values record) (record, error)
-	// Update changes the given fields of a row and returns the row, or nil when it does not exist.
-	Update(ctx context.Context, id int, values record) (record, error)
-	// Delete removes a row and tells whether it existed. A deleted id is never given to a new row; a delete that a
-	// foreign key refuses is ErrConflict.
-	Delete(ctx context.Context, id int) (bool, error)
-	// Unique tells whether no other row than id holds the value in the column: the unique rule.
-	Unique(ctx context.Context, column string, value any, id int) (bool, error)
+// Table keeps one model in the table named after it: User in users, OrderLine in order_lines. The model is a struct
+// with json tags in snake_case and an ID int tagged "id"; a field tagged store:"unique" is one that no two rows share,
+// by a UNIQUE constraint of its migration.
+//
+// The values of Create, Update and Paginate are structs too, such as the params of a route, read through their json
+// tags: a field tagged omitempty is left out when it is empty, and a field of the path is never written.
+type Table[T any] struct {
+	rows  rows
+	model model
 }
 
-// window is the part of the matching rows that Select returns: at most limit rows, after offset ones.
-type window struct {
-	limit  int
-	offset int
+// NewTable returns the table of the model: store.NewTable[User](storage). It panics on a struct that is not a model.
+func NewTable[T any](storage *Storage) *Table[T] {
+	read := modelOf(reflect.TypeFor[T]())
+
+	return &Table[T]{rows: rows{storage: storage, name: read.table}, model: read}
 }
 
-// maxFileBytes is the size past which an insert or an update of a JSON table is ErrFull, 8 MiB: every request reads the
-// whole file, so a table that large belongs in the database.
-const maxFileBytes = 8 << 20
+// Create stores a model from the values, such as the CreateParams of a route, and returns it with its id, or a
+// *domain.TakenError when another row holds one of its unique values.
+func (t *Table[T]) Create(ctx context.Context, values any) (T, error) {
+	var created T
 
-// jsonTable is a table stored in a JSON file: enough to prototype without a database.
-type jsonTable struct {
-	dir    string
-	name   string
-	lock   *sync.Mutex
-	unique uniqueColumns
-}
-
-// Find returns the row, or nil when it does not exist.
-func (t jsonTable) Find(ctx context.Context, id int) (record, error) {
-	rows, err := t.locked(ctx)
-
-	return withID(id, rows[id]), err
-}
-
-// FindMany returns the rows of the ids that exist.
-func (t jsonTable) FindMany(ctx context.Context, ids []int) ([]record, error) {
-	rows, err := t.locked(ctx)
-	found := make([]record, 0, len(ids))
-
-	for _, id := range ids {
-		found = append(found, withID(id, rows[id]))
+	given, err := t.given(values)
+	if err != nil {
+		return created, err
 	}
 
-	return slices.DeleteFunc(found, isDeleted), err
+	err = settled(ctx, t.rows.storage, func() error {
+		created, err = t.insert(ctx, given)
+
+		return err
+	})
+
+	return created, err
 }
 
-// Count returns the number of rows equal to every field of where.
-func (t jsonTable) Count(ctx context.Context, where record) (int, error) {
-	rows, err := t.matching(ctx, where)
+// Check refuses, by an error, a stored model that may not be written over: orbel.Precondition gives the one of
+// If-Match.
+type Check[T any] func(stored T) error
 
-	return len(rows), err
+// Update changes the fields of the values, such as the UpdateParams of a route, once the checks accept the stored
+// model, and returns the model. Its errors are those of Find, of Create and of the checks.
+func (t *Table[T]) Update(ctx context.Context, id int, values any, checks ...Check[T]) (T, error) {
+	given, err := t.given(values)
+	if err != nil {
+		return *new(T), err
+	}
+
+	return t.rewrite(ctx, id, func(stored T) (*row, error) {
+		return given, checked(stored, checks)
+	})
 }
 
-// Select returns the rows of the query that the window holds. The file is read whole: O(rows) per call.
-func (t jsonTable) Select(ctx context.Context, q query, part window) ([]record, error) {
-	rows, err := t.matching(ctx, q.where)
+// Change applies a rule of the model to the stored one, which no other request changes meanwhile, and stores what the
+// rule changed, or nothing when it refuses: users.Change(ctx, id, (*User).Deactivate). Of two requests at once, the
+// second gets what the first stored.
+func (t *Table[T]) Change(ctx context.Context, id int, rule func(stored *T) error) (T, error) {
+	return t.rewrite(ctx, id, func(stored T) (*row, error) {
+		before, err := t.whole(stored)
+		if err != nil {
+			return nil, err
+		}
 
+		if err := rule(&stored); err != nil {
+			return nil, err
+		}
+
+		after, err := t.whole(stored)
+		if err != nil {
+			return nil, err
+		}
+
+		return after.changedSince(before), nil
+	})
+}
+
+// whole is every column of the model but its id.
+func (t *Table[T]) whole(stored T) (*row, error) {
+	return fill(reflect.ValueOf(stored), t.model.stored())
+}
+
+// Delete removes the model once the checks accept it. It returns a *domain.NotFoundError when it does not exist, and a
+// *domain.RefusedError when a foreign key of the database refuses it.
+func (t *Table[T]) Delete(ctx context.Context, id int, checks ...Check[T]) error {
+	return t.hold(ctx, id, func(ctx context.Context, stored T) error {
+		if err := checked(stored, checks); err != nil {
+			return err
+		}
+
+		return t.rows.delete(ctx, id)
+	})
+}
+
+// checked is the first refusal of the checks.
+func checked[T any](stored T, checks []Check[T]) error {
+	for _, check := range checks {
+		if err := check(stored); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// given reads the values of a write, whose fields must be columns of the model.
+func (t *Table[T]) given(values any) (*row, error) {
+	given, err := rowOf(values)
 	if err != nil {
 		return nil, err
 	}
 
-	sortRows(rows, cmp.Or(q.sort, "id"))
-	start := min(part.offset, len(rows))
-
-	return rows[start:min(start+part.limit, len(rows))], nil
+	return given, t.model.refuseUnknown(given.columns)
 }
 
-// matching returns the rows equal to every field of where, in no particular order.
-func (t jsonTable) matching(ctx context.Context, where record) ([]record, error) {
-	rows, err := t.locked(ctx)
-	found := make([]record, 0, len(rows))
-
-	for id, row := range rows {
-		found = append(found, withID(id, row))
+// insert stores the values and reads the new model.
+func (t *Table[T]) insert(ctx context.Context, given *row) (T, error) {
+	if err := t.checkFree(ctx, given, 0); err != nil {
+		return *new(T), err
 	}
 
-	return slices.DeleteFunc(found, func(row record) bool { return isDeleted(row) || !matches(row, where) }), err
-}
-
-// locked reads the rows under the lock of the storage.
-func (t jsonTable) locked(ctx context.Context) (map[int]record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	return t.read(ctx)
-}
-
-// Insert stores a new row and returns it with its id, or ErrConflict when another row holds one of its values that the
-// unique rule checks, or ErrFull past maxFileBytes.
-func (t jsonTable) Insert(ctx context.Context, values record) (record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	rows, err := t.read(ctx)
-
-	if err := cmp.Or(err, t.conflictOf(rows, values, 0)); err != nil {
-		return nil, err
-	}
-
-	id := nextID(rows)
-	rows[id] = withoutID(values)
-
-	return withID(id, rows[id]), t.write(rows, maxFileBytes)
-}
-
-// nextID is the id after the largest one, deleted rows included.
-func nextID(rows map[int]record) int {
-	return slices.Max(append(slices.Collect(maps.Keys(rows)), 0)) + 1
-}
-
-// Update changes the given fields of a row and returns the row, or nil when it does not exist, or ErrConflict when
-// another row holds one of its values that the unique rule checks, or ErrFull past maxFileBytes.
-func (t jsonTable) Update(ctx context.Context, id int, values record) (record, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	rows, err := t.read(ctx)
-
-	if err != nil || rows[id] == nil {
-		return nil, err
-	}
-
-	return t.change(rows, id, values)
-}
-
-// change writes the values to the row of id, unless another row holds one of them that the unique rule checks.
-func (t jsonTable) change(rows map[int]record, id int, values record) (record, error) {
-	if err := t.conflictOf(rows, values, id); err != nil {
-		return nil, err
-	}
-
-	maps.Copy(rows[id], withoutID(values))
-
-	return withID(id, rows[id]), t.write(rows, maxFileBytes)
-}
-
-// Delete removes a row and tells whether it existed. Its id stays in the file as null, so that no new row takes it,
-// as with an auto-increment key in SQL. It takes a file of any size, to make room in a full one.
-func (t jsonTable) Delete(ctx context.Context, id int) (bool, error) {
-	t.lock.Lock()
-	defer t.lock.Unlock()
-
-	rows, err := t.read(ctx)
-
-	if err != nil || rows[id] == nil {
-		return false, err
-	}
-
-	rows[id] = nil
-
-	return true, t.write(rows, math.MaxInt)
-}
-
-// read reads the rows of the file, unless the request is already canceled: the lock may have waited. A deleted row
-// is nil.
-func (t jsonTable) read(ctx context.Context) (map[int]record, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-
-	content, err := t.content()
-
+	id, err := t.rows.insert(ctx, given)
 	if err != nil {
-		return nil, err
+		return *new(T), err
 	}
 
-	return t.decode(content)
+	return t.Find(ctx, id)
 }
 
-// content is the text of the file, an empty table when the file does not exist yet.
-func (t jsonTable) content() ([]byte, error) {
-	file, err := os.OpenInRoot(t.dir, t.name)
+// hold reads the model of the id and gives it to the write, in a transaction that holds its row.
+func (t *Table[T]) hold(ctx context.Context, id int, write func(ctx context.Context, stored T) error) error {
+	storage := t.rows.storage
+	held := func(ctx context.Context) error {
+		stored, err := t.find(ctx, id, t.rows.dialect().LockRow())
+		if err != nil {
+			return err
+		}
 
-	if errors.Is(err, fs.ErrNotExist) {
-		return []byte("{}"), nil
+		return write(ctx, stored)
 	}
 
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = file.Close() }()
-
-	return io.ReadAll(file)
+	return settled(ctx, storage, func() error { return storage.Transaction(ctx, held) })
 }
 
-func (t jsonTable) decode(content []byte) (map[int]record, error) {
-	rows := map[int]record{}
+// rewrite stores the values that next makes of the model of the id, which it holds, and reads it again.
+func (t *Table[T]) rewrite(ctx context.Context, id int, next func(stored T) (*row, error)) (T, error) {
+	var written T
 
-	if err := decodeNumbers(content, &rows); err != nil {
-		return nil, fmt.Errorf("%s is not a JSON table: %w", filepath.Join(t.dir, t.name), err)
-	}
+	err := t.hold(ctx, id, func(ctx context.Context, stored T) error {
+		given, err := next(stored)
+		if err != nil {
+			return err
+		}
 
-	for _, row := range rows {
-		numbers(row)
-	}
+		written, err = t.replace(ctx, id, given)
 
-	return rows, nil
+		return err
+	})
+
+	return written, err
 }
 
-// write replaces the file so that a reader never sees half of it, even after a crash. More bytes than the
-// maximum are ErrFull, and the file stays as it was.
-func (t jsonTable) write(rows map[int]record, maxBytes int) error {
-	content, err := json.MarshalIndent(rows, "", "    ")
+// replace stores the values in the row of the id, and reads the model again.
+func (t *Table[T]) replace(ctx context.Context, id int, given *row) (T, error) {
+	if err := t.checkFree(ctx, given, id); err != nil {
+		return *new(T), err
+	}
 
+	if err := t.rows.update(ctx, id, given); err != nil {
+		return *new(T), err
+	}
+
+	return t.Find(ctx, id)
+}
+
+// checkFree refuses a unique value that another row than id holds. A NULL is never a duplicate.
+func (t *Table[T]) checkFree(ctx context.Context, given *row, id int) error {
+	for _, name := range t.model.uniqueNames() {
+		value, _ := given.valueOf(name)
+		if value == nil {
+			continue
+		}
+
+		held, err := t.rows.isHeld(ctx, row{columns: []string{name}, values: []any{value}}, id)
+		if err != nil || held {
+			return takenOr(err, name)
+		}
+	}
+
+	return nil
+}
+
+func takenOr(err error, field string) error {
 	if err != nil {
 		return err
 	}
 
-	if len(content) > maxBytes {
-		return full(t.name)
-	}
-
-	return atomicfile.Write(t.dir, t.name, content)
+	return domain.Taken(field)
 }

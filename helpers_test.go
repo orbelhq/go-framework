@@ -1,7 +1,9 @@
 package orbel_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -10,29 +12,29 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 // check is one expectation on a response: a value of its JSON body or one of its headers.
 type check func(t *testing.T, res *orbeltest.Response)
 
-// want fails the test when the response has another status, 0 for any, or fails one of the checks.
-func want(t *testing.T, res *orbeltest.Response, status int, checks ...check) {
+// want fails the test when the response fails one of the checks.
+func want(t *testing.T, res *orbeltest.Response, checks ...check) {
 	t.Helper()
 
-	for _, verify := range append([]check{statusIs(status)}, checks...) {
+	for _, verify := range checks {
 		verify(t, res)
 	}
 }
 
-// statusIs checks the status of the response, any status for 0.
-func statusIs(status int) check {
+// status checks the status of the response.
+func status(want int) check {
 	return func(t *testing.T, res *orbeltest.Response) {
 		t.Helper()
 
-		if status != 0 && res.Status != status {
-			t.Errorf("status = %d, want %d; body: %s", res.Status, status, res.Body)
+		if res.Status != want {
+			t.Errorf("status = %d, want %d; body: %s", res.Status, want, res.Body)
 		}
 	}
 }
@@ -44,6 +46,17 @@ func body(path string, value any) check {
 
 		if got := jsonPath(t, res, path); !reflect.DeepEqual(got, decoded(value)) {
 			t.Errorf("%s = %v, want %v", path, got, value)
+		}
+	}
+}
+
+// hasError checks that the 422 refuses the field at this path, whose dots are part of its name.
+func hasError(path string) check {
+	return func(t *testing.T, res *orbeltest.Response) {
+		t.Helper()
+
+		if refused, _ := jsonPath(t, res, "errors").(map[string]any); refused[path] == nil {
+			t.Errorf("no error on %s in %s", path, res.Body)
 		}
 	}
 }
@@ -133,25 +146,56 @@ func documentOf(t *testing.T, app *orbel.App) string {
 	return string(encoded)
 }
 
-// documented builds an API with the routes as version 1, and gives its OpenAPI document in JSON.
-func documented(t *testing.T, routes func(r *orbel.Router, app *orbel.App)) string {
+// documented is the OpenAPI document, in JSON, of an API with the routes as version 1.
+func documented(t *testing.T, routes ...orbel.Endpoint) string {
 	t.Helper()
 
-	return documentOf(t, built(t, versioned(routes)))
+	return documentOf(t, built(t, serving(routes...)))
 }
 
-// versioned builds an API with the routes as version 1.
-func versioned(routes func(r *orbel.Router, app *orbel.App)) func(cfg orbel.Config) (*orbel.App, error) {
-	return func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
+// serving is an API with the routes as version 1.
+func serving(routes ...orbel.Endpoint) func(app *orbel.App) {
+	return func(app *orbel.App) { app.Version(1, routes) }
+}
 
-		app.Version(1, routes)
-
-		return app, nil
+// behind is the API of the declaration behind the middlewares.
+func behind(declare func(app *orbel.App), middlewares ...orbel.Middleware) func(app *orbel.App) {
+	return func(app *orbel.App) {
+		app.Use(middlewares...)
+		declare(app)
 	}
+}
+
+// empty is an API without routes.
+func empty(*orbel.App) {}
+
+// built is the API of the declaration, its configuration changed first, for a test that needs no client.
+func built(tb testing.TB, declare func(app *orbel.App), changes ...func(cfg *orbel.Config)) *orbel.App {
+	tb.Helper()
+
+	return orbeltest.New(tb, declare, changes...).App()
+}
+
+// logging logs in text to log.
+func logging(log *bytes.Buffer) func(cfg *orbel.Config) {
+	return func(cfg *orbel.Config) { cfg.Logger = slog.New(slog.NewTextHandler(log, nil)) }
+}
+
+// inDebug puts the API in debug.
+func inDebug(cfg *orbel.Config) { cfg.Debug = true }
+
+// refusal is the error of an API whose declaration is wrong, which stops the test when New accepts it.
+func refusal(t *testing.T, declare func(app *orbel.App)) string {
+	t.Helper()
+
+	app, err := orbel.New(orbeltest.Config(t), declare)
+	if err == nil {
+		_ = app.Close()
+
+		t.Fatal("New() took the declaration")
+	}
+
+	return err.Error()
 }
 
 // holdsAll fails the test unless the text holds each of the parts.
@@ -164,17 +208,21 @@ func holdsAll(t *testing.T, text string, parts ...string) {
 	}
 }
 
-// postJSON posts a raw JSON body to the API and records the answer.
-func postJSON(t *testing.T, app http.Handler, path, content string) *httptest.ResponseRecorder {
+// rawJSON is a POST with this text as its JSON body.
+func rawJSON(t *testing.T, path, content string) *http.Request {
 	t.Helper()
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(content))
 	request.Header.Set("Content-Type", "application/json")
 
-	recorder := httptest.NewRecorder()
-	app.ServeHTTP(recorder, request)
+	return request
+}
 
-	return recorder
+// bare is a request without a body.
+func bare(t *testing.T, method, path string) *http.Request {
+	t.Helper()
+
+	return httptest.NewRequestWithContext(t.Context(), method, path, nil)
 }
 
 // withAda is a client of the API of the tests where Ada is user 1, and the ETag of her.
@@ -182,7 +230,7 @@ func withAda(t *testing.T) (*orbeltest.Client, string) {
 	t.Helper()
 
 	client := orbeltest.New(t, api)
-	want(t, client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Ada"}), http.StatusCreated)
+	want(t, client.Post("/v1/users", CreateParams{Email: "ada@example.com", Name: "Ada"}), status(http.StatusCreated))
 
 	return client, client.Get("/v1/users/1").Header.Get("ETag")
 }
@@ -201,25 +249,9 @@ func withAdaAndAlan(t *testing.T) *orbeltest.Client {
 	t.Helper()
 
 	client, _ := withAda(t)
-	want(t, client.Post("/v1/users", orbel.JSON{"email": "alan@example.com", "name": "Alan"}), http.StatusCreated)
+	want(t, client.Post("/v1/users", CreateParams{Email: "alan@example.com", Name: "Alan"}), status(http.StatusCreated))
 
 	return client
-}
-
-// extended builds the API of build, then changes it.
-func extended(
-	build func(cfg orbel.Config) (*orbel.App, error), change func(app *orbel.App),
-) func(cfg orbel.Config) (*orbel.App, error) {
-	return func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := build(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		change(app)
-
-		return app, nil
-	}
 }
 
 // panics fails the test unless the call panics.
@@ -237,13 +269,5 @@ func mustRecover(t *testing.T) {
 
 	if recover() == nil {
 		t.Error("the call did not panic")
-	}
-}
-
-// declaresAndPanics is a test that the declaration panics on the API of the tests.
-func declaresAndPanics(declare func(app *orbel.App)) func(t *testing.T) {
-	return func(t *testing.T) {
-		app := built(t, api)
-		panics(t, func() { declare(app) })
 	}
 }

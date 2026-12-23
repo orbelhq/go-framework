@@ -1,8 +1,7 @@
 // Package console is the orbel command of a project: go run ./cmd/orbel routes, orbel make resource Product
-// name:string. Flags come before the arguments, as the flag package reads them: orbel make resource -json Product.
-// Every command prints its result on the standard output, as one JSON object with -json, and its error on the
-// standard error, or as {"error": "..."} with -json. It exits with 0 on success, 1 on failure and 2 on a usage
-// error.
+// name:string. Every command prints its result on the standard output, as one JSON object with --json, wherever it
+// stands, and its error on the standard error, or as {"error": "..."} with --json. It exits with 0 on success, 1 on
+// failure and 2 on a usage error.
 package console
 
 import (
@@ -18,11 +17,11 @@ import (
 	"slices"
 	"syscall"
 
-	orbel "github.com/orbelhq/go-framework"
+	orbel "github.com/orbelhq/go-framework/v2"
 )
 
 // command is one command: its name, such as "make resource", its description and its run. flags declares the
-// flags of the command besides -json. needsApp builds the API before it runs; tool gives it to the AI agents of
+// flags of the command besides --json. needsApp builds the API before it runs; tool gives it to the AI agents of
 // orbel mcp.
 type command struct {
 	name        string
@@ -48,8 +47,8 @@ type project struct {
 
 // cli runs the commands of one API. args are the arguments after the words of the command and its flags.
 type cli struct {
+	declare func(app *orbel.App)
 	app     *orbel.App
-	build   func() (*orbel.App, error)
 	project project
 	args    []string
 	json    bool
@@ -65,32 +64,21 @@ type cli struct {
 
 // Run runs the command named by the first argument and returns the exit code:
 // os.Exit(console.Run(routes.API, os.Args[1:])). A command that needs the API builds it first with the
-// configuration of .env; the others, such as list, make resource or check, run even when .env or the database is
-// wrong. An interrupt or a SIGTERM cancels the command.
-func Run(build func(orbel.Config) (*orbel.App, error), args []string) int {
+// configuration of .env; the others, such as list or check, run even when .env or the database is wrong. An
+// interrupt or a SIGTERM cancels the command.
+func Run(declare func(app *orbel.App), args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	console := newCLI(args, execRunner)
-	console.build = func() (*orbel.App, error) { return loadAPI(build) }
-	console.streams = streamRunner
-
-	return console.run(ctx)
+	return newCLI(declare, args).run(ctx)
 }
 
-// loadAPI builds the API with the configuration of .env.
-func loadAPI(build func(orbel.Config) (*orbel.App, error)) (*orbel.App, error) {
-	cfg, err := orbel.LoadConfig(".env")
-	if err != nil {
-		return nil, err
+// newCLI returns a console of the API on the terminal.
+func newCLI(declare func(app *orbel.App), args []string) *cli {
+	return &cli{
+		declare: declare, args: args, in: os.Stdin, out: os.Stdout, errs: os.Stderr,
+		runner: execRunner, streams: streamRunner,
 	}
-
-	return build(cfg)
-}
-
-// newCLI returns a console on the terminal that runs its processes with runner.
-func newCLI(args []string, runner processRunner) *cli {
-	return &cli{args: args, in: os.Stdin, out: os.Stdout, errs: os.Stderr, runner: runner, streams: runner}
 }
 
 // streamed is the output of a process that used the terminal, or why it could not start.
@@ -122,8 +110,26 @@ func (c *cli) run(ctx context.Context) int {
 	defer func() { _ = root.Close() }()
 
 	c.project = project{root: root}
+	code := c.dispatch(ctx, orList(c.words()))
 
-	return c.dispatch(ctx, orList(c.args))
+	return max(code, c.close())
+}
+
+// close releases the database of the API, when the command opened it: it returns 1 when it cannot.
+func (c *cli) close() int {
+	if c.app == nil {
+		return 0
+	}
+
+	return failureCode(c.app.Close())
+}
+
+// words are the command line without --json, which may stand anywhere.
+func (c *cli) words() []string {
+	isJSON := func(word string) bool { return word == "--json" }
+	c.json = slices.ContainsFunc(c.args, isJSON)
+
+	return slices.DeleteFunc(slices.Clone(c.args), isJSON)
 }
 
 // orList is the command line, or list when it is empty.
@@ -158,12 +164,17 @@ func (c *cli) runCommand(ctx context.Context, command command, args []string) in
 	return c.render(command.run(ctx, c))
 }
 
-// parseFlags reads the flags and keeps the arguments that follow them. The flag package writes the usage and the
-// errors of the flags to the error output: -h exits with 0, a wrong flag with 2.
+// parseFlags reads the flags, before, between and after the arguments, and keeps the arguments. The flag package
+// writes the usage and the errors of the flags to the error output: -h exits with 0, a wrong flag with 2.
 func (c *cli) parseFlags(command command, args []string) (int, bool) {
 	flags := c.flagSet(command)
 	err := flags.Parse(args)
-	c.args = flags.Args()
+	c.args = nil
+
+	for err == nil && flags.NArg() > 0 {
+		c.args = append(c.args, flags.Arg(0))
+		err = flags.Parse(flags.Args()[1:])
+	}
 
 	if errors.Is(err, flag.ErrHelp) {
 		return 0, false
@@ -172,11 +183,11 @@ func (c *cli) parseFlags(command command, args []string) (int, bool) {
 	return 2, err == nil
 }
 
-// flagSet declares -json and the flags of the command.
+// flagSet declares --json and the flags of the command.
 func (c *cli) flagSet(command command) *flag.FlagSet {
 	flags := flag.NewFlagSet("orbel "+command.name, flag.ContinueOnError)
 	flags.SetOutput(c.errs)
-	flags.BoolVar(&c.json, "json", false, "print one JSON object")
+	flags.BoolVar(&c.json, "json", c.json, "print one JSON object")
 
 	if command.flags != nil {
 		command.flags(flags, c)
@@ -191,8 +202,12 @@ func (c *cli) loadApp(command command) error {
 		return nil
 	}
 
-	app, err := c.build()
-	c.app = app
+	cfg, err := orbel.LoadConfig(".env")
+	if err != nil {
+		return err
+	}
+
+	c.app, err = orbel.New(cfg, c.declare)
 
 	return err
 }

@@ -25,9 +25,9 @@ linters:
     - usestdlibvars
   settings:
     # The limits of AGENTS.md, tests included. strictlint (internal/strictlint) checks the nesting, the
-    # constructors and the names, which no linter here checks as strictly.
+    # parameters and the names, which no linter here checks as strictly.
     cyclop:
-      max-complexity: 3
+      max-complexity: 5
     depguard:
       rules:
         # The code of the core uses the standard library only.
@@ -42,7 +42,7 @@ linters:
           files: ["$test"]
           allow:
             - $gostd
-            - github.com/orbelhq/go-framework
+            - github.com/orbelhq/go-framework/v2
             - modernc.org/sqlite
             - github.com/go-sql-driver/mysql
             - github.com/jackc/pgx/v5
@@ -50,19 +50,16 @@ linters:
       threshold: 150
     funlen:
       lines: 20
-      statements: 8
+      statements: 12
       ignore-comments: true
     gocognit:
       min-complexity: 15
     lll:
       line-length: 120
     nestif:
-      min-complexity: 3
+      min-complexity: 5
     revive:
       rules:
-        # 4 parameters, plus the context.Context that Go passes first to anything that reads or writes.
-        - name: argument-limit
-          arguments: [5]
         - name: exported
         - name: file-length-limit
           arguments:

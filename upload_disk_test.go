@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	orbel "github.com/orbelhq/go-framework"
 )
 
 // stored returns the file of a form read the way a server reads a large upload: kept in a temporary file, which
@@ -56,9 +54,9 @@ func writeNotes(writer *multipart.Writer, content []byte) error {
 
 func TestAnUploadReportsWhatTheDiskRefuses(t *testing.T) {
 	file, removeTemporary := stored(t, []byte("notes"))
-	_, underAFile := built(t, configured(orbel.New, uploadsIn(emptyFile(t)))).Upload(file, "notes")
+	_, underAFile := built(t, empty, uploadsIn(emptyFile(t))).Upload(file, "notes")
 	removeTemporary()
-	_, withoutTemporary := built(t, orbel.New).Upload(file, "notes")
+	_, withoutTemporary := built(t, empty).Upload(file, "notes")
 
 	if underAFile == nil || !errors.Is(withoutTemporary, fs.ErrNotExist) {
 		t.Errorf("Upload() = %v under a file, %v without its temporary file", underAFile, withoutTemporary)

@@ -2,7 +2,6 @@ package validation
 
 import (
 	"fmt"
-	"math"
 	"mime/multipart"
 	"net/mail"
 	"net/url"
@@ -32,14 +31,15 @@ var (
 
 // formatChecks tell whether a text is of each format.
 var formatChecks = map[Format]func(value string) bool{
-	Email: isEmail, URL: isWebURL, Date: isDate, DateTime: isDateTime, UUID: uuidPattern.MatchString,
+	Email: isEmail, URL: isWebURL, UUID: uuidPattern.MatchString,
+	Date: parsesAs(time.DateOnly), DateTime: parsesAs(time.RFC3339Nano),
 }
 
 // webSchemes are the schemes of a url field.
 var webSchemes = map[string]bool{"http": true, "https": true}
 
-// messages are the messages of a value that is not null and not empty, without unique and exists, which read the
-// storage. The error is that of an upload that cannot be read.
+// messages are the messages of a value that is neither null nor an empty text. The error is that of an upload that
+// cannot be read.
 func (f Field) messages(value any) ([]string, error) {
 	messages, err := f.firstMessage(value)
 	if err != nil || len(messages) > 0 {
@@ -57,7 +57,7 @@ func (f Field) firstMessage(value any) ([]string, error) {
 		return messages, err
 	}
 
-	return unless(holdsCleanText(value), textMessage(value)), nil
+	return unless(f.isClean(value), textMessage(value)), nil
 }
 
 // unless is the message as a list when a check fails, empty when it passes.
@@ -77,7 +77,7 @@ func (f Field) formatMessage(value any) []string {
 
 	text, isText := value.(string)
 
-	return unless(isText && hasFormat(f.Format, text), formatMessages[f.Format])
+	return unless(isText && f.Format.Matches(text), formatMessages[f.Format])
 }
 
 // oneOfMessage is the message of a value that is not one of the values of oneof.
@@ -162,20 +162,29 @@ func bound(side string, limit float64, unit string) string {
 
 // measure is what min and max compare: the size of a file in KB, or the measure of another value.
 func measure(value any) (float64, string, bool) {
-	if file, isUpload := value.(*multipart.FileHeader); isUpload {
+	if file, IsUpload := value.(*multipart.FileHeader); IsUpload {
 		return kilobytes(file), "KB", true
 	}
 
 	return measureValue(value)
 }
 
-// measureValue is the length of a string, the count of an array, the value of a number.
+// measureValue is the length of a string, the count of an array or of an object, the value of a number.
 func measureValue(value any) (float64, string, bool) {
+	if text, isText := value.(string); isText {
+		return float64(utf8.RuneCountInString(text)), "characters", true
+	}
+
+	return measureCount(value)
+}
+
+// measureCount is the count of an array or of an object, the value of a number.
+func measureCount(value any) (float64, string, bool) {
 	switch typed := value.(type) {
-	case string:
-		return float64(utf8.RuneCountInString(typed)), "characters", true
 	case []any:
 		return float64(len(typed)), "items", true
+	case map[string]any:
+		return float64(len(typed)), "entries", true
 	}
 
 	size, ok := number(value)
@@ -195,16 +204,11 @@ func number(value any) (float64, bool) {
 	return 0, false
 }
 
-// isFinite tells whether a float is neither NaN nor infinite.
-func isFinite(number float64) bool {
-	return !math.IsNaN(number) && !math.IsInf(number, 0)
-}
+// Matches tells whether the text is of the format.
+func (f Format) Matches(text string) bool {
+	check, known := formatChecks[f]
 
-// hasFormat tells whether the text is of the format.
-func hasFormat(format Format, value string) bool {
-	check, known := formatChecks[format]
-
-	return known && check(value)
+	return known && check(text)
 }
 
 // isEmail tells whether the text is an email address alone, without a name.
@@ -224,18 +228,4 @@ func isWebURL(value string) bool {
 // isWebAddress tells whether the URL is http or https, with a host.
 func isWebAddress(parsed *url.URL) bool {
 	return webSchemes[parsed.Scheme] && parsed.Host != ""
-}
-
-// isDate tells whether the text is a date such as 2026-12-31.
-func isDate(value string) bool {
-	_, err := time.Parse(time.DateOnly, value)
-
-	return err == nil
-}
-
-// isDateTime tells whether the text is an RFC 3339 date and time. RFC 3339 takes t and z in lowercase too.
-func isDateTime(value string) bool {
-	_, err := time.Parse(time.RFC3339Nano, strings.ToUpper(value))
-
-	return err == nil
 }

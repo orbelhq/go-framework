@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,27 +14,28 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/v2/database"
 )
 
 func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T) {
 	// SQLite reads $1 and $2 too: it stands in for PostgreSQL.
 	db, dir := open(t), t.TempDir()
-	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+	write(t, filepath.Join(dir, "0001_create_users.sql"), "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
-	if applied, err := database.Migrate(t.Context(), db, database.Postgres, dir); err != nil || len(applied) != 1 {
+	if applied, err := database.Migrate(t.Context(), as(db, database.Postgres), dir); err != nil || len(applied) != 1 {
 		t.Errorf("Migrate = %v, %v, want 0001_create_users.sql", applied, err)
 	}
 }
 
 func TestOnMySQLAFailingMigrationTellsWhatIsAlreadyCommitted(t *testing.T) {
 	// SQLite reads the placeholders of MySQL: it stands in for MySQL.
-	db, dir := open(t), t.TempDir()
-	write(t, dir, "0001_broken.sql", "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n")
+	db, dir := hooked(t, onMySQL(func(string) {})), t.TempDir()
+	write(t, filepath.Join(dir, "0001_broken.sql"),
+		"CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n")
 
-	_, onMySQL := database.Migrate(t.Context(), db, database.MySQL, dir)
+	_, mysqlErr := database.Migrate(t.Context(), as(db, database.MySQL), dir)
 	onSQLite := migrate(t, db, dir)
-	mysql := fmt.Sprint(onMySQL)
+	mysql := fmt.Sprint(mysqlErr)
 
 	if got := []bool{
 		strings.HasPrefix(mysql, "0001_broken.sql: "), strings.Contains(mysql, "MySQL committed"),
@@ -45,7 +47,7 @@ func TestOnMySQLAFailingMigrationTellsWhatIsAlreadyCommitted(t *testing.T) {
 
 func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
 	db, dir, outside := open(t), t.TempDir(), t.TempDir()
-	write(t, outside, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+	write(t, filepath.Join(outside, "0001_create_users.sql"), "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
 	if err := os.Symlink(filepath.Join(outside, "0001_create_users.sql"), filepath.Join(dir, "0001.sql")); err != nil {
 		t.Fatal(err)
@@ -58,10 +60,14 @@ func TestMigrateRefusesAFileOutsideItsFolder(t *testing.T) {
 
 func TestStatusReportsAFolderItCannotOpen(t *testing.T) {
 	folder := filepath.Join(t.TempDir(), "migrations")
-	write(t, filepath.Dir(folder), "migrations", "")
+	write(t, folder, "")
 
 	if _, err := database.Status(t.Context(), open(t), folder); err == nil {
 		t.Error("Status listed a file as a folder")
+	}
+
+	if got := migrate(t, open(t), folder); !strings.Contains(got, "not a directory") {
+		t.Errorf("Migrate of a file = %s, want its error", got)
 	}
 
 	if _, err := database.NewMigration(folder, "create_users"); err == nil {
@@ -118,7 +124,7 @@ func statusFails(t *testing.T, table string) bool {
 
 func TestCreateReportsAFolderItCannotMake(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "migrations")
-	write(t, filepath.Dir(file), "migrations", "")
+	write(t, filepath.Join(filepath.Dir(file), "migrations"), "")
 
 	if _, err := database.NewMigration(file, "create_users"); err == nil {
 		t.Error("Create made a folder over a file")
@@ -126,13 +132,13 @@ func TestCreateReportsAFolderItCannotMake(t *testing.T) {
 }
 
 func TestMigrateReportsATransactionItCannotBegin(t *testing.T) {
-	db := sql.OpenDB(noTransactions{base: open(t).Driver(), name: filepath.Join(t.TempDir(), "app.sqlite")})
-	defer func() { _ = db.Close() }()
+	pool := sql.OpenDB(noTransactions{base: open(t).Driver(), name: filepath.Join(t.TempDir(), "app.sqlite")})
+	defer func() { _ = pool.Close() }()
 
-	dir := t.TempDir()
-	write(t, dir, "0001_create_users.sql", "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+	db, dir := &database.DB{DB: pool, Dialect: database.SQLite}, t.TempDir()
+	write(t, filepath.Join(dir, "0001_create_users.sql"), "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
-	if _, err := database.Migrate(t.Context(), db, database.SQLite, dir); !errors.Is(err, errNoTransactions) {
+	if _, err := database.Migrate(t.Context(), db, dir); !errors.Is(err, errNoTransactions) {
 		t.Errorf("Migrate = %v, want %v", err, errNoTransactions)
 	}
 }
@@ -159,9 +165,9 @@ func (noBegin) Begin() (driver.Tx, error) { return nil, errNoTransactions }
 
 func TestAMigrationThatDropsTheMigrationsTableIsRolledBack(t *testing.T) {
 	db, dir := open(t), t.TempDir()
-	write(t, dir, "0001_drop_migrations.sql", "CREATE TABLE users (id INTEGER); DROP TABLE migrations;")
+	write(t, filepath.Join(dir, "0001_drop_migrations.sql"), "CREATE TABLE users (id INTEGER); DROP TABLE migrations;")
 
-	if _, err := database.Migrate(t.Context(), db, database.SQLite, dir); err == nil {
+	if _, err := database.Migrate(t.Context(), db, dir); err == nil {
 		t.Fatal("Migrate recorded a migration without its table")
 	}
 
@@ -203,4 +209,25 @@ func TestNewMigrationReportsAParentItCannotMake(t *testing.T) {
 	if _, err := database.NewMigration(filepath.Join(dangling, "migrations"), "create_users"); err == nil {
 		t.Error("NewMigration made a folder over a link to nothing")
 	}
+}
+
+func TestANewMigrationNamesTheIDColumnOfEachDatabaseAndApplies(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := database.NewMigration(dir, "create_posts"); err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := fs.ReadFile(os.DirFS(dir), "0001_create_posts.sql")
+	got := []bool{err == nil, migrate(t, open(t), dir) == "[0001_create_posts.sql] <nil>"}
+	got = append(got, hasAll(string(content), "INTEGER PRIMARY KEY AUTOINCREMENT",
+		"BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY", "BIGINT AUTO_INCREMENT PRIMARY KEY"))
+
+	if !slices.Equal(got, []bool{true, true, true}) {
+		t.Errorf("NewMigration wrote %q, read, applied and with each id column: %v, want all", content, got)
+	}
+}
+
+// hasAll tells whether the text holds each of the parts.
+func hasAll(text string, parts ...string) bool {
+	return !slices.ContainsFunc(parts, func(part string) bool { return !strings.Contains(text, part) })
 }
