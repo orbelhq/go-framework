@@ -3,9 +3,8 @@ package console
 import (
 	"cmp"
 	"context"
-	"errors"
 
-	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/v2/database"
 )
 
 // migrations is the folder of the .sql migrations of a project.
@@ -31,10 +30,6 @@ func (m migrated) text() string {
 }
 
 func runMigrate(ctx context.Context, c *cli) (result, error) {
-	if c.app.DB() == nil {
-		return nil, errNoDatabase
-	}
-
 	return migratedOf(database.MigrateURL(ctx, c.app.Config().DatabaseURL, migrations))
 }
 
@@ -64,10 +59,6 @@ func (m migrationStatus) text() string {
 }
 
 func runMigrateStatus(ctx context.Context, c *cli) (result, error) {
-	if c.app.DB() == nil {
-		return nil, errNoDatabase
-	}
-
 	status, err := database.Status(ctx, c.app.DB(), migrations)
 	if err != nil {
 		return nil, err
@@ -97,6 +88,3 @@ func runMakeMigration(_ context.Context, c *cli) (result, error) {
 
 	return created{Created: file}, nil
 }
-
-// errNoDatabase is the error of a command that needs DATABASE_URL.
-var errNoDatabase = errors.New("no database: set DATABASE_URL in .env, such as sqlite:storage/database.sqlite")

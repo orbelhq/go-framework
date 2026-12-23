@@ -1,14 +1,13 @@
 package orbel_test
 
 import (
-	"bytes"
 	"net/http"
 	"slices"
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 // trace is a middleware that adds its name to the X-Trace header of the response.
@@ -21,39 +20,22 @@ func trace(name string) orbel.Middleware {
 	}
 }
 
+// ok answers {"ok": true}.
 func ok(*orbel.Request, orbel.None) (any, error) {
 	return orbel.JSON{"ok": true}, nil
 }
 
 // grouped is an API whose routes sit in groups, each with its middlewares.
-func grouped(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	app.Use(trace("app"))
-	app.Version(1, groupedRoutes)
-
-	return app, nil
-}
-
-// groupedRoutes are the routes of grouped.
-func groupedRoutes(r *orbel.Router, _ *orbel.App) {
-	orbel.Get(r, "/open", ok)
-	r.Use(trace("router"))
-	orbel.Get(r, "/public", ok).Use(trace("route"))
-	r.Group("/admin/", func(admin *orbel.Router) {
-		admin.Use(trace("admin"))
-		orbel.Get(admin, "/stats", ok).MCP()
-		admin.Group("reports", func(reports *orbel.Router) {
-			orbel.Get(reports, "/{id}", func(r *orbel.Request, _ orbel.None) (any, error) {
-				return orbel.JSON{"id": r.ID()}, nil
-			})
-		})
-	})
-	orbel.Get(r, "/after", ok)
-}
+var grouped = behind(serving(
+	orbel.Get("/open", ok),
+	orbel.Get("/public", ok).Use(trace("route")),
+	orbel.Group("/admin").Use(trace("admin")).Routes(
+		orbel.Get("/stats", ok).Use(trace("stats")),
+		orbel.Group("/reports/{id:int}").Routes(
+			orbel.Get("", func(_ *orbel.Request, in ShowParams) (ShowParams, error) { return in, nil }),
+		),
+	),
+), trace("app"))
 
 // traced fails the test unless the middlewares of the names wrapped the response, in their order.
 func traced(t *testing.T, res *orbeltest.Response, names ...string) {
@@ -67,126 +49,153 @@ func traced(t *testing.T, res *orbeltest.Response, names ...string) {
 func TestAGroupPrefixesItsRoutes(t *testing.T) {
 	client := orbeltest.New(t, grouped)
 
-	want(t, client.Get("/v1/admin/stats"), http.StatusOK, body("data.ok", true))
-	want(t, client.Get("/v1/admin/reports/7"), http.StatusOK, body("data.id", 7.0))
-	want(t, client.Get("/v1/stats"), http.StatusNotFound)
+	want(t, client.Get("/v1/admin/stats"), status(http.StatusOK), body("data.ok", true))
+	want(t, client.Get("/v1/admin/reports/7"), status(http.StatusOK), body("data.ID", 7))
+	want(t, client.Get("/v1/stats"), status(http.StatusNotFound))
 }
 
-func TestMiddlewaresOfARouterAndARouteWrapOnlyTheirRoutes(t *testing.T) {
+func TestTheMiddlewaresOfAGroupAndARouteWrapOnlyTheirRoutes(t *testing.T) {
 	client := orbeltest.New(t, grouped)
 
 	traced(t, client.Get("/v1/open"), "app")
-	traced(t, client.Get("/v1/public"), "app", "router", "route")
-	traced(t, client.Get("/v1/admin/stats"), "app", "router", "admin")
-	traced(t, client.Get("/v1/admin/reports/1"), "app", "router", "admin")
-	traced(t, client.Get("/v1/after"), "app", "router")
+	traced(t, client.Get("/v1/public"), "app", "route")
+	traced(t, client.Get("/v1/admin/stats"), "app", "admin", "stats")
+	traced(t, client.Get("/v1/admin/reports/1"), "app", "admin")
 	traced(t, client.Get("/v1/missing"), "app")
 }
 
-func TestAToolGoesThroughTheMiddlewaresOfItsRoute(t *testing.T) {
-	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/stats", ok).MCP().Use(refuseAll)
-	}))
-	call := orbel.JSON{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-		"params": orbel.JSON{"name": "get_v1_stats", "arguments": orbel.JSON{}}}
+func TestAGroupRequiresASessionOnEachOfItsRoutes(t *testing.T) {
+	client := orbeltest.New(t, serving(
+		orbel.Group("/admin").RequireSession().Routes(orbel.Get("/stats", ok)),
+		orbel.Get("/open", ok),
+	))
 
-	want(t, client.Get("/v1/stats"), http.StatusForbidden)
-	want(t, client.Post("/mcp", call), http.StatusOK, body("result.isError", true))
+	want(t, client.Get("/v1/admin/stats"), status(http.StatusUnauthorized))
+	want(t, client.Get("/v1/open"), status(http.StatusOK))
 }
 
-// refuseAll is a middleware that answers 403 to every request.
-func refuseAll(http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/problem+json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = w.Write([]byte(`{"title":"Forbidden","status":403,"detail":"Admins only."}`))
-	})
-}
-
-func TestEachThrottleCountsOnItsOwn(t *testing.T) {
-	client := orbeltest.New(t, func(cfg orbel.Config) (*orbel.App, error) {
-		app, err := orbel.New(cfg)
-		if err != nil {
-			return nil, err
-		}
-
-		app.Use(app.Throttle("api", 10, time.Minute))
-		app.Version(1, func(r *orbel.Router, app *orbel.App) {
-			orbel.Post(r, "/login", ok).Use(app.Throttle("login", 2, time.Minute))
-			orbel.Get(r, "/home", ok)
-		})
-
-		return app, nil
+func TestTwoVersionsShareTheRoutesOfADomain(t *testing.T) {
+	routes := orbel.Routes{orbel.Get("/stats", ok).Summary("Show the stats")}
+	app := built(t, func(app *orbel.App) {
+		app.Version(1, routes)
+		app.Version(2, routes)
 	})
 
-	want(t, client.Post("/v1/login", nil), http.StatusOK, header("RateLimit-Remaining", "1"))
-	want(t, client.Post("/v1/login", nil), http.StatusOK, header("RateLimit-Remaining", "0"))
-	want(t, client.Post("/v1/login", nil), http.StatusTooManyRequests)
-	want(t, client.Get("/v1/home"), http.StatusOK, header("RateLimit-Remaining", "6"))
+	var got []string
+	for route := range app.Routes() {
+		got = append(got, route.String()+" "+route.Describe().Summary)
+	}
+
+	if want := []string{"GET /v1/stats Show the stats", "GET /v2/stats Show the stats"}; !slices.Equal(got, want) {
+		t.Errorf("Routes() = %q, want %q", got, want)
+	}
 }
 
-func TestAnIDTooLargeForAnIntMatchesNoRoute(t *testing.T) {
-	client := orbeltest.New(t, api)
-	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
+func TestARouteDescribesItsHandlerAndTheRulesOfItsInput(t *testing.T) {
+	routes := slices.Collect(built(t, api).Routes())
+	got := []orbel.Description{routes[0].Describe(), routes[1].Describe()}
 
-	want(t, client.Get("/v1/users/99999999999999999999"), http.StatusNotFound,
+	if got[0].Handler != "v2_test.userHandler.list" || got[1].Rules["email"] != "string,email,required" ||
+		got[0].Rules["sort"] != "string,oneof=id -id name -name" {
+		t.Errorf("Describe() = %+v", got)
+	}
+}
+
+func TestAnIntegerOfThePathIsWrittenInOneWayOnly(t *testing.T) {
+	client, _ := withAda(t)
+
+	want(t, client.Get("/v1/users/99999999999999999999"), status(http.StatusNotFound),
 		body("detail", `No route matches "/v1/users/99999999999999999999".`))
-	want(t, client.Get("/v1/users/0001"), http.StatusOK, body("data.id", 1))
+	want(t, client.Get("/v1/users/0001"), status(http.StatusNotFound))
+	want(t, client.Get("/v1/users/-1"), status(http.StatusNotFound))
+	want(t, client.Get("/v1/users/abc"), status(http.StatusNotFound))
 }
 
 func TestOnlyAPaginatedRouteReadsThePage(t *testing.T) {
-	client := orbeltest.New(t, api)
-	client.Post("/v1/users", orbel.JSON{"email": "ada@example.com", "name": "Ada"})
+	client, _ := withAda(t)
 
-	want(t, client.Get("/v1/users/1?page=0"), http.StatusOK)
-	want(t, client.Get("/v1/users?page=0"), http.StatusBadRequest)
+	want(t, client.Get("/v1/users/1?page=0"), status(http.StatusOK))
+	want(t, client.Get("/v1/users?page=0"), status(http.StatusBadRequest))
 }
 
-func TestARouteMiddlewareIsBuiltOnce(t *testing.T) {
-	counter := &builds{}
-	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/home", func(*orbel.Request, orbel.None) (any, error) { return "home", nil }).Use(counter.wrap)
-	}))
+func TestADeclarationOnceTheAPIIsBuiltPanics(t *testing.T) {
+	app := built(t, api)
 
-	for range 3 {
-		want(t, client.Get("/v1/home"), http.StatusOK)
-	}
-
-	if counter.count != 1 {
-		t.Errorf("the middleware was built %d times, want once", counter.count)
+	for name, declare := range map[string]func(){
+		"Use":       func() { app.Use(trace("late")) },
+		"Version":   func() { app.Version(2) },
+		"Deprecate": func() { app.Deprecate(1, day(2026, time.December, 20), time.Time{}) },
+		"Throttle":  func() { app.Throttle(1, time.Minute) },
+		"Seeds":     func() { app.Seeds() },
+	} {
+		t.Run(name, func(t *testing.T) { panics(t, declare) })
 	}
 }
 
-// builds is a middleware that counts the handlers it wraps.
-type builds struct{ count int }
-
-func (b *builds) wrap(next http.Handler) http.Handler {
-	b.count++
-
-	return next
+// wrongRoutes are routes that New refuses, with a part of the reason.
+var wrongRoutes = map[string]struct {
+	routes []orbel.Endpoint
+	reason string
+}{
+	"unclosed":  {[]orbel.Endpoint{orbel.Get("/users/{id", ok)}, "is not written as /users/{id:int}"},
+	"unopened":  {[]orbel.Endpoint{orbel.Get("/users/id}", ok)}, "is not written as /users/{id:int}"},
+	"unnamed":   {[]orbel.Endpoint{orbel.Get("/users/{}", ok)}, "is not written as /users/{id:int}"},
+	"untyped":   {[]orbel.Endpoint{orbel.Get("/users/{id:float}", ok)}, "is not written as /users/{id:int}"},
+	"trailing":  {[]orbel.Endpoint{orbel.Get("/users/", ok)}, "is not written as /users/{id:int}"},
+	"repeated":  {[]orbel.Endpoint{orbel.Get("/users/{id}/friends/{id}", ok)}, "the path names {id} twice"},
+	"twice":     {[]orbel.Endpoint{orbel.Get("/users", ok), orbel.Get("/users", ok)}, "it is declared twice"},
+	"one place": {[]orbel.Endpoint{orbel.Get("/users/{id:int}", ok), orbel.Get("/users/{slug}", ok)}, "one place has one"},
+	"one tool": {[]orbel.Endpoint{orbel.Get("/users/{id}", ok).MCP(), orbel.Get("/users/id", ok).MCP()},
+		"the tool get_v1_users_id is already GET /v1/users/{id}"},
+	"one argument": {[]orbel.Endpoint{orbel.Put("/labels/{name}", itsInput[Label]).MCP()},
+		`a tool has one argument "name", which two parts of its input name`},
 }
 
-func TestADeclarationAfterTheFirstRequestPanics(t *testing.T) {
-	var home *orbel.Route
+func TestARouteThatCannotBeCalledStopsTheStart(t *testing.T) {
+	for name, wrong := range wrongRoutes {
+		t.Run(name, func(t *testing.T) { holdsAll(t, refusal(t, serving(wrong.routes...)), wrong.reason) })
+	}
+}
 
-	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) { home = orbel.Get(r, "/home", ok) }))
-	want(t, client.Get("/v1/home"), http.StatusOK)
+func TestAWrongVersionStopsTheStart(t *testing.T) {
+	since := day(2026, time.December, 20)
 
-	t.Run("Route.Use", func(t *testing.T) { panics(t, func() { home.Use(trace("late")) }) })
-	t.Run("app.Use", func(t *testing.T) { panics(t, func() { client.App().Use(trace("late")) }) })
-	t.Run("a version", func(t *testing.T) {
-		panics(t, func() { client.App().Version(2, func(*orbel.Router, *orbel.App) {}) })
+	for reason, declare := range map[string]func(app *orbel.App){
+		"the version 0 is below 1":         func(app *orbel.App) { app.Version(0) },
+		"declared twice":                   func(app *orbel.App) { app.Version(1); app.Version(1) },
+		"deprecated before it is declared": func(app *orbel.App) { app.Deprecate(3, since, time.Time{}) },
+		"1 stops before it is deprecated": func(app *orbel.App) {
+			app.Version(1)
+			app.Deprecate(1, since,
+				day(2026, 12, 19))
+		},
+	} {
+		t.Run(reason, func(t *testing.T) { holdsAll(t, refusal(t, declare), reason) })
+	}
+}
+
+func day(year int, month time.Month, d int) time.Time {
+	return time.Date(year, month, d, 0, 0, 0, 0, time.UTC)
+}
+
+func TestADeprecatedVersionAnnouncesItsSunset(t *testing.T) {
+	client := orbeltest.New(t, func(app *orbel.App) {
+		api(app)
+		app.Version(2, orbel.Routes{orbel.Get("/ping", ok)})
+		app.Deprecate(1, day(2026, time.December, 20), day(2027, time.July, 1))
 	})
+
+	want(t, client.Get("/v1/users"), status(http.StatusOK), header("Deprecation", "@1797724800"),
+		header("Sunset", "Thu, 01 Jul 2027 00:00:00 GMT"))
+	want(t, client.Get("/v1/users/99"), status(http.StatusNotFound), header("Deprecation", "@1797724800"))
+	want(t, client.Get("/v2/ping"), status(http.StatusOK), header("Deprecation", ""), header("Sunset", ""))
 }
 
-func TestIDPanicsOnARouteWithoutID(t *testing.T) {
-	t.Setenv("APP_DEBUG", "true")
-	t.Setenv("APP_ENV", "local")
+func TestAVersionIsDeprecatedWithoutASunset(t *testing.T) {
+	client := orbeltest.New(t, func(app *orbel.App) {
+		api(app)
+		app.Deprecate(1, day(2026, time.December, 20), time.Time{})
+	})
 
-	client := orbeltest.New(t, logged(versioned(func(r *orbel.Router, _ *orbel.App) {
-		orbel.Get(r, "/users/{user_id}", func(r *orbel.Request, _ orbel.None) (any, error) { return r.ID(), nil })
-	}), new(bytes.Buffer)))
-
-	want(t, client.Get("/v1/users/7"), http.StatusInternalServerError,
-		body("detail", "panic: orbel: r.ID() on a route without {id}"))
+	want(t, client.Get("/v1/users"), status(http.StatusOK), header("Deprecation", "@1797724800"), header("Sunset", ""))
 }

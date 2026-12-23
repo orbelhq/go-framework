@@ -1,81 +1,78 @@
-// Package store stores models in tables: a JSON file per table, enough to prototype without a database, or the
-// tables of a SQL database.
+// Package store stores the models of the API in the tables of its database, that the migrations created.
 package store
 
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"sync"
 
-	"github.com/orbelhq/go-framework/internal/noun"
+	"github.com/orbelhq/go-framework/v2/database"
 )
 
-// Storage holds the tables of the API: JSON files under one folder, storage/data by default (STORAGE_PATH), or the
-// tables of a database.
+// Storage holds the tables of the API: app.Storage().
 type Storage struct {
-	tables tables
+	db *database.DB
 }
 
-// tables opens the tables of a storage.
-type tables interface {
-	table(name string) rowTable
+// New returns the storage of a database, as database.Open gives it.
+func New(db *database.DB) *Storage {
+	return &Storage{db: db}
 }
 
-// jsonStorage holds a JSON file per table under one folder.
-type jsonStorage struct {
-	path   string
-	lock   *sync.Mutex
-	unique uniqueColumns
+// Connection runs SQL: the database, or a transaction of it.
+type Connection interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func (s jsonStorage) table(name string) rowTable {
-	return jsonTable{dir: s.path, name: name + ".json", lock: s.lock, unique: s.unique}
-}
-
-// sqlStorage holds the tables of a database.
-type sqlStorage struct {
-	db      *sql.DB
-	dialect Dialect
-}
-
-func (s sqlStorage) table(name string) rowTable {
-	return sqlTable{db: s.db, dialect: s.dialect, name: name}
-}
-
-// NewStorage returns the storage of the folder. Every table of a storage shares one lock, so concurrent requests
-// never lose a write, and a column that the unique rule checked keeps its values unique under that lock, as a UNIQUE
-// index: a write of a value that another row holds is ErrConflict. The lock is the one of a process: run a single
-// process on JSON tables, and use the database storage for several.
-func NewStorage(path string) *Storage {
-	return &Storage{tables: jsonStorage{path: path, lock: &sync.Mutex{}, unique: uniqueColumns{}}}
-}
-
-// NewSQLStorage returns the storage of a database: each table is the table of the same name, created by a
-// migration. The dialect is the one database.Open gives.
-func NewSQLStorage(db *sql.DB, dialect Dialect) *Storage {
-	return &Storage{tables: sqlStorage{db: db, dialect: dialect}}
-}
-
-// open returns the table, storage/data/users.json or the database table users for "users". It panics on a name
-// that is not snake_case.
-func (s *Storage) open(name string) rowTable {
-	if !noun.IsSnake(name) {
-		panic(fmt.Sprintf("orbel: %q is not a valid table name", name))
+// Connection is where a query of the project runs: the transaction that the context carries, or the database. Give the
+// values as arguments, never in the text of the query.
+func (s *Storage) Connection(ctx context.Context) Connection {
+	if tx := s.transactionOf(ctx); tx != nil {
+		return tx
 	}
 
-	return s.tables.table(name)
+	return s.db.DB
 }
 
-// Exists tells whether the table holds a row of that id, for the rule exists=venues.
-func (s *Storage) Exists(ctx context.Context, table string, id int) (bool, error) {
-	row, err := s.open(table).Find(ctx, id)
+// transactionKey is the key of the transaction of a storage in a context.
+type transactionKey struct{ storage *Storage }
 
-	return row != nil, err
+// transactionOf is the transaction that the context carries, nil without one.
+func (s *Storage) transactionOf(ctx context.Context) *sql.Tx {
+	tx, _ := ctx.Value(transactionKey{s}).(*sql.Tx)
+
+	return tx
 }
 
-// Unique tells whether no other row than id holds the value in the column of the table: the unique rule. A JSON
-// table then keeps the column unique on each write; a SQL table needs a UNIQUE index for that.
-func (s *Storage) Unique(ctx context.Context, table, column string, value any, id int) (bool, error) {
-	return s.open(table).Unique(ctx, column, value, id)
+// Transaction runs the work whole or not at all: what it writes through the context that it gets is kept when it
+// returns nil, and undone when it returns an error or panics. A transaction inside another one joins it.
+//
+//	err := storage.Transaction(ctx, func(ctx context.Context) error {
+//		if _, err := orders.Create(ctx, order); err != nil {
+//			return err
+//		}
+//
+//		_, err := products.Change(ctx, order.ProductID, (*Product).TakeOne)
+//
+//		return err
+//	})
+func (s *Storage) Transaction(ctx context.Context, work func(ctx context.Context) error) error {
+	if s.transactionOf(ctx) != nil {
+		return work(ctx)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	// Once committed, the rollback does nothing.
+	defer func() { _ = tx.Rollback() }()
+
+	if err := work(context.WithValue(ctx, transactionKey{s}, tx)); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

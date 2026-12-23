@@ -52,7 +52,7 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	cancel()
 	tasks.Wait()
 
-	return errors.Join(served, a.closeDB())
+	return errors.Join(served, a.Close())
 }
 
 // startTasks serves on the listener and prunes the cache in the background: the error of the server comes on
@@ -188,12 +188,4 @@ func nextTick(ctx context.Context, ticker *time.Ticker) bool {
 	case <-ticker.C:
 		return true
 	}
-}
-
-func (a *App) closeDB() error {
-	if a.db == nil {
-		return nil
-	}
-
-	return a.db.Close()
 }

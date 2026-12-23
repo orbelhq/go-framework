@@ -8,8 +8,12 @@ import (
 	"net/http"
 )
 
+// MediaType is the type of a problem document.
+const MediaType = "application/problem+json"
+
 // Error is an HTTP error: its status, a detail for the client, extra members, headers, and the cause that the API
-// logs when the status is 500 or more, never shown to the client.
+// logs when the status is 500 or more, never shown to the client. The With methods change the error they are called on:
+// build one for each response, never one that requests share in a package variable.
 type Error struct {
 	Status     int
 	Detail     string

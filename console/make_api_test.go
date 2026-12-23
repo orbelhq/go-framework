@@ -1,210 +1,184 @@
 package console_test
 
 import (
-	"slices"
+	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
 
-// project writes the routes of a project made by orbel new: routes/api.go with version 1, and routes/v1.go.
-func project(t *testing.T) {
-	t.Helper()
+// schemas are the schemas that a document names.
+const schemas = `{
+		"Product": {"required": ["name", "status"], "properties": {
+			"id": {"type": "integer"}, "name": {"type": "string", "minLength": 5, "maxLength": 80, "x-order": 1},
+			"price": {"type": "number", "minimum": 2}, "stock": {"type": "integer", "maximum": 0},
+			"status": {"type": "string", "enum": ["draft", "live"]}, "rank": {"type": "integer", "enum": [3, 4, null]},
+			"site": {"type": ["string", "null"], "format": "uri"}, "active": {"type": "boolean"},
+			"labels": {"type": "array", "items": {"type": "string", "description": "A label"}, "maxItems": 3},
+			"seen_at": {"type": "string", "format": "date-time", "nullable": true},
+				"code": {"$ref": "#/components/schemas/Code"},
+			"note": {"type": "string", "description": "Any text"}
+		}},
+		"Code": {"anyOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
+		"Loop": {"$ref": "#/components/schemas/Loop"}
+	}`
 
-	files := map[string]string{
-		"routes/api.go": "package routes\n\nfunc API() *orbel.App {\n\tapp := orbel.New(cfg)\n\tapp.Version(1, V1)\n\n" +
-			"\treturn app\n}\n",
-		"routes/v1.go": "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n\tuserRoutes(r, app)\n}\n",
-		"go.mod":       "module app\n\ngo 1.26.0\n",
+// document is an OpenAPI document with a POST of each path, whose JSON body is the schema.
+func document(bodies map[string]string) string {
+	paths := make([]string, 0, len(bodies))
+
+	for path, schema := range bodies {
+		paths = append(paths, fmt.Sprintf(
+			`%q: {"post": {"requestBody": {"content": {"application/json": {"schema": %s}}}}}`, path, schema))
 	}
 
-	for name, content := range files {
-		file(t, name, content)
+	return fmt.Sprintf(`{"openapi": "3.1.0", "components": {"schemas": %s}, "paths": {%s}}`, schemas,
+		strings.Join(paths, ","))
+}
+
+// withField is the schema of a body with one field, named label.
+func withField(schema string) string {
+	return `{"properties": {"label": ` + schema + `}}`
+}
+
+func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{"/v1/products": `{"$ref": "#/components/schemas/Product"}`}))
+	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: routes/api.go\n")
+	holds(t, "internal/products/params.go", "import (\n\t\"time\"\n\n\t\"github.com/orbelhq/go-framework/v2/nullable\"\n)",
+		"Name   string                    `json:\"name\" validate:\"required,min=5,max=80\"`",
+		"Price  *float64                  `json:\"price,omitzero\" validate:\"min=2\"`",
+		"Status string                    `json:\"status\" validate:\"required,oneof=draft live\"`",
+		"Rank   nullable.Value[int]       `json:\"rank,omitzero\" validate:\"oneof=3 4\"`",
+		"Site   nullable.Value[string]    `json:\"site,omitzero\" validate:\"url\"`",
+		"SeenAt nullable.Value[time.Time] `json:\"seen_at,omitzero\"`",
+		"Code   nullable.Value[string]    `json:\"code,omitzero\" validate:\"uuid\"`",
+		"Labels []string                  `json:\"labels,omitzero\" validate:\"max=3\"`",
+		"Active *bool                     `json:\"active,omitzero\"`")
+	holds(t, "internal/products/product.go", "SeenAt *time.Time `json:\"seen_at\"`", "Labels []string   `json:\"labels\"`")
+	holds(t, "database/migrations/0001_create_products.sql", `"name" VARCHAR(80) NOT NULL,`, `"site" TEXT,`,
+		`"status" VARCHAR(255) NOT NULL`, `"note" TEXT,`, `"labels" JSON,`)
+	holds(t, "tests/feature/products/products_test.go", `"name":"aaaaa"`, `"stock":0`, `"rank":3`, `"labels":["first"]`)
+}
+
+func TestMakeAPIRoutesEachDomainByItsVersion(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{
+		"/v1/tags": withField(`{"type": "string"}`), "/v2/product-lines": withField(`{"type": "string"}`),
+		"/v1/tags/{id}": "{}", "/tags": "{}",
+	}))
+	command("make api openapi.json").passes(t)
+	holds(t, "routes/api.go",
+		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app))\n\tapp.Version(2, productlines.Routes(app))\n")
+	command("make api --json").passes(t, `^{"created":[],"updated":[],"next":"",`+
+		`"skipped":["internal/tags","internal/productlines"],"refused":[]}`+"\n$")
+	command("make api").passes(t, "^Already there: internal/tags\nAlready there: internal/productlines\n$")
+}
+
+func TestMakeAPINamesThePathsItCannotServe(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{
+		"/v1/tags": withField(`{"type": "string"}`), "/v1/items": withField(`{"type": "string"}`),
+		"/v1/sheep": withField(`{"type": "string"}`),
+		"/v3/books": withField(`{"type": "string", "pattern": "^a"}`),
+	}))
+	command("make api").rejects(t, "Created: internal/tags/routes.go",
+		`Not written: /v3/books: label: pattern "^a" is not supported`)
+	command("make api --json").rejects(t, `"skipped":["internal/tags"]`, `"refused":[{"path":"/v1/items","reason":"`)
+}
+
+// refusedRules are schemas of a field that no code follows, and why.
+var refusedRules = map[string]string{
+	`{"type": "object"}`:                                            `type "object" is not supported`,
+	`{"type": ["string", "integer"]}`:                               "the type [\"string\",\"integer\"] is not supported",
+	`{}`:                                                            "the type null is not supported",
+	`{"type": "string", "format": "ipv4"}`:                          `format "ipv4"`,
+	`{"type": "string", "enum": ["a b"]}`:                           `enum ["a b"]`,
+	`{"type": "integer", "enum": [1.5]}`:                            "enum [1.5]",
+	`{"type": "boolean", "enum": [true]}`:                           "enum [true]",
+	`{"type": "integer", "minLength": 2}`:                           "minLength 2",
+	`{"type": "string", "maxLength": "2"}`:                          `maxLength "2"`,
+	`{"type": "array", "items": {"type": "object"}}`:                "items",
+	`{"type": "array", "items": {"type": "string", "enum": 1}}`:     "items",
+	`{"type": "string", "minLength": 61}`:                           "no short example fits its rules",
+	`{"type": "string", "maxLength": -1}`:                           "no short example",
+	`{"type": "string", "format": "email", "maxLength": 5}`:         "no short example",
+	`{"type": "number", "minimum": 1e30}`:                           "no short example",
+	`{"type": "array", "items": {"type": "string"}, "minItems": 6}`: "no short example",
+	`{"$ref": "#/components/schemas/Nope"}`:                         `schemas/Nope" leads nowhere`,
+	`{"$ref": "#/components/schemas/Loop"}`:                         `leads to itself`,
+}
+
+func TestMakeAPIRefusesARuleThatNoCodeWouldFollow(t *testing.T) {
+	inShop(t, one)
+
+	for schema, want := range refusedRules {
+		file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(schema)}))
+		command("make api").rejects(t, "Not written: /v1/tags: ", want)
 	}
 }
 
-const document = `{"openapi": "3.1.0", "paths": {
-	"/v1/products": {"post": {"requestBody": {"content": {"application/json": {"schema": {
-		"required": ["name"], "properties": {
-			"name": {"type": "string", "minLength": 5, "maxLength": 80}, "price": {"type": "number", "minimum": 2},
-			"stock": {"type": "integer", "maximum": 0}, "status": {"type": "string", "enum": ["draft", "live"]},
-			"rank": {"type": "integer", "enum": [3, 4]}, "site": {"type": ["string", "null"], "format": "uri"},
-			"tags": {"type": "array", "maxItems": 3}, "active": {"type": "boolean"}, "id": {"type": "integer"}
-		}}}}}}},
-	"/v1/products/{id}": {"get": {}},
-	"/v1/carts": {"get": {}},
-	"/v2/orders": {"post": {"requestBody": {"content": {"application/json": {"schema": {
-		"properties": {"email": {"type": "string", "format": "email"}}}}}}}},
-	"/v1/tags": {"post": {"requestBody": {"content": {"application/json": {"schema": {}}}}}}
-}}`
+func TestMakeAPIRefusesABodyItCannotRead(t *testing.T) {
+	inShop(t, one)
 
-// hasText fails the test for each text that its file of the project does not hold, as holds reads it.
-func hasText(t *testing.T, files map[string][]string) {
-	t.Helper()
-
-	for name, texts := range files {
-		hasTexts(t, name, texts)
-	}
-}
-
-// hasTexts fails the test unless the file of the project holds each text.
-func hasTexts(t *testing.T, name string, texts []string) {
-	t.Helper()
-
-	content := read(t, name)
-
-	if missing := slices.DeleteFunc(slices.Clone(texts), func(text string) bool {
-		return holds(content, text)
-	}); len(missing) > 0 {
-		t.Errorf("%s has no %q:\n%s", name, missing, content)
-	}
-}
-
-// apiProject runs orbel make api on the document in a new project.
-func apiProject(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", document)
-	expectOutput(t, []string{"make", "api"}, 0, "Created: products, orders\n")
-}
-
-func TestMakeAPIWritesTheParamsOfADocument(t *testing.T) {
-	apiProject(t)
-	hasText(t, map[string][]string{"internal/products/application/params.go": {
-		"Name   string   `json:\"name\" validate:\"required,min=5,max=80\"`",
-		"Price  float64  `json:\"price,omitempty\" validate:\"min=2\"`",
-		"Stock  int      `json:\"stock,omitempty\" validate:\"max=0\"`",
-		"Status string   `json:\"status,omitempty\" validate:\"oneof=draft live\"`",
-		"Rank   int      `json:\"rank,omitempty\" validate:\"oneof=3 4\"`",
-		"Site   *string  `json:\"site,omitempty\" validate:\"nullable,url\"`",
-		"Tags   []string `json:\"tags,omitempty\" validate:\"max=3\"`",
-		"Active bool     `json:\"active,omitempty\"`",
-		"Name   *string                `json:\"name,omitempty\" validate:\"min=5,max=80\"`",
-		"Site   nullable.Value[string] `json:\"site,omitzero\" validate:\"nullable,url\"`",
-		"import \"github.com/orbelhq/go-framework/nullable\"",
-	}})
-}
-
-func TestMakeAPIWritesTheDomainsAndVersionsOfADocument(t *testing.T) {
-	apiProject(t)
-	hasText(t, map[string][]string{
-		"internal/products/interfaces/response.go": {
-			`Name:   "aaaaa",`, "Price:  2,", "Stock:  0,", `Status: "draft",`, "Rank:   3,",
-			`Tags:   []string{"Ada"},`, "Active: true,",
-		},
-		"internal/products/domain/product.go":       {"Tags   []string `json:\"tags\"`", "Price  float64"},
-		"internal/orders/interfaces/response.go":    {`Email: "ada@example.com",`},
-		"internal/orders/interfaces/orders_test.go": {`api.Post("/v2/orders"`},
-		"routes/v1.go":       {"\tuserRoutes(r, app)\n\tproductRoutes(r, app)\n}"},
-		"routes/products.go": {`"app/internal/products"`, `orbel.Patch(r, "/products/{id}", product.Update)`},
-		"routes/v2.go": {
-			"func V2(r *orbel.Router, app *orbel.App) {\n\tfor _, domainRoutes := range v2Routes {\n",
-			"// v2Routes are the routes of each domain of version 2, one line per domain; the routes of a domain are",
-			"var v2Routes = []func(r *orbel.Router, app *orbel.App){\n\torderRoutes,\n}\n$",
-		},
-		"routes/api.go": {"\tapp.Version(1, V1)\n\tapp.Version(2, V2)\n"},
-	})
-}
-
-func TestASecondMakeAPISkipsTheDomainsAlreadyThere(t *testing.T) {
-	apiProject(t)
-
-	out, _ := run(t, []string{"make", "api", "-json", "openapi.json"}, nil)
-	if out != `{"created":[],"skipped":["products","orders"]}`+"\n" {
-		t.Errorf("a second make api -json = %s", out)
-	}
-
-	out, _ = run(t, []string{"make", "api", "openapi.json"}, nil)
-	if !strings.Contains(out, "Already there: products, orders") {
-		t.Errorf("a second make api = %s", out)
+	for schema, want := range map[string]string{
+		`{"properties": {"id": {"type": "integer"}}}`:  "give one field",
+		`{"properties": {"item": {"type": "string"}}}`: `"item" is no name of a field`,
+		`{"allOf": []}`:                         "allOf of its body is not supported",
+		`null`:                                  "its POST has no JSON body",
+		`{"$ref": "#/components/schemas/Loop"}`: "leads to itself",
+		`{"properties": {"Name": {"type": "string"}}}`: `"Name" is no name of a field`,
+	} {
+		file(t, "openapi.json", document(map[string]string{"/v1/tags": schema}))
+		command("make api").rejects(t, "Not written: /v1/tags: ", want)
 	}
 }
 
 func TestMakeAPINeedsADocument(t *testing.T) {
-	t.Chdir(t.TempDir())
-	expect(t, []string{"make", "api"}, nil, 2, "cannot read the OpenAPI document (JSON)")
+	inShop(t, one)
+	command("make api").fails(t, 2, "cannot read the OpenAPI document (JSON)", "Usage: orbel make api openapi.json")
 	file(t, "openapi.yaml", "openapi: 3.1.0")
-	expect(t, []string{"make", "api", "openapi.yaml"}, nil, 2, "is not an OpenAPI document in JSON")
+	command("make api openapi.yaml").fails(t, 2, "openapi.yaml is not an OpenAPI document in JSON")
+	file(t, "openapi.json", "{}")
+	command("make api").fails(t, 2, "it has no paths")
+	file(t, "openapi.json", document(nil))
+	command("make api").fails(t, 1, "openapi.json has no POST /v1/products")
 }
 
-func TestMakeAPIRegistersNoVersionWhenItCannotWriteItsDomain(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", `{"openapi": "3.1.0", "paths": {"/v2/orders": {"post": {"requestBody": {"content": {
-		"application/json": {"schema": {"properties": {"email": {"type": "string"}}}}}}}}}}`)
+func TestMakeAPIReportsADomainItCannotWrite(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(`{"type": "string"}`)}))
 	file(t, "internal", "")
-	api := read(t, "routes/api.go")
-	expect(t, []string{"make", "api"}, nil, 1, "internal")
-
-	if read(t, "routes/api.go") != api {
-		t.Errorf("make api changed routes/api.go:\n%s", read(t, "routes/api.go"))
-	}
+	command("make api").rejects(t, "Not written: /v1/tags: ", "internal")
 }
-
-func TestMakeAPINeedsTheVersionsOfTheProject(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", document)
-	file(t, "routes/api.go", "package routes\n")
-	file(t, "routes/v1.go", "package routes\n")
-	expect(t, []string{"make", "api"}, nil, 1, "routes/v1.go has no func V1")
-	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n}\n")
-	expect(t, []string{"make", "api"}, nil, 1, "routes/api.go has no app.Version(...) line")
-}
-
-// hostile is a document whose enums and bounds try to write code in the generated domain.
-const hostile = `{"paths": {"/v1/widgets": {"post": {"requestBody": {"content": {"application/json": {"schema": {
-	"required": ["kind", "label"], "properties": {
-		"kind": {"type": "string", "enum": [["]string{func() string { return \"x\" }()}[0"]]},
-		"label": {"type": "string", "enum": ["x` + "`" +
-	`\n}\n//go:generate echo injected\ntype Z struct {\n\tY string ` + "`" + `"]},
-		"name": {"type": "string", "maxLength": -1}, "code": {"type": "string", "minLength": 1e12}
-	}}}}}}}}}`
 
 func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", hostile)
-	expect(t, []string{"make", "api"}, nil, 0)
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{
+		"/v1/tags":  withField("{\"type\": \"string\", \"enum\": [\"x`\\n}\\n//go:generate echo injected\"]}"),
+		"/v1/books": withField(`{"type": "string", "description": "*/ func init() {}", "default": "` + "`" + `"}`),
+	}))
+	command("make api").rejects(t, "Not written: /v1/tags: ")
 
-	files := []string{"application/params.go", "interfaces/response.go", "interfaces/widgets_test.go"}
-	unsafe := slices.DeleteFunc(files, func(name string) bool { return isSafe(read(t, "internal/widgets/"+name)) })
+	if _, err := os.Stat("internal/tags"); err == nil {
+		t.Error("make api wrote the domain of an enum that is code")
+	}
 
-	if len(unsafe) > 0 {
-		t.Errorf("%v hold code or a value of the document", unsafe)
+	if code := read(t, "internal/books/params.go"); strings.Contains(code, "init") {
+		t.Errorf("params.go holds a text of the document:\n%s", code)
 	}
 }
 
-// isSafe tells whether generated code holds no code of the hostile document, and no value it made too long.
-func isSafe(code string) bool {
-	return len(code) <= 10_000 && !slices.ContainsFunc([]string{"func()", "go:generate", "oneof"}, func(text string) bool {
-		return strings.Contains(code, text)
-	})
+func TestMakeAPIReportsAProjectWithoutRoutes(t *testing.T) {
+	emptyFolder(t)
+	file(t, "go.mod", "module shop\n")
+	file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(`{"type": "string"}`)}))
+	command("make api").rejects(t, "Not written: /v1/tags: openat routes/api.go")
 }
 
-func TestMakeAPILeavesTheIDToTheStore(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-
-	file(t, "openapi.json", document)
-
-	if _, code := run(t, []string{"make", "api"}, nil); code != 0 {
-		t.Fatalf("make api = %d", code)
-	}
-
-	// The document has an id property: the store gives the id, so the params never take it.
-	if params := read(t, "internal/products/application/params.go"); strings.Contains(params, `json:"id`) {
-		t.Errorf("params.go:\n%s", params)
-	}
-}
-
-func TestMakeAPIKeepsThePathOfTheDocument(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "openapi.json", `{"paths": {"/v1/order_items": {"post": {"requestBody": {"content": {"application/json": {
-		"schema": {"properties": {"qty": {"type": "integer"}}}}}}}}}}`)
-	expect(t, []string{"make", "api"}, nil, 0)
-	hasText(t, map[string][]string{"routes/orderitems.go": {
-		`orbel.Get(r, "/order_items/{id}", orderItem.Get).`, "Show an order item",
-	}})
+func TestTheTestOfAFieldWithOneValueExpectsNoChange(t *testing.T) {
+	inShop(t, one)
+	file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(`{"type": "string", "enum": ["only"]}`)}))
+	command("make api").passes(t)
+	holds(t, "tests/feature/tags/tags_test.go", "res.Status != http.StatusNoContent")
 }

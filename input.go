@@ -1,266 +1,233 @@
 package orbel
 
 import (
-	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
+	"reflect"
+	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/internal/validation"
-	"github.com/orbelhq/go-framework/problem"
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
-const (
-	// maxBody is the largest JSON body read, 128 KiB, unless the route sets another limit.
-	maxBody = 128 << 10
-	// maxDepth is the most arrays and objects that a JSON body nests in one another.
-	maxDepth = 32
-)
-
-// readInput reads the query string of a GET or HEAD, the form and files of multipart/form-data, the JSON body
-// otherwise.
-func readInput(w http.ResponseWriter, r *http.Request, route *Route) (map[string]any, error) {
-	if isReadMethod(r.Method) {
-		return validation.Cast(r.URL.Query(), route.rules), nil
-	}
-
-	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if isForm(media, route.rules) {
-		return readForm(w, r, route.rules)
-	}
-
-	return readJSON(w, r, media, route)
+// source is where a part of an input comes from: the path, the query string or the body. It holds the rules of its
+// fields, and the place of each one in the struct of the input.
+type source struct {
+	rules  validation.Rules
+	places map[string][]int
 }
 
-// isForm tells whether the body is a multipart form that the route reads: one that takes files.
-func isForm(media string, rules validation.Rules) bool {
-	return media == "multipart/form-data" && rules.TakesFiles()
+// input is how the struct of a handler is read from a request, planned once from its tags.
+type input struct {
+	path, query, body source
+	kind              reflect.Type
+	err               error
 }
 
-// readJSON reads a JSON body. A declared type that is not JSON is refused even without a body: a form of another
-// site always declares one.
-func readJSON(w http.ResponseWriter, r *http.Request, media string, route *Route) (map[string]any, error) {
-	if refuses(media) {
-		return nil, unsupportedMedia(route.rules)
+// inputOf plans the input of a handler, None for a handler that takes none.
+func inputOf(kind reflect.Type) input {
+	plan := input{kind: kind}
+
+	if kind.Kind() != reflect.Struct {
+		plan.err = fmt.Errorf("the input of a handler is a struct or orbel.None, not %s", kind)
+
+		return plan
 	}
 
-	content, err := readBody(w, r, route.maxBody)
+	for _, field := range validation.Fields(kind) {
+		plan.err = errors.Join(plan.err, plan.add(field))
+	}
+
+	return plan
+}
+
+// add gives a field to the source that its tag names.
+func (in *input) add(field reflect.StructField) error {
+	from, name := in.sourceOf(field)
+	if from == nil || name == "" {
+		return fmt.Errorf(`%s does not say where it comes from: tag it path:"id", query:"name" or json:"email"`, field.Name)
+	}
+
+	compiled, err := validation.Compile(field, name)
+	from.add(compiled, field.Index)
+
+	return cmp.Or(err, checkFiles(compiled))
+}
+
+// sourceOf is the source of a field, nil without a tag, and its name for the client. A field of the path or of the
+// query string may have a json tag too, for the JSON that it is written to.
+func (in *input) sourceOf(field reflect.StructField) (*source, string) {
+	sources := []*source{&in.path, &in.query, &in.body}
+
+	for i, tag := range []string{"path", "query", "json"} {
+		if value, isTagged := field.Tag.Lookup(tag); isTagged {
+			name, _, _ := strings.Cut(value, ",")
+
+			return sources[i], name
+		}
+	}
+
+	return nil, ""
+}
+
+// checkFiles refuses a file inside a list or a struct, which no form can send.
+func checkFiles(field validation.Field) error {
+	isInside := field.Element != nil && holdsFile(*field.Element) || slices.ContainsFunc(field.Fields, holdsFile)
+	if isInside {
+		return fmt.Errorf("%s holds a file: give the file a field of the input itself", field.Name)
+	}
+
+	return nil
+}
+
+// holdsFile tells whether the field is a file or holds one.
+func holdsFile(field validation.Field) bool {
+	return field.IsUpload() || checkFiles(field) != nil
+}
+
+// add adds a field to the source, its rules sorted by name.
+func (s *source) add(field validation.Field, place []int) {
+	if s.places == nil {
+		s.places = map[string][]int{}
+	}
+
+	s.places[field.Name] = place
+	s.rules = append(s.rules, field)
+	slices.SortFunc(s.rules, func(a, b validation.Field) int { return strings.Compare(a.Name, b.Name) })
+}
+
+// check compares the input with the route: the method must take a body for a json field, a query string holds no
+// object, and the path must have a parameter of the type of each path field.
+func (in *input) check(route *Route) error {
+	if in.err != nil {
+		return in.err
+	}
+
+	if len(in.body.rules) > 0 && !takesBody(route.Method) {
+		return fmt.Errorf("a %s takes no body: tag %q with query", route.Method, in.body.rules[0].Name)
+	}
+
+	return errors.Join(in.query.checkQuery(), in.path.checkPath(route.segments))
+}
+
+// takesBody tells whether a request of the method has a body: POST, PUT and PATCH.
+func takesBody(method string) bool {
+	return slices.Contains([]string{http.MethodPost, http.MethodPut, http.MethodPatch}, method)
+}
+
+// checkQuery refuses what a query string cannot hold.
+func (s *source) checkQuery() error {
+	i := slices.IndexFunc(s.rules, func(field validation.Field) bool {
+		return field.Kind == validation.Object || holdsFile(field)
+	})
+	if i < 0 {
+		return nil
+	}
+
+	return fmt.Errorf("a query string cannot hold %q", s.rules[i].Name)
+}
+
+// checkPath refuses a field that the path does not have, or has with another type.
+func (s *source) checkPath(segments []segment) error {
+	kinds := map[string]validation.Kind{}
+	for _, parameter := range parametersOf(segments) {
+		kinds[parameter.name] = parameterKinds[parameter.kind].field
+	}
+
+	for _, field := range s.rules {
+		if kinds[field.Name] != field.Kind {
+			return fmt.Errorf("the path has no {%s} of the type of the input: write {id:int} for an int, {name} for a string",
+				field.Name)
+		}
+	}
+
+	return nil
+}
+
+// read is the input of a request: each source checked, its errors together in one 422, then the struct filled.
+func (route *Route) read(w http.ResponseWriter, r *http.Request) (reflect.Value, error) {
+	target := reflect.New(route.input.kind).Elem()
+
+	body, err := route.readBody(w, r)
 	if err != nil {
-		return nil, err
+		return target, err
 	}
 
-	return decodeBody(content, media, route.rules)
-}
+	errs := validation.Errors{}
+	in := &route.input
+	err = errors.Join(
+		in.path.fill(target, in.path.rules.Cast(route.pathValues(r)), errs),
+		in.query.fill(target, in.query.rules.Cast(r.URL.Query()), errs),
+		in.body.fill(target, body, errs),
+	)
 
-// decodeBody decodes a body that is JSON or that declares no type: an empty body is an empty input, and a body that
-// declares no type is refused.
-func decodeBody(content []byte, media string, rules validation.Rules) (map[string]any, error) {
-	if len(bytes.TrimSpace(content)) == 0 {
-		return map[string]any{}, nil
+	if err == nil && len(errs) > 0 {
+		err = invalidInput(errs)
 	}
 
-	if media == "" {
-		return nil, unsupportedMedia(rules)
+	return target, err
+}
+
+// pathValues are the parameters of the path, as a query string gives its own.
+func (route *Route) pathValues(r *http.Request) map[string][]string {
+	values := map[string][]string{}
+
+	for _, parameter := range parametersOf(route.segments) {
+		values[parameter.name] = []string{r.PathValue(parameter.name)}
 	}
 
-	return decode(content)
+	return values
 }
 
-// refuses tells whether a declared media type is not JSON.
-func refuses(media string) bool {
-	return media != "" && !isJSON(media)
-}
-
-// isJSON tells whether a media type is JSON: application/json, or a type with the +json suffix of RFC 6839 such as
-// application/merge-patch+json.
-func isJSON(media string) bool {
-	return media == "application/json" || strings.HasPrefix(media, "application/") && strings.HasSuffix(media, "+json")
-}
-
-// unsupportedMedia is the 415 of a body that is neither JSON nor, on a route that takes files, a multipart form.
-func unsupportedMedia(rules validation.Rules) error {
-	detail := "Send the body as application/json."
-
-	if rules.TakesFiles() {
-		detail = "Send the body as application/json, or multipart/form-data with files."
-	}
-
-	return problem.New(http.StatusUnsupportedMediaType, detail)
-}
-
-// decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of
-// their field: a body that is not JSON, or holds more than one value, answers 400, and so does JSON that is not an
-// object.
-func decode(content []byte) (map[string]any, error) {
-	var input map[string]any
-
-	decoder := numberDecoder(content)
-	err := decoder.Decode(&input)
-
-	if isNotObject(input, err) {
-		return nil, problem.New(http.StatusBadRequest, "The request body must be a JSON object.")
-	}
-
-	if !endsAfter(decoder, err) {
-		return nil, problem.New(http.StatusBadRequest, "The request body is not valid JSON.")
-	}
-
-	return input, nil
-}
-
-// numberDecoder decodes the content with its numbers kept as json.Number.
-func numberDecoder(content []byte) *json.Decoder {
-	decoder := json.NewDecoder(bytes.NewReader(content))
-	decoder.UseNumber()
-
-	return decoder
-}
-
-// isNotObject tells whether the decoded JSON is another value than an object: an array, text, a number or null.
-func isNotObject(input map[string]any, err error) bool {
-	_, mismatch := errors.AsType[*json.UnmarshalTypeError](err)
-
-	return mismatch || err == nil && input == nil
-}
-
-// endsAfter tells whether the value decoded without error and nothing follows it.
-func endsAfter(decoder *json.Decoder, err error) bool {
-	_, trailing := decoder.Token()
-
-	return err == nil && errors.Is(trailing, io.EOF)
-}
-
-// readBody reads a JSON body up to a limit in bytes, and answers 413 beyond: the server then closes the connection. A
-// body cut short by the client, or nested too deep, answers 400.
-func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
-	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
-	if err != nil {
-		return nil, bodyError(err)
-	}
-
-	if depthOf(content) > maxDepth {
-		return nil, problem.New(http.StatusBadRequest,
-			fmt.Sprintf("The request body nests more than %d arrays or objects.", maxDepth))
-	}
-
-	return content, nil
-}
-
-// bodyError is the 413 of a body beyond its limit, the 400 of one that cannot be read.
-func bodyError(err error) error {
-	if beyond, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
-		return problem.New(http.StatusRequestEntityTooLarge,
-			fmt.Sprintf("The request body is larger than %d bytes.", beyond.Limit))
-	}
-
-	return problem.New(http.StatusBadRequest, "The request body could not be read.").WithCause(err)
-}
-
-// The places of a scan of JSON: out of a string, in one, and after a backslash in one.
-const (
-	outside = iota
-	inString
-	escaped
-)
-
-var (
-	// nesting is what a character adds to the depth: a bracket of a string adds nothing.
-	nesting = [3][256]int{outside: {'{': 1, '[': 1, '}': -1, ']': -1}}
-	// marks are the characters that change the place, by their column in nextPlace: 0 for any other character.
-	marks = [256]uint8{'"': 1, '\\': 2}
-	// nextPlace is the place after any other character, a quote or a backslash.
-	nextPlace = [3][3]int{
-		outside:  {outside, inString, outside},
-		inString: {inString, outside, escaped},
-		escaped:  {inString, inString, inString},
-	}
-)
-
-// depthOf is the most arrays and objects that the JSON nests in one another, read in one pass without a copy.
-func depthOf(content []byte) int {
-	depth, deepest, place := 0, 0, outside
-
-	for _, character := range content {
-		depth += nesting[place][character]
-		deepest = max(deepest, depth)
-		place = nextPlace[place][marks[character]]
-	}
-
-	return deepest
-}
-
-// invalidInput is the 422 of an input, with the errors of each field: those of the rules, or a value that passed
-// them but does not fit the Go type of its field, such as ["a", 1] for a []string.
+// invalidInput is the 422 of an input, with the errors of each field.
 func invalidInput(errs validation.Errors) *problem.Error {
 	return problem.New(http.StatusUnprocessableEntity, "The request is invalid.").WithExtension("errors", errs)
 }
 
-// prepare checks the session and the input of the request, then gives it to the handler.
-func (a *App) prepare(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	session, err := a.authenticate(r, route)
-	if err != nil {
-		return nil, err
+// fill checks the values that were sent and sets those that are valid in the struct. What is wrong with them goes in
+// errs; the error is that of an upload that cannot be read.
+func (s *source) fill(target reflect.Value, sent map[string]any, errs validation.Errors) error {
+	valid, err := s.validate(sent, errs)
+
+	for name, value := range valid {
+		if set(target.FieldByIndex(s.places[name]), value) != nil {
+			errs.Add(name, "holds a value of the wrong type")
+		}
 	}
 
-	request, err := a.readRequest(w, r, route)
-	if err != nil {
-		return nil, err
-	}
-
-	request.session = session
-
-	return request, nil
+	return err
 }
 
-// readRequest is the request a handler gets: its validated input, bound to the struct of the route, and its page.
-func (a *App) readRequest(w http.ResponseWriter, r *http.Request, route *Route) (*Request, error) {
-	raw, err := readInput(w, r, route)
-	if err != nil {
+// validate is the values as their fields read them, none when one of them is wrong.
+func (s *source) validate(sent map[string]any, errs validation.Errors) (map[string]any, error) {
+	valid, found, err := s.rules.Validate(sent)
+
+	for path, messages := range found {
+		errs[path] = append(errs[path], messages...)
+	}
+
+	if err != nil || len(found) > 0 {
 		return nil, err
 	}
 
-	page, err := route.pageOf(r)
-	if err != nil {
-		return nil, err
-	}
-
-	return a.bindRequest(&Request{Request: r, route: route, page: page}, raw)
+	return valid, nil
 }
 
-// pageOf is the page that the query string of a paginated read asks, the first page otherwise.
-func (route *Route) pageOf(r *http.Request) (store.PageRequest, error) {
-	if !route.paginated || !isReadMethod(r.Method) {
-		return store.PageRequest{Number: 1, Size: store.DefaultPageSize}, nil
+// set sets a field to a checked value: a file as it is, any other value as encoding/json reads it. The error is that of
+// a value that the type of the field refuses, such as 300 for an int8.
+func set(field reflect.Value, value any) error {
+	if file := reflect.ValueOf(value); field.Type() == uploadType && file.IsValid() {
+		field.Set(file)
+
+		return nil
 	}
 
-	return readPage(r)
-}
+	// The value was read from JSON or from a text.
+	content, _ := json.Marshal(value)
 
-// bindRequest validates the input of the request and binds it to the struct of its route.
-func (a *App) bindRequest(request *Request, raw map[string]any) (*Request, error) {
-	valid, err := a.validate(request.Request, request.route, raw)
-	if err != nil {
-		return nil, err
-	}
-
-	if request.input, err = request.route.input.bind(valid); err != nil {
-		return nil, err
-	}
-
-	return request, nil
-}
-
-// validate checks the input against the rules of the route, and answers 422 with the errors of each field.
-func (a *App) validate(r *http.Request, route *Route, raw map[string]any) (map[string]any, error) {
-	valid, errs, err := a.validator.Validate(r.Context(), raw, route.rules, route.ownID(r))
-	if err != nil || len(errs) == 0 {
-		return valid, err
-	}
-
-	return nil, invalidInput(errs)
+	return json.Unmarshal(content, field.Addr().Interface())
 }

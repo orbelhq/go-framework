@@ -1,7 +1,6 @@
 package validation
 
 import (
-	"cmp"
 	"maps"
 	"strconv"
 )
@@ -19,11 +18,6 @@ var (
 		"string": {"minLength", "maxLength"}, "array": {"minItems", "maxItems"}, "object": {"minProperties",
 			"maxProperties"}, "integer": {"minimum", "maximum"}, "number": {"minimum", "maximum"},
 	}
-	// kindsBySchemaType and formatsBySchema read a JSON Schema back: a string is never a file.
-	kindsBySchemaType = map[string]Kind{
-		"string": String, "integer": Integer, "number": Number, "boolean": Boolean, "array": Array, "object": Object,
-	}
-	formatsBySchema = inverse(schemaFormats)
 )
 
 // Schema is the JSON Schema of the field: its type, null when it is nullable, its format, enum and bounds. The size
@@ -36,18 +30,60 @@ func (f Field) Schema() map[string]any {
 	maps.Copy(schema, f.formatSchema())
 	maps.Copy(schema, f.enumSchema())
 	maps.Copy(schema, f.boundSchema(kind))
-	maps.Copy(schema, f.elementsSchema())
+	maps.Copy(schema, f.contentSchema())
 
 	return schema
 }
 
-// elementsSchema is the schema of the elements of an array, of no type when its Go type does not tell it.
-func (f Field) elementsSchema() map[string]any {
-	if f.Kind != Array {
-		return nil
+// contentSchema is the schema of what the field holds: the elements of an array, the values of a map, the fields of a
+// struct.
+func (f Field) contentSchema() map[string]any {
+	switch {
+	case f.Fields != nil:
+		return f.Fields.schemas()
+	case f.Element != nil:
+		return map[string]any{map[Kind]string{Array: "items", Object: "additionalProperties"}[f.Kind]: f.Element.Schema()}
 	}
 
-	return map[string]any{"items": Field{Kind: f.Elements}.Schema()}
+	return nil
+}
+
+// Schema is the JSON Schema of the object that the rules describe.
+func (r Rules) Schema() map[string]any {
+	schema := r.schemas()
+	schema["type"] = "object"
+
+	return schema
+}
+
+// schemas are the properties of the fields, and the names of those that are required.
+func (r Rules) schemas() map[string]any {
+	properties := make(map[string]any, len(r))
+
+	for _, field := range r {
+		properties[field.Name] = field.Schema()
+	}
+
+	schema := map[string]any{"properties": properties}
+
+	if required := r.required(); len(required) > 0 {
+		schema["required"] = required
+	}
+
+	return schema
+}
+
+// required are the names of the required fields.
+func (r Rules) required() []string {
+	var names []string
+
+	for _, field := range r {
+		if field.Required {
+			names = append(names, field.Name)
+		}
+	}
+
+	return names
 }
 
 // typeSchema is the type of the field, with null when it is nullable. A field of no kind takes any value: its
@@ -66,7 +102,7 @@ func (f Field) typeSchema(kind string) map[string]any {
 
 // formatSchema is the format of the field: binary for a file.
 func (f Field) formatSchema() map[string]any {
-	if f.isUpload() {
+	if f.IsUpload() {
 		return map[string]any{"format": "binary"}
 	}
 
@@ -89,7 +125,7 @@ func (f Field) enumSchema() map[string]any {
 
 // boundSchema is min and max as the keywords of the type, or the size of a file in its description.
 func (f Field) boundSchema(kind string) map[string]any {
-	if f.isUpload() {
+	if f.IsUpload() {
 		return f.sizeSchema()
 	}
 
@@ -124,10 +160,4 @@ func putBound(schema map[string]any, key string, bound *float64) {
 	if bound != nil {
 		schema[key] = *bound
 	}
-}
-
-// FromSchema is the kind and the format of a JSON Schema type and format: "number" gives Number, "string" with
-// "date-time" gives String and DateTime. An unknown type is a string; an unknown format is none.
-func FromSchema(schemaType, schemaFormat string) (Kind, Format) {
-	return cmp.Or(kindsBySchemaType[schemaType], String), formatsBySchema[schemaFormat]
 }

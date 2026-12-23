@@ -1,238 +1,169 @@
-// Package validation checks the input of a route against the rules of its struct: the type of each field and its
-// validate tag, "required,max=80", compiled once into a Field.
+// Package validation checks the input of a route against the types and the validate tags of its struct, compiled once
+// into Rules.
 package validation
 
 import (
 	"cmp"
-	"context"
-	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// Errors maps each invalid field to its messages.
+// Errors maps the path of each invalid field, such as email or lines.0.quantity, to its messages.
 type Errors map[string][]string
 
-// Unique tells whether no other row than id holds the value in the column of the table, for unique=users. It reads
-// the storage before the handler writes: two requests at once can both pass. A JSON table then refuses the later
-// write; on a SQL table, give the column a UNIQUE constraint in its migration.
-type Unique func(ctx context.Context, table, column string, value any, id int) (bool, error)
-
-// Exists tells whether the table holds a row of that id, for exists=venues.
-type Exists func(ctx context.Context, table string, id int) (bool, error)
-
-// Validator checks input against rules. Unique reads the tables of unique=users and Exists those of exists=venues;
-// nil skips that rule.
-type Validator struct {
-	Unique Unique
-	Exists Exists
+// Add records what is wrong with the field at the path, as a sentence: "The name field is required."
+func (e Errors) Add(path string, messages ...string) {
+	for _, message := range messages {
+		e[path] = append(e[path], fmt.Sprintf("The %s field %s.", path, message))
+	}
 }
 
-// numberReaders read a JSON number exactly as the kind of its field holds it.
-var numberReaders = map[Kind]func(text json.Number) (any, error){
-	Integer: func(text json.Number) (any, error) {
-		number, err := strconv.ParseInt(text.String(), 10, 0)
-
-		return int(number), err
-	},
-	Number: func(text json.Number) (any, error) { return text.Float64() },
-}
-
-// pass is one validation of an input: the validator, the input, the row it updates, and what it found.
+// pass is one validation of an input: what it found wrong, and the error of an upload that cannot be read.
 type pass struct {
-	validator Validator
-	input     map[string]any
-	id        int
-	valid     map[string]any
-	errs      Errors
+	errs   Errors
+	failed error
 }
 
-// Validate returns the declared fields only, with the JSON numbers of integer fields as int and those of numeric
-// fields as float64. id is the row being updated, which unique does not count. Errors is empty when the input is
-// valid.
-func (v Validator) Validate(
-	ctx context.Context, input map[string]any, rules Rules, id int,
-) (map[string]any, Errors, error) {
-	p := &pass{validator: v, input: input, id: id, valid: map[string]any{}, errs: Errors{}}
+// Validate returns the declared fields only, their numbers and texts as their rules read them. Errors is empty when the
+// input is valid; the error is that of an upload that cannot be read.
+func (r Rules) Validate(input map[string]any) (map[string]any, Errors, error) {
+	p := &pass{errs: Errors{}}
+	valid := p.object(r, "", input)
 
-	if err := p.checkAll(ctx, rules); err != nil {
-		return nil, nil, err
+	return valid, p.errs, p.failed
+}
+
+// object checks each field of an object whose path starts with the prefix, and returns those that were sent.
+func (p *pass) object(rules Rules, prefix string, input map[string]any) map[string]any {
+	valid := map[string]any{}
+
+	for _, field := range rules {
+		if value, sent := p.sent(field, prefix, input); sent {
+			valid[field.Name] = value
+		}
 	}
 
-	return p.valid, p.errs, nil
+	return valid
 }
 
-// checkAll checks each field, and stops at the first error of the storage or of an upload.
-func (p *pass) checkAll(ctx context.Context, rules Rules) error {
-	var err error
+// sent is the checked value of a field, and whether the input holds it.
+func (p *pass) sent(field Field, prefix string, input map[string]any) (any, bool) {
+	value, isSent := input[field.Name]
+	if !isSent {
+		p.errs.Add(prefix+field.Name, unless(!field.Required, "is required")...)
 
-	for i := 0; i < len(rules) && err == nil; i++ {
-		err = p.check(ctx, rules[i])
+		return nil, false
 	}
 
-	return err
+	return p.value(field, prefix+field.Name, value), true
 }
 
-// check validates one field, and keeps its value or its messages, each a sentence: "The name field is required."
-func (p *pass) check(ctx context.Context, field Field) error {
-	_, present := p.input[field.Name]
-	value := field.normalize(p.input[field.Name])
-	messages, err := p.messagesOf(ctx, field, value, present)
-	p.keep(field.Name, value, present, sentences(field.Name, messages))
+// value checks one value, then the values it holds, and returns it as its field reads it.
+func (p *pass) value(field Field, path string, value any) any {
+	if field.isUnfilled(value) {
+		p.errs.Add(path, field.unfilled(value)...)
 
-	return err
-}
-
-// keep records the messages of a field, or its value when it is present and valid.
-func (p *pass) keep(name string, value any, present bool, messages []string) {
-	if len(messages) > 0 {
-		p.errs[name] = messages
-
-		return
+		return value
 	}
 
-	if present {
-		p.valid[name] = value
-	}
-}
-
-// sentences writes each message of a field as a sentence.
-func sentences(name string, messages []string) []string {
-	for i, message := range messages {
-		messages[i] = fmt.Sprintf("The %s field %s.", name, message)
-	}
-
-	return messages
-}
-
-// messagesOf are the messages of a field: those of a missing value, or those of its rules.
-func (p *pass) messagesOf(ctx context.Context, field Field, value any, present bool) ([]string, error) {
-	if isMissing(value, present) {
-		return field.missing(value, present), nil
-	}
-
-	return p.presentMessages(ctx, field, value)
-}
-
-// isMissing tells whether the value is absent, null or empty.
-func isMissing(value any, present bool) bool {
-	return !present || value == nil || value == ""
-}
-
-// presentMessages are the messages of the rules of a value, unique and exists last.
-func (p *pass) presentMessages(ctx context.Context, field Field, value any) ([]string, error) {
+	value = field.normalize(value)
 	messages, err := field.messages(value)
-	if err != nil || len(messages) > 0 {
-		return messages, err
-	}
+	p.failed = cmp.Or(p.failed, err)
+	p.errs.Add(path, messages...)
 
-	return p.storageMessages(ctx, field, value)
+	return p.content(field, path, value)
 }
 
-// storageMessages are the messages of unique and exists, which read the storage: only for a scalar value that
-// passed every other rule.
-func (p *pass) storageMessages(ctx context.Context, field Field, value any) ([]string, error) {
-	if !isScalar(value) {
-		return nil, nil
-	}
-
-	message, err := p.validator.checkStorage(ctx, field, value, p.id)
-
-	return unless(message == "", message), err
-}
-
-// missing is the message of a field that is absent, null or empty, when its rules refuse it.
-func (f Field) missing(value any, present bool) []string {
-	if present && value == nil {
-		return f.nullMessages()
-	}
-
-	return unless(!f.Required, "is required")
-}
-
-// nullMessages are the messages of null: none for a nullable field.
-func (f Field) nullMessages() []string {
-	if f.Nullable {
-		return nil
-	}
-
-	return []string{cmp.Or(when(f.Required, "is required"), "must not be null")}
-}
-
-// isScalar tells whether the value is text, a number or a boolean: the values a column holds.
-func isScalar(value any) bool {
-	switch value.(type) {
-	case string, int, float64, bool:
-		return true
-	}
-
-	return false
-}
-
-// checkStorage is the message of unique or exists, "" when they pass or the validator has no storage for them.
-func (v Validator) checkStorage(ctx context.Context, field Field, value any, id int) (string, error) {
-	if v.checksUnique(field) {
-		return v.checkUnique(ctx, field, value, id)
-	}
-
-	if v.checksExists(field) {
-		return v.checkExists(ctx, field.Exists, value)
-	}
-
-	return "", nil
-}
-
-// checksUnique tells whether the field has unique= and the validator can read it.
-func (v Validator) checksUnique(field Field) bool {
-	return field.Unique != "" && v.Unique != nil
-}
-
-// checksExists tells whether the field has exists= and the validator can read it.
-func (v Validator) checksExists(field Field) bool {
-	return field.Exists != "" && v.Exists != nil
-}
-
-// checkUnique is the message of unique=table for a value that another row holds.
-func (v Validator) checkUnique(ctx context.Context, field Field, value any, id int) (string, error) {
-	free, err := v.Unique(ctx, field.Unique, field.Name, value, id)
-
-	return when(!free && err == nil, "is already taken"), err
-}
-
-// checkExists is the message of exists=table for a value that is not the id of one of its rows.
-func (v Validator) checkExists(ctx context.Context, table string, value any) (string, error) {
-	message := "must be the id of a row of " + table
-
-	row, _ := value.(int)
-	if row <= 0 {
-		return message, nil
-	}
-
-	found, err := v.Exists(ctx, table, row)
-
-	return when(!found && err == nil, message), err
-}
-
-// normalize reads a JSON number by the kind of its field: exactly as an int for an integer field, as a float64 for
-// a numeric one. A number its kind cannot hold, such as 1.5 for an integer or 1e999, stays a json.Number, which the
-// kind refuses. It also turns the text of a lowercase field into lowercase: Ada@Example.com is stored, compared by
-// unique and filtered as ada@example.com.
-func (f Field) normalize(value any) any {
-	if text, isNumber := value.(json.Number); isNumber {
-		return f.readNumber(text)
-	}
-
-	if text, isText := value.(string); isText {
-		return f.lowercased(text)
+// content is the value with the fields of its struct, or each of its elements, checked too.
+func (p *pass) content(field Field, path string, value any) any {
+	switch typed := value.(type) {
+	case []any:
+		return p.list(field, path, typed)
+	case map[string]any:
+		return p.members(field, path, typed)
 	}
 
 	return value
 }
 
-// lowercased is the text in lowercase for a lowercase field, as it is otherwise or when it is not clean text, which
-// the field then refuses as it was sent.
-func (f Field) lowercased(text string) string {
+// list checks each element of an array, whose path ends with its index: tags.0.
+func (p *pass) list(field Field, path string, elements []any) []any {
+	if field.Element == nil {
+		return elements
+	}
+
+	checked := make([]any, len(elements))
+	for i, element := range elements {
+		checked[i] = p.value(*field.Element, path+"."+strconv.Itoa(i), element)
+	}
+
+	return checked
+}
+
+// members checks the fields of a struct, or each value of a map, whose path ends with its key.
+func (p *pass) members(field Field, path string, object map[string]any) map[string]any {
+	if field.Fields != nil {
+		return p.object(field.Fields, path+".", object)
+	}
+
+	return p.entries(field, path, object)
+}
+
+// entries checks each value of a map.
+func (p *pass) entries(field Field, path string, object map[string]any) map[string]any {
+	if field.Element == nil {
+		return object
+	}
+
+	checked := make(map[string]any, len(object))
+	for _, key := range slices.Sorted(maps.Keys(object)) {
+		checked[key] = p.value(*field.Element, path+"."+key, object[key])
+	}
+
+	return checked
+}
+
+// isUnfilled tells whether the value is null, or an empty text for a field of text.
+func (f Field) isUnfilled(value any) bool {
+	return value == nil && f.Kind != Any || value == "" && f.Kind == String
+}
+
+// unfilled is what is wrong with a null or an empty text.
+func (f Field) unfilled(value any) []string {
+	if value == nil && f.Nullable {
+		return nil
+	}
+
+	if f.Required {
+		return []string{"is required"}
+	}
+
+	return unless(value != nil, "must not be null")
+}
+
+// normalize reads a number by the kind of its field, a lowercase text in lowercase, and the T and Z of a date and time
+// in uppercase, which RFC 3339 takes in lowercase too. A value that its kind refuses stays as it was sent.
+func (f Field) normalize(value any) any {
+	switch typed := value.(type) {
+	case string:
+		return f.normalizeText(typed)
+	case fmt.Stringer:
+		return f.normalizeNumber(typed)
+	}
+
+	return value
+}
+
+// normalizeText is the text in the case that its field stores.
+func (f Field) normalizeText(text string) string {
+	if f.Format == DateTime {
+		return strings.ToUpper(text)
+	}
+
 	if f.Lowercase && IsText(text) {
 		return strings.ToLower(text)
 	}
@@ -240,17 +171,32 @@ func (f Field) lowercased(text string) string {
 	return text
 }
 
-// readNumber is the number as the kind of the field holds it, the JSON number itself when it cannot.
-func (f Field) readNumber(text json.Number) any {
-	read, known := numberReaders[f.Kind]
-	if !known {
-		return text
+// normalizeNumber is a JSON number as an int or a float64, or the number itself when its field does not hold it.
+func (f Field) normalizeNumber(number fmt.Stringer) any {
+	read, isNumber := numberReaders[f.Kind]
+	if !isNumber {
+		return number
 	}
 
-	number, err := read(text)
+	value, err := read(number.String())
 	if err != nil {
-		return text
+		return number
 	}
 
-	return number
+	return value
+}
+
+// numberReaders read a JSON number exactly as the kind of its field holds it.
+var numberReaders = map[Kind]func(text string) (any, error){
+	Integer: func(text string) (any, error) { return strconv.Atoi(text) },
+	Number:  func(text string) (any, error) { return strconv.ParseFloat(text, 64) },
+}
+
+// parsesAs tells whether the text is a time of the layout.
+func parsesAs(layout string) func(text string) bool {
+	return func(text string) bool {
+		_, err := time.Parse(layout, text)
+
+		return err == nil
+	}
 }

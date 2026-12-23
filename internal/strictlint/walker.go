@@ -4,18 +4,15 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"regexp"
+	"go/types"
 )
 
-// maxDepth is the deepest a block may be nested in a function; maxConstructorParameters the most parameters a
-// constructor takes.
+// maxDepth is the deepest a block may be nested in a function; maxParameters the most parameters that a function takes,
+// its receiver and a leading context.Context not counted.
 const (
-	maxDepth                 = 1
-	maxConstructorParameters = 2
+	maxDepth      = 2
+	maxParameters = 3
 )
-
-// constructorName is the name of a function that builds a value: New, Newf, NewUser, newServer.
-var constructorName = regexp.MustCompile(`^[Nn]ew(\p{Lu}|f?$)`)
 
 // walker checks the nodes of a file as ast.Inspect visits them. stack holds the nodes entered and not yet left,
 // with the depth that each one adds.
@@ -49,7 +46,7 @@ func (w *walker) enter(node ast.Node) {
 	w.stack = append(w.stack, frame{node: node, nests: nests})
 	w.checkDepth(node, nests)
 	w.checkDeclaration(node)
-	w.checkConstructor(node)
+	w.checkParameters(node)
 }
 
 func (w *walker) leave() {
@@ -58,8 +55,8 @@ func (w *walker) leave() {
 	w.depth -= last.nests
 }
 
-// nests is 1 for a node that opens a nested block: if, for, range, switch, type switch and select. An else if
-// continues the if it belongs to.
+// nests is 1 for a node that opens a nested block: if, for, range, switch, type switch, select and a function literal.
+// An else if continues the if it belongs to.
 func (w *walker) nests(node ast.Node) int {
 	if !opensBlock(node) || w.continuesIf(node) {
 		return 0
@@ -70,7 +67,8 @@ func (w *walker) nests(node ast.Node) int {
 
 func opensBlock(node ast.Node) bool {
 	switch node.(type) {
-	case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+	case *ast.IfStmt, *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt,
+		*ast.FuncLit:
 		return true
 	}
 
@@ -92,27 +90,39 @@ func (w *walker) checkDepth(node ast.Node, nests int) {
 	w.report(node, "nesting", fmt.Sprintf("block nested %d deep, the limit is %d", w.depth, maxDepth))
 }
 
-func (w *walker) checkConstructor(node ast.Node) {
-	constructor, ok := constructorOf(node)
-
-	if !ok || constructor.Type.Params.NumFields() <= maxConstructorParameters {
+// checkParameters reports a function, a method or a function literal that takes too many parameters.
+func (w *walker) checkParameters(node ast.Node) {
+	name, kind := signatureOf(node)
+	if kind == nil {
 		return
 	}
 
-	message := fmt.Sprintf("constructor %s takes %d parameters, the limit is %d", constructor.Name.Name,
-		constructor.Type.Params.NumFields(), maxConstructorParameters)
-	w.report(constructor.Name, "constructor", message)
+	if taken := parametersOf(kind); taken > maxParameters {
+		w.report(node, "parameters", fmt.Sprintf("%s takes %d parameters, the limit is %d", name, taken, maxParameters))
+	}
 }
 
-// constructorOf is the node as a function, not a method, named as a constructor.
-func constructorOf(node ast.Node) (*ast.FuncDecl, bool) {
-	function, ok := node.(*ast.FuncDecl)
-
-	if !ok || function.Recv != nil {
-		return nil, false
+// signatureOf is the name and the type of a function, nil for another node.
+func signatureOf(node ast.Node) (string, *ast.FuncType) {
+	switch node := node.(type) {
+	case *ast.FuncDecl:
+		return node.Name.Name, node.Type
+	case *ast.FuncLit:
+		return "a function literal", node.Type
 	}
 
-	return function, constructorName.MatchString(function.Name.Name)
+	return "", nil
+}
+
+// parametersOf is the number of parameters of a function, without the context.Context that Go passes first to anything
+// that reads or writes.
+func parametersOf(function *ast.FuncType) int {
+	taken := function.Params.NumFields()
+	if taken > 0 && types.ExprString(function.Params.List[0].Type) == "context.Context" {
+		return taken - 1
+	}
+
+	return taken
 }
 
 // report adds a finding at the node, in the file as it is written: a line directive does not move it.

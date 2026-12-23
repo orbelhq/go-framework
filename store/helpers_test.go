@@ -1,125 +1,140 @@
 package store_test
 
 import (
-	"database/sql"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v2/store"
+	_ "modernc.org/sqlite"
 )
 
-// errOf is the error of a call that also returns a value.
-func errOf[T any](_ T, err error) error {
-	return err
+// User is the model of most tests.
+type User struct {
+	ID     int        `json:"id"`
+	Name   string     `json:"name"`
+	Email  string     `json:"email"      store:"unique"`
+	Active bool       `json:"active"`
+	Tags   []string   `json:"tags"`
+	SeenAt *time.Time `json:"seen_at"`
+	Note   string     `json:"-"`
 }
 
-// openSQLite opens a new SQLite database, closed at the end of the test.
-func openSQLite(t *testing.T, name string) *sql.DB {
+// errInactive is the refusal of the rule of a user.
+var errInactive = errors.New("the user is already inactive")
+
+// Deactivate is a rule of the model.
+func (u *User) Deactivate() error {
+	if !u.Active {
+		return errInactive
+	}
+
+	u.Active = false
+
+	return nil
+}
+
+type createParams struct {
+	Name   string   `json:"name"`
+	Email  string   `json:"email"`
+	Active bool     `json:"active"`
+	Tags   []string `json:"tags,omitempty"`
+}
+
+type updateParams struct {
+	ID    int      `path:"id"`
+	Name  *string  `json:"name,omitempty"`
+	Email *string  `json:"email,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+}
+
+const createUsers = `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+	email TEXT NOT NULL UNIQUE, active BOOLEAN NOT NULL DEFAULT 0, tags TEXT, seen_at DATETIME);
+	CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER REFERENCES users (id));`
+
+// migrated is a storage on a new database, whose tables the SQL creates.
+func migrated(t *testing.T, tables string) *store.Storage {
 	t.Helper()
 
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), name))
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "0001_tables.sql"), []byte(tables), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	url := "sqlite:" + filepath.Join(folder, "database.sqlite")
+	if _, err := database.MigrateURL(t.Context(), url, folder); err != nil {
+		t.Fatal(err)
+	}
+
+	return opened(t, url)
+}
+
+func opened(t *testing.T, url string) *store.Storage {
+	t.Helper()
+
+	db, err := database.Open(t.Context(), url)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = db.Close() })
 
-	return db
+	return store.New(db)
 }
 
-// execute runs the statement; an error fails the test.
-func execute(t *testing.T, db *sql.DB, statement string) {
+// users is a table of the users of these names, all active, each of the email name@example.com.
+func users(t *testing.T, names ...string) (*store.Table[User], *store.Storage) {
 	t.Helper()
 
-	if _, err := db.ExecContext(t.Context(), statement); err != nil {
-		t.Fatal(err)
+	storage := migrated(t, createUsers)
+	table := store.NewTable[User](storage)
+
+	for _, name := range names {
+		if _, err := table.Create(t.Context(), named(name)); err != nil {
+			t.Fatal(err)
+		}
 	}
+
+	return table, storage
 }
 
-// create stores a model of each value; an error fails the test.
-func create[M, V any](t *testing.T, models *store.Table[M], values ...V) {
+func named(name string) createParams {
+	return createParams{Name: name, Email: name + "@example.com", Active: true}
+}
+
+// page is the page of all the rows.
+var page = store.PageRequest{Number: 1, Size: 100}
+
+// namesOf are the names that the page holds, and the error.
+func namesOf(found store.Page[User], err error) string {
+	names := []string{}
+	for _, user := range found.Entries {
+		names = append(names, user.Name)
+	}
+
+	return fmt.Sprint(names, " ", found.Total, " ", err)
+}
+
+// expect fails the test unless the printed form of a result is the one wanted.
+func expect(t *testing.T, want string, got ...any) {
 	t.Helper()
 
-	for _, value := range values {
-		createOne(t, models, value)
+	if printed := fmt.Sprintln(got...); printed != want+"\n" {
+		t.Errorf("got  %swant %s", printed, want)
 	}
 }
 
-// createOne stores a model of the value; an error fails the test.
-func createOne[M, V any](t *testing.T, models *store.Table[M], value V) {
+// canceled is a context that a query refuses.
+func canceled(t *testing.T) context.Context {
 	t.Helper()
 
-	if _, err := models.Create(t.Context(), value); err != nil {
-		t.Fatal(err)
-	}
-}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
 
-// insert stores the rows; an error fails the test.
-func insert(t *testing.T, table store.RowTable, rows ...store.Row) {
-	t.Helper()
-
-	for _, row := range rows {
-		insertOne(t, table, row)
-	}
-}
-
-// insertOne stores the row; an error fails the test.
-func insertOne(t *testing.T, table store.RowTable, row store.Row) {
-	t.Helper()
-
-	if _, err := table.Insert(t.Context(), row); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// titled are books of those titles.
-func titled(titles ...string) []Book {
-	books := make([]Book, len(titles))
-
-	for i, title := range titles {
-		books[i] = Book{Title: title}
-	}
-
-	return books
-}
-
-// titlesOf are the titles of the books.
-func titlesOf(books []Book) []string {
-	titles := make([]string, len(books))
-
-	for i, book := range books {
-		titles[i] = book.Title
-	}
-
-	return titles
-}
-
-// repeat is the next n values.
-func repeat[T any](n int, next func() T) []T {
-	values := make([]T, n)
-
-	for i := range values {
-		values[i] = next()
-	}
-
-	return values
-}
-
-// mkdir makes the folder; an error fails the test.
-func mkdir(t *testing.T, dir string) {
-	t.Helper()
-
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// writeFile writes the file; an error fails the test.
-func writeFile(t *testing.T, file, content string) {
-	t.Helper()
-
-	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	return ctx
 }

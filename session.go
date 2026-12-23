@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
 // ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.
@@ -132,29 +132,6 @@ func sessionKey(token string) string {
 	sum := sha256.Sum256([]byte(token))
 
 	return "session." + hex.EncodeToString(sum[:])
-}
-
-// RequireSession lets a request reach the handler only with a valid Authorization: Bearer <token>, otherwise 401.
-// The handler reads the session with r.Session().
-func (route *Route) RequireSession() *Route {
-	route.requiresSession = true
-
-	return route
-}
-
-// Session is the session of the request, on a route that requires one; nil otherwise.
-func (r *Request) Session() *Session {
-	return r.session
-}
-
-// authenticate finds the session of a route that requires one: by the bearer token, or by the session cookie with
-// SESSION_COOKIE=true, which needs the X-CSRF-Token header on a request that changes something.
-func (a *App) authenticate(r *http.Request, route *Route) (*Session, error) {
-	if !route.requiresSession {
-		return nil, nil
-	}
-
-	return a.session(r)
 }
 
 // session is the session of the request: 401 without a token or with one that is unknown or expired, 403 for the

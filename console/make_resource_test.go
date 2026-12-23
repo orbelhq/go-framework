@@ -6,131 +6,147 @@ import (
 	"testing"
 )
 
-// resourceProject runs orbel make resource OrderItem in a new project of the module shop.
-func resourceProject(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "go.mod", "module shop\n\ngo 1.26.0\n")
+// one is the body of the API of a project with one version and one domain.
+const one = "\tapp.Version(1, orders.Routes(app))\n"
 
-	out, code := run(t, []string{"make", "resource", "OrderItem", "name:string", "price:float", "user_id:int"}, nil)
-	if code != 0 || !strings.Contains(out, "Added orderItemRoutes to version 1 in routes/v1.go") {
-		t.Fatalf("make resource = %d %s", code, out)
-	}
-}
-
-func TestMakeResourceWritesADomain(t *testing.T) {
-	resourceProject(t)
-	hasText(t, map[string][]string{
-		"internal/orderitems/domain/order_item.go":          {"\tUserID int     `json:\"user_id\"`"},
-		"internal/orderitems/application/params.go":         {"Price  float64 `json:\"price\" validate:\"required\"`"},
-		"internal/orderitems/application/service.go":        {"table *store.Table[domain.OrderItem]"},
-		"internal/orderitems/infrastructure/table.go":       {"store.NewTable[domain.OrderItem](storage)"},
-		"internal/orderitems/interfaces/handler.go":         {"service *application.Service"},
-		"internal/orderitems/interfaces/orderitems_test.go": {`"shop/routes"`},
-		"internal/orderitems/interfaces/response.go": {
-			"func NewResponse(orderItem domain.OrderItem) Response {\n\treturn Response(orderItem)",
-		},
-		"internal/orderitems/orderitems.go": {
-			"application.NewService(infrastructure.NewTable(storage))", `"shop/internal/orderitems/domain"`,
-			"\tCreateParams = application.CreateParams\n", "UpdateParams = application.UpdateParams\n",
-		},
-		"routes/v1.go": {"\tuserRoutes(r, app)\n\torderItemRoutes(r, app)\n}"},
-		"routes/orderitems.go": {
-			`"shop/internal/orderitems"`, "orderitems.NewHandler(app.Storage())", `Summary("Show an order item")`,
-		},
-	})
+func TestMakeResourceWritesADomainItsTestAndItsTable(t *testing.T) {
+	inShop(t, one)
+	command("make resource ProductLine name:string price:number owner_id:integer").passes(t,
+		"^Created: internal/productlines/routes.go\nCreated: internal/productlines/handler.go\n"+
+			"Created: internal/productlines/params.go\nCreated: internal/productlines/response.go\n"+
+			"Created: internal/productlines/service.go\nCreated: internal/productlines/product_line.go\n"+
+			"Created: tests/feature/productlines/productlines_test.go\n"+
+			"Created: database/migrations/0001_create_product_lines.sql\n"+
+			"Updated: routes/api.go\nCreate its table: orbel migrate\n$")
+	holds(t, "routes/api.go", "\n\n\t\"shop/internal/productlines\"\n)",
+		"\tapp.Version(1, orders.Routes(app),\n\t\tproductlines.Routes(app))\n")
+	holds(t, "internal/productlines/routes.go",
+		`orbel.Get("/product-lines/{id:int}", handler.Show).Summary("Show a product line")`)
+	holds(t, "internal/productlines/product_line.go", "OwnerID int     `json:\"owner_id\"`")
+	holds(t, "tests/feature/productlines/productlines_test.go", `path = "/v1/product-lines"`, `"shop/routes"`)
 }
 
 func TestMakeResourceAnswersInJSON(t *testing.T) {
-	resourceProject(t)
-
-	out, _ := run(t, []string{"make", "resource", "-json", "Tag", "name:string"}, nil)
-	if !strings.Contains(out, `"routes/tags.go"],"routes":"tagRoutes"`) {
-		t.Errorf("make resource -json = %s", out)
-	}
+	inShop(t, one)
+	command("make resource Tag name:string --json").passes(t, `{"created":["internal/tags/routes.go",`,
+		`"updated":["routes/api.go"],"next":"Create its table: orbel migrate"}`)
 }
 
-func TestMakeResourceKeepsADomainAlreadyThere(t *testing.T) {
-	resourceProject(t)
-
-	expect(t, []string{"make", "resource", "OrderItem", "name:string"}, nil, 1, "internal/orderitems already exists")
+func TestMakeResourceWritesTheTypeOfEachField(t *testing.T) {
+	inShop(t, one)
+	command("make resource Entry title:string mail:email link:url code:uuid day:date seen_at:datetime stock:integer " +
+		"price:number live:boolean").passes(t)
+	holds(t, "internal/entries/params.go", "import \"time\"\n",
+		"Title  string    `json:\"title\" validate:\"required,min=1,max=255\"`",
+		"Mail   string    `json:\"mail\" validate:\"required,email,max=254\"`",
+		"Link   string    `json:\"link\" validate:\"required,url,max=2048\"`",
+		"SeenAt time.Time `json:\"seen_at\" validate:\"required\"`",
+		"Price  *float64   `json:\"price,omitzero\"`", "Live   *bool      `json:\"live,omitzero\"`")
+	holds(t, "database/migrations/0001_create_entries.sql", `CREATE TABLE "entries" (`,
+		"\n    id INTEGER PRIMARY KEY AUTOINCREMENT,", "\n    \"title\" VARCHAR(255) NOT NULL,", "\"link\" TEXT NOT NULL",
+		`"code" VARCHAR(36)`, `"day" VARCHAR(10)`, `"seen_at" DATETIME`, `"stock" BIGINT`, `"price" DOUBLE PRECISION`,
+		"\"live\" BOOLEAN NOT NULL\n);\n")
 }
 
-func TestMakeResourceNeedsAModelAndFields(t *testing.T) {
-	t.Chdir(t.TempDir())
-	file(t, "go.mod", "module app\n")
-
-	for _, args := range [][]string{
-		{"make", "resource"}, {"make", "resource", "order", "name:string"}, {"make", "resource", "Order"},
-		{"make", "resource", "Order", "name:text"}, {"make", "resource", "Order", "id:int"},
+func TestMakeResourceWritesTheTableOfTheDatabase(t *testing.T) {
+	for url, want := range map[string][]string{
+		"postgres://localhost/shop": {"GENERATED BY DEFAULT AS IDENTITY", `"seen_at" TIMESTAMPTZ`},
+		"mysql://localhost/shop":    {"AUTO_INCREMENT", "`seen_at` DATETIME(6)"},
 	} {
-		expect(t, args, nil, 2, "Usage: orbel make resource")
+		inShop(t, one)
+		t.Setenv("DATABASE_URL", url)
+		command("make resource Tag seen_at:datetime").passes(t)
+		holds(t, "database/migrations/0001_create_tags.sql", want...)
 	}
 }
 
-func TestMakeResourceNamesOnlyTheWrongField(t *testing.T) {
-	t.Chdir(t.TempDir())
-	file(t, "go.mod", "module app\n")
+func TestMakeResourceIsRoutedByTheLastVersion(t *testing.T) {
+	inShop(t, "\tapp.Version(1)\n\tapp.Version(2)\n")
+	command("make resource Tag name:string").passes(t)
+	holds(t, "routes/api.go", "\tapp.Version(1)\n\tapp.Version(2,\n\t\ttags.Routes(app))\n")
+	holds(t, "tests/feature/tags/tags_test.go", `"/v2/tags"`)
+}
 
-	// The model name is right: only the field is wrong.
-	out, _ := run(t, []string{"make", "resource", "Product", "price:integer"}, nil)
-	if strings.Contains(out, "PascalCase") || !strings.Contains(out, `"price:integer" is not a field`) {
-		t.Errorf("a wrong field = %s", out)
+func TestMakeResourceImportsAfterTheDomainsOfTheProject(t *testing.T) {
+	inShop(t, one)
+	command("make resource Tag name:string").passes(t)
+	command("make resource Book name:string").passes(t)
+	holds(t, "routes/api.go", "\t\"shop/internal/books\"\n\t\"shop/internal/tags\"\n)",
+		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app),\n\t\tbooks.Routes(app))\n")
+}
+
+func TestMakeResourceImportsWithoutABlock(t *testing.T) {
+	inShop(t, one)
+	file(t, "routes/api.go", "package routes\n\nfunc API(app *orbel.App) { app.Version(1) }\n")
+	command("make resource Tag name:string").passes(t)
+	holds(t, "routes/api.go", "package routes\n\nimport \"shop/internal/tags\"\n")
+}
+
+func TestMakeResourceRefusesWhatNoCodeCanHold(t *testing.T) {
+	inShop(t, one)
+
+	for words, want := range map[string]string{
+		"": "is no name of a model", "tag name:string": "is no name of a model",
+		"Service name:string": "taken by the framework",
+		"Tag":                 "give one field",
+		"Tag name:text":       "as name:type, with string, email, url,",
+		"Tag id:integer":      "is no name of a field", "Tag data:string": "is no name of a field",
+		"Tag name:string name:date": "two fields have the same name", "Item name:string": "vague",
+		"EnterpriseCustomerAccount name:string": "24 characters",
+	} {
+		command("make resource "+words).fails(t, 2, want, "Usage: orbel make resource Product name:string price:number")
 	}
 }
 
-func TestMakeResourceNamesAVariableAfterAKeyword(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-	expect(t, []string{"make", "resource", "Type", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/types/interfaces/handler.go": {"record, err := h.service.Find(r.Context()"}})
+func TestAModelMayHaveTheNameOfAWordOfGo(t *testing.T) {
+	inShop(t, one)
+	command("make resource Type name:string").passes(t)
+	holds(t, "internal/types/handler.go", "stored, err := h.service.Find(r.Context(), in.ID)")
+	command("make resource User name:string").passes(t)
+	holds(t, "internal/users/routes.go", `Summary("Show a user")`)
+	command("make resource Invoice name:string").passes(t)
+	holds(t, "internal/invoices/routes.go", `Summary("Show an invoice")`)
 }
 
-func TestAModelStartingWithUTakesA(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
+func TestMakeResourceWritesNothingItCannotFinish(t *testing.T) {
+	for name, content := range map[string]string{
+		"routes/api.go": "package routes\n\nfunc API() {\n\tbroken(\n}\n", "go.mod": "go 1.26.0\n",
+		".env":                 "DATABASE_URL=oracle:x\n",
+		"internal/tags/tag.go": "package tags\n", "tests/feature/tags/tags_test.go": "package tags_test\n",
+	} {
+		inShop(t, one)
+		file(t, name, content)
+		command("make resource Tag name:string").fails(t, 1)
 
-	if out, code := run(t, []string{"make", "resource", "User", "name:string"}, nil); code != 0 {
-		t.Fatalf("make resource = %d %s", code, out)
-	}
-
-	routes := read(t, "routes/users.go")
-
-	if !strings.Contains(routes, `Summary("Show a user")`) {
-		t.Errorf("routes/users.go:\n%s", routes)
-	}
-}
-
-func TestMakeResourceNeedsTheModuleOfTheProject(t *testing.T) {
-	t.Chdir(t.TempDir())
-	project(t)
-
-	for _, goMod := range []string{"", "go 1.26.0\n"} {
-		file(t, "go.mod", goMod)
-		expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "go.mod names no module")
-	}
-
-	if err := os.Remove("go.mod"); err != nil {
-		t.Fatal(err)
-	}
-
-	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 1, "go.mod: no such file")
-}
-
-func TestMakeResourceReadsTheModulePathOfGoMod(t *testing.T) {
-	for _, line := range []string{`module "shop"`, "module shop // the API"} {
-		t.Run(line, func(t *testing.T) { readsModule(t, line) })
+		if _, err := os.Stat("internal/tags/routes.go"); err == nil {
+			t.Errorf("make resource wrote a domain with %s = %q", name, content)
+		}
 	}
 }
 
-// readsModule makes a resource in a project whose go.mod has the module line, and checks that its test imports the
-// routes of the module shop.
-func readsModule(t *testing.T, line string) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "go.mod", line+"\n")
-	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-	hasText(t, map[string][]string{"internal/tags/interfaces/tags_test.go": {`"shop/routes"`}})
+func TestMakeResourceNeedsAProject(t *testing.T) {
+	emptyFolder(t)
+	command("make resource Tag name:string").fails(t, 1, "routes/api.go: no such file")
+	file(t, "routes/api.go", routesFile(one))
+	command("make resource Tag name:string").fails(t, 1, "go.mod: no such file")
+	file(t, "go.mod", "module \"shop\"\n")
+	file(t, "internal", "")
+	command("make resource Tag name:string").fails(t, 1, "internal")
+}
+
+func TestMakeResourceNamesTheVersionItCannotChange(t *testing.T) {
+	inShop(t, "\tapp.Version(1, domains(app)...)\n")
+	command("make resource Tag name:string").fails(t, 1, "takes a list: add tags.Routes(app) to it")
+	inShop(t, "")
+	command("make resource Tag name:string").fails(t, 1, "routes/api.go has no app.Version(1, users.Routes(app)) line")
+}
+
+func TestMakeResourceReadsTheModuleOfTheProject(t *testing.T) {
+	inShop(t, one)
+	file(t, "go.mod", "// The API.\nmodule \"example.com/shop\"\n")
+	command("make resource Tag name:string").passes(t)
+
+	if code := read(t, "routes/api.go"); !strings.Contains(code, `"example.com/shop/internal/tags"`) {
+		t.Errorf("routes/api.go:\n%s", code)
+	}
 }

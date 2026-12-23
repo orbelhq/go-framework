@@ -5,66 +5,76 @@ import (
 	"net/http"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
-// responses answers with each shape of Response.
-var responses = versioned(responseRoutes)
-
-// responseRoutes are the routes of responses.
-func responseRoutes(r *orbel.Router, _ *orbel.App) {
-	orbel.Post(r, "/notes", func(r *orbel.Request, _ orbel.None) (any, error) {
-		return orbel.Created(r.Location(7), orbel.JSON{"id": 7}), nil
-	})
-	orbel.Post(r, "/jobs", func(*orbel.Request, orbel.None) (any, error) {
-		return orbel.Response{Status: http.StatusAccepted, Body: orbel.JSON{"queued": true}}, nil
-	})
-	orbel.Put(r, "/flags", func(*orbel.Request, orbel.None) (any, error) {
-		return (*orbel.Response)(nil), nil
-	})
-	orbel.Post(r, "/logout", func(*orbel.Request, orbel.None) (any, error) {
-		cookie := &http.Cookie{
-			Name: "seen", Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		}
-
-		return (&orbel.Response{Status: http.StatusResetContent}).WithCookie(cookie), nil
-	})
-	ratioRoutes(r)
+// Note is a resource that a Created can answer.
+type Note struct {
+	ID    string  `json:"id"`
+	Ratio float64 `json:"ratio"`
 }
 
-// ratioRoutes answer a value that encoding/json cannot encode.
-func ratioRoutes(r *orbel.Router) {
-	orbel.Get(r, "/ratio", func(*orbel.Request, orbel.None) (any, error) {
-		return orbel.Created("/v1/ratio", orbel.JSON{"value": math.Inf(1)}).WithCookie(&http.Cookie{
-			Name: "a", Value: "1", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		}), nil
-	})
-	orbel.Patch(r, "/ratio", func(r *orbel.Request, _ orbel.None) (any, error) {
-		return nil, r.CheckPrecondition(orbel.JSON{"value": math.Inf(1)})
-	})
+// cookieOf is a cookie of a response.
+func cookieOf(name string) *http.Cookie {
+	return &http.Cookie{
+		Name: name, Value: "1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
 }
+
+// responses answers with each shape of a response.
+var responses = serving(
+	orbel.Post("/notes", answering(orbel.Created[Note]{Body: Note{ID: "a b/c"}})),
+	orbel.Post("/ratios", answering(orbel.Created[Note]{Body: Note{Ratio: math.Inf(1)}})),
+	orbel.Post("/jobs", answering(orbel.Response[orbel.JSON]{Status: http.StatusAccepted,
+		Body: orbel.JSON{"queued": true}})),
+	orbel.Post("/logout", answering(orbel.Response[orbel.None]{}.WithCookie(cookieOf("seen")))),
+	orbel.Get("/me", answering[*Note](nil)),
+	orbel.Get("/nothing", answering[any](nil)),
+)
 
 func TestCreatedAnswers201WithItsLocation(t *testing.T) {
 	client := orbeltest.New(t, responses)
 
-	want(t, client.Post("/v1/notes", nil), http.StatusCreated, header("Location", "/v1/notes/7"), body("data.id", 7))
+	want(t, client.Post("/v1/notes", nil), status(http.StatusCreated), header("Location", "/v1/notes/a%20b%2Fc"),
+		body("data.id", "a b/c"))
 	// The version chosen by Accept-Version is in the Location too.
-	want(t, client.Post("/notes", nil, "Accept-Version", "1"), http.StatusCreated, header("Location", "/v1/notes/7"))
+	want(t, client.Post("/notes/", nil, "Accept-Version", "1"), status(http.StatusCreated),
+		header("Location", "/v1/notes/a%20b%2Fc"))
 }
 
 func TestAResponseChoosesItsStatusAndHeaders(t *testing.T) {
 	client := orbeltest.New(t, responses)
 
-	want(t, client.Post("/v1/jobs", nil), http.StatusAccepted, body("data.queued", true))
-	want(t, client.Put("/v1/flags", nil), http.StatusNoContent)
-	want(t, client.Post("/v1/logout", nil), http.StatusResetContent,
+	want(t, client.Post("/v1/jobs", nil), status(http.StatusAccepted), body("data.queued", true), header("Location", ""))
+	want(t, client.Post("/v1/logout", nil), status(http.StatusNoContent), emptyBody,
 		header("Set-Cookie", "seen=1; Path=/; HttpOnly; Secure; SameSite=Lax"), header("Cache-Control", "no-store"))
 }
 
-func TestAResponseThatJSONCannotEncodeSetsNoneOfItsHeaders(t *testing.T) {
-	res := orbeltest.New(t, responses).Get("/v1/ratio")
+func TestANilValueIsNull(t *testing.T) {
+	client := orbeltest.New(t, responses)
 
-	want(t, res, http.StatusInternalServerError, header("Location", ""), header("Set-Cookie", ""),
+	for _, path := range []string{"/v1/me", "/v1/nothing"} {
+		if res := client.Get(path); res.Status != http.StatusOK || string(res.Body) != `{"data":null}` {
+			t.Errorf("GET %s = %d %s, want data null", path, res.Status, res.Body)
+		}
+	}
+}
+
+func TestACreatedThatJSONCannotEncodeSetsNoneOfItsHeaders(t *testing.T) {
+	want(t, orbeltest.New(t, responses).Post("/v1/ratios", nil), status(http.StatusInternalServerError),
+		header("Location", ""),
 		header("Content-Type", "application/problem+json"))
+}
+
+func TestAnOutputThatCannotBeAnsweredStopsTheStart(t *testing.T) {
+	for reason, route := range map[string]orbel.Endpoint{
+		`map[string]interface {} has no field json:"id"`: orbel.Post("/a", answering(orbel.Created[orbel.JSON]{})),
+		`orbel_test.Label has no field json:"id"`:        orbel.Post("/a", answering(orbel.Created[Label]{})),
+		"holds a chan int, which JSON cannot encode": orbel.Get("/a", answering(struct {
+			Events chan int `json:"events"`
+		}{})),
+	} {
+		t.Run(reason, func(t *testing.T) { holdsAll(t, refusal(t, serving(route)), reason) })
+	}
 }

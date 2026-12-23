@@ -6,20 +6,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 func TestEveryResponseStartsWithTheDefaultHeaders(t *testing.T) {
 	client := orbeltest.New(t, api)
 
-	want(t, client.Get("/v1/users"), http.StatusOK, header("Cache-Control", "no-cache"),
+	want(t, client.Get("/v1/users"), status(http.StatusOK), header("Cache-Control", "no-cache"),
 		header("X-Content-Type-Options", "nosniff"), header("Referrer-Policy", "no-referrer"),
 		header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"), header("Vary", ""))
-	want(t, client.Get("/users", "Accept-Version", "1"), http.StatusOK, header("Vary", "Accept-Version"))
-	want(t, client.Get("/v1/users", "Authorization", "Bearer x"), http.StatusOK,
+	want(t, client.Get("/users", "Accept-Version", "1"), status(http.StatusOK), header("Vary", "Accept-Version"))
+	want(t, client.Get("/v1/users", "Authorization", "Bearer x"), status(http.StatusOK),
 		header("Cache-Control", "private, no-cache"))
 }
 
@@ -27,8 +30,8 @@ func TestA401IsNeverStored(t *testing.T) {
 	client := orbeltest.New(t, withSessions)
 	challenge := `Bearer error="invalid_token", error_description="The token is invalid or expired."`
 
-	want(t, client.Get("/v1/me"), 401, header("Cache-Control", "no-store"), header("WWW-Authenticate", "Bearer"))
-	want(t, client.Get("/v1/me", "Authorization", "Bearer nope"), 401, header("WWW-Authenticate", challenge))
+	want(t, client.Get("/v1/me"), status(401), header("Cache-Control", "no-store"), header("WWW-Authenticate", "Bearer"))
+	want(t, client.Get("/v1/me", "Authorization", "Bearer nope"), status(401), header("WWW-Authenticate", challenge))
 }
 
 func TestALargeBodyIsGzippedWhenTheClientAcceptsIt(t *testing.T) {
@@ -36,8 +39,8 @@ func TestALargeBodyIsGzippedWhenTheClientAcceptsIt(t *testing.T) {
 	plain := client.Get("/v1/users")
 	zipped := client.Get("/v1/users", "Accept-Encoding", "br, gzip;q=0.8")
 
-	want(t, plain, http.StatusOK, header("Content-Encoding", ""), header("Vary", "Accept-Encoding"))
-	want(t, zipped, http.StatusOK, header("Content-Encoding", "gzip"), header("Vary", "Accept-Encoding"),
+	want(t, plain, status(http.StatusOK), header("Content-Encoding", ""), header("Vary", "Accept-Encoding"))
+	want(t, zipped, status(http.StatusOK), header("Content-Encoding", "gzip"), header("Vary", "Accept-Encoding"),
 		header("ETag", strings.TrimSuffix(plain.Header.Get("ETag"), `"`)+`-gzip"`))
 
 	if got := gunzip(t, zipped.Body); !bytes.Equal(got, plain.Body) {
@@ -49,16 +52,18 @@ func TestTheWeightsOfAcceptEncodingChooseGzip(t *testing.T) {
 	client := withManyUsers(t)
 	tag := client.Get("/v1/users").Header.Get("ETag")
 
-	want(t, client.Get("/v1/users", "Accept-Encoding", "*, gzip;q=0"), http.StatusOK, header("Content-Encoding", ""))
-	want(t, client.Get("/v1/users", "Accept-Encoding", "*"), http.StatusOK, header("Content-Encoding", "gzip"))
-	want(t, client.Get("/v1/users", "Accept-Encoding", "gzip", "If-None-Match", tag), http.StatusNotModified)
+	want(t, client.Get("/v1/users", "Accept-Encoding", "*, gzip;q=0"), status(http.StatusOK),
+		header("Content-Encoding", ""))
+	want(t, client.Get("/v1/users", "Accept-Encoding", "*"), status(http.StatusOK), header("Content-Encoding", "gzip"))
+	want(t, client.Get("/v1/users", "Accept-Encoding", "gzip", "If-None-Match", tag), status(http.StatusNotModified))
 }
 
 func TestASmallBodyIsNeverGzippedButItsGzipTagMatches(t *testing.T) {
 	client, tag := withAda(t)
 
-	want(t, client.Get("/v1/users/1", "Accept-Encoding", "gzip"), http.StatusOK, header("Content-Encoding", ""))
-	want(t, client.Patch("/v1/users/1", UpdateParams{}, "If-Match", strings.TrimSuffix(tag, `"`)+`-gzip"`), http.StatusOK)
+	want(t, client.Get("/v1/users/1", "Accept-Encoding", "gzip"), status(http.StatusOK), header("Content-Encoding", ""))
+	want(t, client.Patch("/v1/users/1", orbel.JSON{}, "If-Match", strings.TrimSuffix(tag, `"`)+`-gzip"`),
+		status(http.StatusOK))
 }
 
 // withManyUsers is a client of the API of the tests holding 20 users, whose list is large enough to be gzipped.
@@ -87,4 +92,43 @@ func gunzip(t *testing.T, content []byte) []byte {
 	}
 
 	return plain
+}
+
+func TestABodyOfOneKilobyteIsGzipped(t *testing.T) {
+	client := orbeltest.New(t, sized)
+	size := strconv.Itoa(1024 - len(client.Get("/v1/text/0").Body))
+
+	if got := len(client.Get("/v1/text/" + size).Body); got != 1024 {
+		t.Fatalf("the body is %d bytes, want 1024", got)
+	}
+
+	want(t, client.Get("/v1/text/"+size, "Accept-Encoding", "gzip"), status(http.StatusOK),
+		header("Content-Encoding", "gzip"))
+}
+
+func TestALargeDocumentIsGzipped(t *testing.T) {
+	res := orbeltest.New(t, api, inDebug).Get("/openapi.json", "Accept-Encoding", "gzip")
+	want(t, res, header("Content-Encoding", "gzip"))
+
+	gunzip(t, res.Body)
+}
+
+// flushing is a middleware that flushes the response.
+func flushing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+
+		_ = http.NewResponseController(w).Flush()
+	})
+}
+
+func TestAMiddlewareCanFlushThroughTheAccessLog(t *testing.T) {
+	app := built(t, behind(api, flushing), atDebugLevel(new(bytes.Buffer)))
+	recorder := httptest.NewRecorder()
+
+	app.ServeHTTP(recorder, bare(t, http.MethodGet, "/v1/users"))
+
+	if !recorder.Flushed {
+		t.Error("the response was not flushed")
+	}
 }

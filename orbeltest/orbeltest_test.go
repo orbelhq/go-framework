@@ -4,104 +4,148 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"mime/multipart"
 	"net/http"
-	"reflect"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
+	_ "modernc.org/sqlite"
 )
 
-// recorder is a test that records why it failed instead of stopping, to check the failures of the client.
+// recorder is a test that records why it failed, to check the failures of the client.
 type recorder struct {
 	testing.TB
 	failures []string
 }
 
+// Fatalf records the failure and stops the call, as the one of a test does.
 func (r *recorder) Fatalf(format string, args ...any) {
 	r.failures = append(r.failures, fmt.Sprintf(format, args...))
+
+	runtime.Goexit()
 }
 
-func (r *recorder) failed(t *testing.T, want string) {
+// failsWith fails the test unless the call fails its own test once, with a message that starts with want.
+func failsWith(t *testing.T, want string, call func(tb testing.TB)) {
 	t.Helper()
 
-	if len(r.failures) != 1 || r.failures[0] != want {
-		t.Errorf("failures = %q, want %q", r.failures, want)
-	}
+	var ended sync.WaitGroup
 
-	r.failures = nil
-}
-
-func TestNewFailsTheTestOnAnAPIItCannotBuild(t *testing.T) {
 	test := &recorder{TB: t}
 
-	orbeltest.New(test, func(orbel.Config) (*orbel.App, error) { return nil, errors.New("no routes") })
-	test.failed(t, "cannot build the API: no routes")
-}
+	ended.Go(func() { call(test) })
+	ended.Wait()
 
-func TestTheClientFailsTheTestOnWhatItCannotSend(t *testing.T) {
-	test := &recorder{TB: t}
-	client := orbeltest.New(test, orbel.New)
-
-	client.Post("/v1/ratios", orbel.JSON{"ratio": math.Inf(1)})
-	test.failed(t, "cannot encode the body: json: unsupported value: +Inf")
-
-	client.Get("/health", "X-Request-Id")
-	test.failed(t, `GET /health: the headers come in pairs, name then value: ["X-Request-Id"]`)
-}
-
-func TestDecodeFailsTheTestOnABodyOfAnotherType(t *testing.T) {
-	test := &recorder{TB: t}
-	client := orbeltest.New(test, orbel.New)
-
-	var number int
-
-	client.Get("/missing").Decode(&number)
-
-	if client.App() == nil || len(test.failures) != 1 {
-		t.Errorf("the client has the API %v; Decode of a problem into an int failed %d times, want once",
-			client.App(), len(test.failures))
+	if len(test.failures) != 1 || !strings.HasPrefix(test.failures[0], want) {
+		t.Errorf("failures = %q, want %q", test.failures, want)
 	}
 }
 
-func TestConfigFailsTheTestOnAWrongSetting(t *testing.T) {
-	t.Setenv("APP_DEBUG", "ture")
+// empty is an API without routes.
+func empty(*orbel.App) {}
 
-	test := &recorder{TB: t}
-
-	orbeltest.Config(test)
-	test.failed(t, `cannot read the configuration: config: APP_DEBUG must be true or false, not "ture"`)
-}
-
-// echo is an API whose POST /v1/echo answers the headers A and B.
-func echo(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	app.Version(1, func(r *orbel.Router, _ *orbel.App) {
-		orbel.Post(r, "/echo", func(r *orbel.Request, _ orbel.None) (any, error) {
-			return orbel.JSON{"a": r.Header.Get("A"), "b": r.Header.Get("B")}, nil
-		})
+func TestTheClientFailsTheTestOnWhatItCannotDo(t *testing.T) {
+	failsWith(t, "cannot build the API: orbel: the version 0 is below 1 or declared twice", func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.New(tb, func(app *orbel.App) { app.Version(0) })
 	})
-
-	return app, nil
+	failsWith(t, "cannot encode the body: json: unsupported value: +Inf", func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.New(tb, empty).Post("/v1/ratios", orbel.JSON{"ratio": math.Inf(1)})
+	})
+	failsWith(t, `GET /health: the headers come in pairs, name then value: ["X-Request-Id"]`, func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.New(tb, empty).Get("/health", "X-Request-Id")
+	})
+	failsWith(t, "cannot decode the body into *int", func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.New(tb, empty).Get("/missing").Decode(new(int))
+	})
 }
 
-func TestTheClientSendsJSONAndItsHeaders(t *testing.T) {
-	client := orbeltest.New(t, echo)
+// project makes a project with a migration, and moves the test to the folder of a package in it.
+func project(t *testing.T, migration string) {
+	t.Helper()
 
-	var echoed struct {
-		Body map[string]string `json:"data"`
+	folder := t.TempDir()
+	migrations, inside := filepath.Join(folder, "database", "migrations"), filepath.Join(folder, "internal", "users")
+	err := errors.Join(os.MkdirAll(migrations, 0o750), os.MkdirAll(inside, 0o750),
+		os.WriteFile(filepath.Join(folder, "go.mod"), []byte("module app\n"), 0o600),
+		os.WriteFile(filepath.Join(migrations, "0001_create_users.sql"), []byte(migration), 0o600))
+
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	response := client.Post("/v1/echo", orbel.JSON{}, "A", "1", "B", "2")
-	response.Decode(&echoed)
+	t.Chdir(inside)
+}
 
-	got := []any{response.Status, echoed.Body}
+func TestNewAppliesTheMigrationsOfTheProject(t *testing.T) {
+	project(t, "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
-	if want := []any{http.StatusOK, map[string]string{"a": "1", "b": "2"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("response = %d %s, want both headers echoed", response.Status, response.Body)
+	client := orbeltest.New(t, empty)
+	if _, err := client.App().DB().ExecContext(t.Context(), "INSERT INTO users DEFAULT VALUES"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestConfigFailsTheTestOnAMigrationThatFails(t *testing.T) {
+	project(t, "CREATE TABLE;")
+
+	failsWith(t, "cannot migrate the database of the test:", func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.Config(tb)
+	})
+}
+
+func TestConfigTakesNothingOfTheEnvironmentAndNewChangesIt(t *testing.T) {
+	t.Setenv("APP_DEBUG", "true")
+	t.Setenv("APP_NAME", "Library")
+
+	cfg := orbeltest.New(t, empty, func(cfg *orbel.Config) { cfg.Name = "Shop" }).App().Config()
+	if cfg.Name != "Shop" || cfg.Debug || cfg.Environment != "testing" {
+		t.Errorf("Config() = %+v, want the shop, in the environment testing, out of debug", cfg)
+	}
+}
+
+// echo is an API that answers the headers A and B, and the text of a form.
+func echo(app *orbel.App) {
+	answer := func(r *orbel.Request, in struct {
+		File *multipart.FileHeader `json:"file"`
+		Name string                `json:"name"`
+	}) (map[string]string, error) {
+		return map[string]string{"a": r.Header.Get("A"), "b": r.Header.Get("B"), "name": in.Name}, nil
+	}
+
+	app.Version(1, orbel.Routes{orbel.Post("/echo", answer), orbel.Put("/echo", answer), orbel.Patch("/echo", answer)})
+}
+
+func TestTheClientSendsItsHeadersAndItsBody(t *testing.T) {
+	client := orbeltest.New(t, echo)
+	ada := orbel.JSON{"name": "Ada"}
+	headers := []string{"A", "1", "B", "2"}
+	form := orbeltest.Form{"name": "Ada", "file": orbeltest.File("ada.txt", []byte("Ada"))}
+
+	for _, response := range []*orbeltest.Response{
+		client.Post("/v1/echo", ada, headers...), client.Put("/v1/echo", ada, headers...),
+		client.Patch("/v1/echo", ada, headers...), client.PostForm("/v1/echo", form, headers...),
+	} {
+		if string(response.Body) != `{"data":{"a":"1","b":"2","name":"Ada"}}` {
+			t.Errorf("response = %d %s, want the headers and the name echoed", response.Status, response.Body)
+		}
+	}
+}
+
+func TestTheClientSendsARequestToTheHostOfItsHeader(t *testing.T) {
+	client := orbeltest.New(t, empty, func(cfg *orbel.Config) { cfg.Debug = true })
+
+	if got := client.Delete("/docs", "Host", "example.com").Status; got != http.StatusMisdirectedRequest {
+		t.Errorf("DELETE /docs of example.com = %d, want 421", got)
 	}
 }

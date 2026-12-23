@@ -82,7 +82,7 @@ func lintProcess(ctx context.Context) *exec.Cmd {
 	return process
 }
 
-// checked is the result of a step, as orbel check -json prints it.
+// checked is the result of a step, as orbel check --json prints it.
 type checked struct {
 	Name     string `json:"name"`
 	Passed   bool   `json:"passed"`
@@ -90,7 +90,7 @@ type checked struct {
 	Output   string `json:"output"`
 }
 
-// checkedAll is the result of orbel check. Without -json, each step is shown as it ends.
+// checkedAll is the result of orbel check. Without --json, each step is shown as it ends.
 type checkedAll struct {
 	Passed bool      `json:"passed"`
 	Steps  []checked `json:"steps"`
@@ -122,7 +122,7 @@ func (c *cli) runStep(all *checkedAll, step step) error {
 	return c.show(done)
 }
 
-// show writes the line of a step as it ends; with -json, the steps come in the result only.
+// show writes the line of a step as it ends; with --json, the steps come in the result only.
 func (c *cli) show(done checked) error {
 	if c.json {
 		return nil

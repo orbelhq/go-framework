@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // createCounters is a table with a signed BIGINT, which holds no integer beyond the largest int64.
@@ -23,12 +23,12 @@ type Counter struct {
 func counterTable(t *testing.T) *store.Table[Counter] {
 	t.Helper()
 
-	db, dialect := server(t)
-	if _, err := db.ExecContext(t.Context(), createCounters[dialect.Name()]); err != nil {
+	db := server(t)
+	if _, err := db.ExecContext(t.Context(), createCounters[db.Dialect.Name()]); err != nil {
 		t.Fatal(err)
 	}
 
-	return store.NewTable[Counter](store.NewSQLStorage(db, dialect))
+	return store.NewTable[Counter](store.New(db))
 }
 
 func TestASignedBigintColumnRefusesAnIntegerBeyondAnInt(t *testing.T) {

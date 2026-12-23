@@ -1,6 +1,6 @@
 # Release and support policy
 
-Orbel follows [Semantic Versioning 2.0](https://semver.org). The core (`github.com/orbelhq/go-framework`) and the
+Orbel follows [Semantic Versioning 2.0](https://semver.org). The core (`github.com/orbelhq/go-framework/v2`) and the
 skeleton (`orbelhq/go`) share the same major and minor numbers: the skeleton 1.0 requires the core v1.0.
 
 ## Version numbers

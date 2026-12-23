@@ -7,14 +7,16 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/orbelhq/go-framework/console"
+	"github.com/orbelhq/go-framework/v2/console"
 )
 
 func TestRunStopsTheCommandOnSIGTERM(t *testing.T) {
-	log := &logs{}
-	done := background(func() int { return console.Run(logged(log), []string{"serve"}) })
+	emptyFolder(t)
 
-	waitServing(t, log, done)
+	address := anyPort(t)
+	done := background(func() int { return console.Run(api, []string{"serve"}) })
+
+	waitServing(t, address, done)
 
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)

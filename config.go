@@ -2,7 +2,6 @@ package orbel
 
 import (
 	"cmp"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -13,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/orbelhq/go-framework/config"
+	"github.com/orbelhq/go-framework/v2/config"
 )
 
 // Config is what an API needs to start. LoadConfig reads it from .env and the environment; a test or a program
@@ -33,17 +32,17 @@ type Config struct {
 	Hosts []string
 	// Address is where Run listens (HOST and PORT), 127.0.0.1:8000 by default.
 	Address string
-	// StoragePath holds the JSON tables (STORAGE_PATH), storage/data by default.
-	StoragePath string
 	// CachePath holds the cache (CACHE_PATH), storage/cache by default.
 	CachePath string
 	// UploadPath holds the uploaded files (UPLOAD_PATH), storage/uploads by default.
 	UploadPath string
-	// DatabaseURL opens a database (DATABASE_URL), such as sqlite:storage/database.sqlite.
+	// DatabaseURL is the database (DATABASE_URL), sqlite:storage/database.sqlite by default: sqlite:path,
+	// postgres://... or mysql://....
 	DatabaseURL string
-	// StoreInDatabase keeps the tables of the stores in the database (STORAGE_DRIVER=database) instead of
-	// JSON files (STORAGE_DRIVER=json, the default).
-	StoreInDatabase bool
+	// DatabaseMaxConnections is the most connections that each process of the API keeps open to the database
+	// (DATABASE_MAX_CONNECTIONS), 25 by default when 0. A request waits for a free one until it ends, which may be
+	// when its client leaves: this number times the processes must stay under the max_connections of the server.
+	DatabaseMaxConnections int
 	// SessionLifetime is how long a session lasts (SESSION_LIFETIME, in seconds), 2 hours by default.
 	SessionLifetime time.Duration
 	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
@@ -58,9 +57,6 @@ type Config struct {
 	// SessionStore keeps the sessions; nil keeps them in the cache of the API, files of CachePath. A store that
 	// several instances share should also be a SessionTaker, so that a token is rotated once among them.
 	SessionStore SessionStore
-	// WriteLocker holds the locks of the writes that carry If-Match or If-None-Match; nil holds them in the memory of
-	// the process, which several instances do not share.
-	WriteLocker WriteLocker
 }
 
 // String is the configuration for a person or a log, without the address of the database, which holds its password. A
@@ -114,7 +110,7 @@ func readConfig(env config.Env) (Config, error) {
 
 	cfg := Config{
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
-		Address: address, DatabaseURL: env.Get("DATABASE_URL", ""), StoragePath: env.Get("STORAGE_PATH", ""),
+		Address: address, DatabaseURL: env.Get("DATABASE_URL", defaultDatabase),
 		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
 		Hosts: listEntries(env.Get("APP_HOSTS", "")),
 	}
@@ -140,9 +136,9 @@ func isPort(port string) bool {
 }
 
 // readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, LOG_LEVEL,
-// TRUSTED_PROXIES, STORAGE_DRIVER and the sessions.
+// TRUSTED_PROXIES, the database and the sessions.
 func (c *Config) readChecked(env config.Env) error {
-	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readStorage, c.readSessions}
+	steps := []func(env config.Env) error{c.readDebug, c.readLogger, c.readProxies, c.readPool, c.readSessions}
 
 	var err error
 
@@ -183,15 +179,6 @@ func (c *Config) readProxies(env config.Env) error {
 	return err
 }
 
-// readStorage reads STORAGE_DRIVER.
-func (c *Config) readStorage(env config.Env) error {
-	var err error
-
-	c.StoreInDatabase, err = inDatabase(env.Get("STORAGE_DRIVER", "json"))
-
-	return err
-}
-
 // readSessions reads SESSION_COOKIE and SESSION_LIFETIME.
 func (c *Config) readSessions(env config.Env) error {
 	cookie, err := env.Bool("SESSION_COOKIE", false)
@@ -227,19 +214,6 @@ func isLifetime(seconds int) bool {
 	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
 
-// storageDrivers tell whether each STORAGE_DRIVER keeps the data in the database.
-var storageDrivers = map[string]bool{"json": false, "database": true}
-
-// inDatabase reads STORAGE_DRIVER: json or database.
-func inDatabase(driver string) (bool, error) {
-	database, known := storageDrivers[driver]
-	if !known {
-		return false, fmt.Errorf("orbel: STORAGE_DRIVER is json or database, not %q", driver)
-	}
-
-	return database, nil
-}
-
 // production is the APP_ENV of a production server, the default.
 const production = "production"
 
@@ -252,13 +226,14 @@ func (c Config) withDefaults() Config {
 	c.Version = cmp.Or(c.Version, "1.0.0")
 	c.Environment = cmp.Or(c.Environment, production)
 	c.Address = cmp.Or(c.Address, "127.0.0.1:8000")
+	c.DatabaseURL = cmp.Or(c.DatabaseURL, defaultDatabase)
+	c.DatabaseMaxConnections = cmp.Or(c.DatabaseMaxConnections, defaultMaxConnections)
 
 	return c.withRuntimeDefaults()
 }
 
 // withRuntimeDefaults gives the paths, the sessions and the logger their defaults.
 func (c Config) withRuntimeDefaults() Config {
-	c.StoragePath = cmp.Or(c.StoragePath, "storage/data")
 	c.CachePath = cmp.Or(c.CachePath, "storage/cache")
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
@@ -275,13 +250,36 @@ func (c Config) check() error {
 		return fmt.Errorf("orbel: SessionLifetime must be 1 second or more, not %s", c.SessionLifetime)
 	}
 
-	return cmp.Or(c.checkHosts(), c.checkStorage())
+	return cmp.Or(c.checkHosts(), c.checkPool())
 }
 
-// checkStorage tells whether a database storage has its database.
-func (c Config) checkStorage() error {
-	if c.StoreInDatabase && c.DatabaseURL == "" {
-		return errors.New("orbel: StoreInDatabase (STORAGE_DRIVER=database) needs a DatabaseURL (DATABASE_URL)")
+// defaultDatabase is the database without DATABASE_URL.
+const defaultDatabase = "sqlite:storage/database.sqlite"
+
+// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
+const defaultMaxConnections = 25
+
+// readPool reads DATABASE_MAX_CONNECTIONS, a number of 1 or more.
+func (c *Config) readPool(env config.Env) error {
+	most, err := env.Int("DATABASE_MAX_CONNECTIONS", defaultMaxConnections)
+	if err != nil {
+		return err
+	}
+
+	// The 0 of a Config written by hand is its default: in the environment, it is a mistake.
+	if most < 1 {
+		return fmt.Errorf("orbel: DATABASE_MAX_CONNECTIONS is a number of 1 or more, not %d", most)
+	}
+
+	c.DatabaseMaxConnections = most
+
+	return nil
+}
+
+// checkPool tells whether the pool can hold a connection.
+func (c Config) checkPool() error {
+	if c.DatabaseMaxConnections < 1 {
+		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
 	}
 
 	return nil

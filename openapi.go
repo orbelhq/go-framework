@@ -1,12 +1,12 @@
 package orbel
 
 import (
-	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // problemResponse refers to the response of every error, in the components of the document.
@@ -14,8 +14,7 @@ func problemResponse() JSON {
 	return JSON{"$ref": "#/components/responses/Problem"}
 }
 
-// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422. It is
-// a new value at each call: a document never shares it.
+// problemSchema describes the problem details that every error answers (RFC 9457); errors comes with a 422.
 func problemSchema() JSON {
 	return JSON{
 		"type":     "object",
@@ -34,46 +33,35 @@ func problemSchema() JSON {
 	}
 }
 
-// successes are the status and the description of the success of a POST and a DELETE; any other method answers
-// 200.
-var successes = map[string][2]string{
-	http.MethodPost:   {"201", "Created"},
-	http.MethodDelete: {"204", "No content"},
-}
-
-// OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, errors. Its version
-// is APP_VERSION, 1.0.0 by default.
+// OpenAPI is the OpenAPI 3.1 document of the routes: paths, parameters, bodies from the rules, answers from the types
+// of the handlers, errors. Its version is APP_VERSION, 1.0.0 by default.
 func (a *App) OpenAPI() JSON {
+	paths := JSON{}
+
+	for _, route := range a.routes {
+		operationsAt(paths, publicPath(route.segments))[strings.ToLower(route.Method)] = route.operation()
+	}
+
 	return JSON{
 		"openapi":    "3.1.0",
 		"info":       JSON{"title": a.config.Name, "version": a.config.Version},
-		"paths":      a.paths(),
+		"paths":      paths,
 		"components": components(),
 	}
 }
 
-// components are the problem schema and response that every operation refers to.
+// components are what the operations refer to: the session, the problem and the position of a page.
 func components() JSON {
+	meta, _ := schemaOf(metaType)
+
 	return JSON{
-		"schemas": JSON{"Problem": problemSchema()},
+		"securitySchemes": JSON{"Session": JSON{"type": "http", "scheme": "bearer"}},
+		"schemas":         JSON{"Problem": problemSchema(), "PageMeta": meta},
 		"responses": JSON{"Problem": JSON{
 			"description": "An error, as problem details (RFC 9457)",
-			"content": JSON{"application/problem+json": JSON{
-				"schema": JSON{"$ref": "#/components/schemas/Problem"},
-			}},
+			"content":     JSON{"application/problem+json": JSON{"schema": JSON{"$ref": "#/components/schemas/Problem"}}},
 		}},
 	}
-}
-
-// paths are the operations of each path, by method.
-func (a *App) paths() JSON {
-	paths := JSON{}
-
-	for _, route := range a.routes {
-		operationsAt(paths, route.Path)[strings.ToLower(route.Method)] = route.operation()
-	}
-
-	return paths
 }
 
 // operationsAt is the operations of the path, added to the paths when it has none yet.
@@ -87,178 +75,133 @@ func operationsAt(paths JSON, path string) JSON {
 	return operations
 }
 
-// operation is the route as an OpenAPI operation: its summary, input and responses.
+// operation is the route as an OpenAPI operation: its name, its input, its session and its answers.
 func (route *Route) operation() JSON {
-	operation := JSON{"responses": route.responses()}
+	operation := JSON{"operationId": route.operationName(), "responses": route.responses()}
 
 	if route.summary != "" {
 		operation["summary"] = route.summary
 	}
 
-	maps.Copy(operation, route.inputEntries())
+	if parameters := slices.Concat(route.pathParameters(), route.queryParameters()); len(parameters) > 0 {
+		operation["parameters"] = parameters
+	}
+
+	if len(route.input.body.rules) > 0 {
+		operation["requestBody"] = route.requestBody()
+	}
+
+	if route.guards.requiresSession {
+		operation["security"] = []JSON{{"Session": []string{}}}
+	}
 
 	return operation
 }
 
-// inputEntries are the request body of a write with rules and the path parameters, or the path and query
-// parameters.
-func (route *Route) inputEntries() JSON {
-	parameters := route.pathParameters()
-
-	if route.hasBody() {
-		return withParameters(JSON{"requestBody": route.requestBody()}, parameters)
-	}
-
-	return withParameters(JSON{}, slices.Concat(parameters, route.queryParameters()))
-}
-
-// withParameters adds the parameters to the entries, when there are some.
-func withParameters(entries JSON, parameters []JSON) JSON {
-	if len(parameters) > 0 {
-		entries["parameters"] = parameters
-	}
-
-	return entries
-}
-
-// hasBody tells whether the input of the route is its body: a POST, PUT or PATCH with rules.
-func (route *Route) hasBody() bool {
-	return len(route.rules) > 0 && takesBody(route.Method)
-}
-
-// requestBody is the body of the route, as JSON or as a multipart form.
+// requestBody is the body of the route, as JSON, or as a multipart form when a field is a file.
 func (route *Route) requestBody() JSON {
-	content := JSON{mediaType(route.rules): JSON{"schema": bodySchema(route.rules)}}
-
-	return JSON{"required": true, "content": content}
-}
-
-// queryParameters are the fields of the rules, then ?page= and ?per_page= on a list.
-func (route *Route) queryParameters() []JSON {
-	parameters := make([]JSON, 0, len(route.rules))
-
-	for _, field := range route.rules {
-		parameters = append(parameters, JSON{
-			"name": field.Name, "in": "query", "required": field.Required, "schema": field.Schema(),
-		})
+	media := "application/json"
+	if route.takesFiles() {
+		media = "multipart/form-data"
 	}
 
-	return slices.Concat(parameters, route.pageQuery())
+	return JSON{"required": true, "content": JSON{media: JSON{"schema": route.input.body.rules.Schema()}}}
 }
 
-// pageQuery are ?page= and ?per_page= on a list.
-func (route *Route) pageQuery() []JSON {
-	if !route.paginated {
-		return nil
-	}
-
-	pages := pageParameters()
-
-	return []JSON{
-		{"name": "page", "in": "query", "required": false, "schema": pages["page"]},
-		{"name": "per_page", "in": "query", "required": false, "schema": pages["per_page"]},
-	}
-}
-
+// pathParameters are the parameters of the path.
 func (route *Route) pathParameters() []JSON {
 	var parameters []JSON
 
-	for _, parameter := range route.parameters {
-		schema := JSON{"type": parameter.schemaType()}
-		parameters = append(parameters, JSON{"name": parameter.name, "in": "path", "required": true, "schema": schema})
+	for _, parameter := range parametersOf(route.segments) {
+		parameters = append(parameters, JSON{
+			"name": parameter.name, "in": "path", "required": true, "schema": parameterKinds[parameter.kind].schema,
+		})
 	}
 
 	return parameters
 }
 
-// responses are the success of the route, with the schema of its data, and the errors it can answer.
-func (route *Route) responses() JSON {
-	responses := JSON{"default": problemResponse()}
-	status, description := successOf(route.Method)
-	responses[status] = route.success(status, description)
-	route.addProblems(responses)
+// queryParameters are the query fields of the input, then ?page= and ?per_page= on a route that answers a page.
+func (route *Route) queryParameters() []JSON {
+	var parameters []JSON
 
-	return responses
+	for _, field := range route.input.query.rules {
+		parameters = append(parameters, JSON{
+			"name": field.Name, "in": "query", "required": field.Required, "schema": field.Schema(),
+		})
+	}
+
+	if route.output.isPaginated {
+		parameters = append(parameters,
+			JSON{"name": "page", "in": "query", "required": false, "schema": pageSchema()},
+			JSON{"name": "per_page", "in": "query", "required": false, "schema": pageSizeSchema()})
+	}
+
+	return parameters
 }
 
-// successOf is the status and the description of the success of the method.
-func successOf(method string) (string, string) {
-	success, ok := successes[method]
-	if !ok {
-		return "200", "Success, in the data envelope"
+// queryNames are the names of the query parameters.
+func (route *Route) queryNames() []string {
+	var names []string
+
+	for _, field := range route.input.query.rules {
+		names = append(names, field.Name)
 	}
 
-	return success[0], success[1]
-}
-
-// success is the response of a success, with the schema of its data unless it is a 204.
-func (route *Route) success(status, description string) JSON {
-	response := JSON{"description": description}
-
-	if schema := route.responseSchema(); schema != nil && status != "204" {
-		response["content"] = JSON{"application/json": JSON{"schema": schema}}
-	}
-
-	return response
-}
-
-// addProblems adds the errors the route can answer: 404 on a path with a parameter, 422 with rules, 400 for a page
-// out of range.
-func (route *Route) addProblems(responses JSON) {
-	problems := map[string]bool{
-		"404": strings.Contains(route.Path, "{"), "422": len(route.rules) > 0, "400": route.paginated,
-	}
-	maps.DeleteFunc(problems, func(_ string, answered bool) bool { return !answered })
-
-	for status := range problems {
-		responses[status] = problemResponse()
-	}
-}
-
-// bodySchema is the object of the fields of the rules, with those that are required.
-func bodySchema(rules validation.Rules) JSON {
-	properties := JSON{}
-
-	for _, field := range rules {
-		properties[field.Name] = field.Schema()
-	}
-
-	schema := JSON{"type": "object", "properties": properties}
-
-	if required := requiredNames(rules); len(required) > 0 {
-		schema["required"] = required
-	}
-
-	return schema
-}
-
-// requiredNames are the names of the required fields, in the order of the rules.
-func requiredNames(rules validation.Rules) []string {
-	required := slices.DeleteFunc(slices.Clone(rules), func(field validation.Field) bool { return !field.Required })
-	names := make([]string, len(required))
-
-	for i, field := range required {
-		names[i] = field.Name
+	if route.output.isPaginated {
+		names = append(names, "page", "per_page")
 	}
 
 	return names
 }
 
-// mediaType is multipart/form-data when a field is a file, application/json otherwise.
-func mediaType(rules validation.Rules) string {
-	if rules.TakesFiles() {
-		return "multipart/form-data"
-	}
-
-	return "application/json"
+// pageSchema is the schema of ?page=.
+func pageSchema() JSON {
+	return JSON{"type": "integer", "minimum": 1, "default": 1}
 }
 
-// takesBody tells whether the input of a route of the method is its body: POST, PUT and PATCH.
-func takesBody(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch:
-		return true
+// pageSizeSchema is the schema of ?per_page=.
+func pageSizeSchema() JSON {
+	return JSON{"type": "integer", "minimum": 1, "maximum": store.MaxPageSize, "default": store.DefaultPageSize}
+}
+
+// responses are the success that the type of the handler tells, and the errors that the route can answer.
+func (route *Route) responses() JSON {
+	responses := JSON{"default": problemResponse()}
+	responses[strconv.Itoa(route.output.status)] = route.output.success()
+
+	for status, isPossible := range map[string]bool{
+		"400": len(route.input.body.rules) > 0 || route.output.isPaginated,
+		"401": route.guards.requiresSession,
+		"404": len(parametersOf(route.segments)) > 0,
+		"422": len(route.input.body.rules)+len(route.input.query.rules) > 0,
+	} {
+		if isPossible {
+			responses[status] = problemResponse()
+		}
 	}
 
-	return false
+	return responses
+}
+
+// success is the answer of the output, with the schema of its envelope when it has a body.
+func (o output) success() JSON {
+	if o.body == nil {
+		return JSON{"description": http.StatusText(o.status)}
+	}
+
+	body, _ := schemaOf(o.body)
+	properties, required := JSON{"data": body}, []string{"data"}
+
+	if o.isPaginated {
+		properties["meta"] = JSON{"$ref": "#/components/schemas/PageMeta"}
+		required = append(required, "meta")
+	}
+
+	schema := JSON{"type": "object", "required": required, "properties": properties}
+
+	return JSON{
+		"description": http.StatusText(o.status),
+		"content":     JSON{"application/json": JSON{"schema": schema}},
+	}
 }

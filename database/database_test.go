@@ -1,7 +1,6 @@
 package database_test
 
 import (
-	"database/sql"
 	"fmt"
 	"maps"
 	"os"
@@ -11,24 +10,29 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/v2/database"
 	_ "modernc.org/sqlite"
 )
 
-func open(t *testing.T) *sql.DB {
+func open(t *testing.T) *database.DB {
 	t.Helper()
-	db, dialect, err := database.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "database.sqlite"))
-	if err != nil || dialect != database.SQLite {
-		t.Fatalf("Open = %q, %v", dialect, err)
+	db, err := database.Open(t.Context(), "sqlite:"+filepath.Join(t.TempDir(), "database.sqlite"))
+	if err != nil || db.Dialect != database.SQLite {
+		t.Fatalf("Open = %v, %v", db, err)
 	}
 
 	return db
 }
 
-func write(t *testing.T, dir, name, content string) {
+// as is the database taken for one of another dialect.
+func as(db *database.DB, dialect database.Dialect) *database.DB {
+	return &database.DB{DB: db.DB, Dialect: dialect}
+}
+
+func write(t *testing.T, path, content string) {
 	t.Helper()
 
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -38,21 +42,21 @@ func writeAll(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 
 	for name, content := range files {
-		write(t, dir, name, content)
+		write(t, filepath.Join(dir, name), content)
 	}
 }
 
 // migrate applies the migrations of dir on SQLite and writes the names it applied and the error.
-func migrate(t *testing.T, db *sql.DB, dir string) string {
+func migrate(t *testing.T, db *database.DB, dir string) string {
 	t.Helper()
 
-	applied, err := database.Migrate(t.Context(), db, database.SQLite, dir)
+	applied, err := database.Migrate(t.Context(), db, dir)
 
 	return fmt.Sprint(applied, " ", err)
 }
 
 // statusOf is the status of the migrations of dir; an error fails the test.
-func statusOf(t *testing.T, db *sql.DB, dir string) []database.Migration {
+func statusOf(t *testing.T, db *database.DB, dir string) []database.Migration {
 	t.Helper()
 
 	status, err := database.Status(t.Context(), db, dir)
@@ -67,7 +71,7 @@ func statusOf(t *testing.T, db *sql.DB, dir string) []database.Migration {
 func openError(t *testing.T, databaseURL string) string {
 	t.Helper()
 
-	_, _, err := database.Open(t.Context(), databaseURL)
+	_, err := database.Open(t.Context(), databaseURL)
 
 	return fmt.Sprint(err)
 }
@@ -80,7 +84,7 @@ func TestMigrateAppliesEachFileOnce(t *testing.T) {
 		"0001_create_users.sql": createUsers, "0002_create_posts.sql": "CREATE TABLE posts (id INTEGER PRIMARY KEY);",
 	})
 	first, second := migrate(t, db, dir), migrate(t, db, dir)
-	write(t, dir, "0003_broken.sql", "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
+	write(t, filepath.Join(dir, "0003_broken.sql"), "CREATE TABLE tags (id INTEGER PRIMARY KEY); NOT SQL;")
 	broken, status := migrate(t, db, dir), statusOf(t, db, dir)
 
 	got := []any{first, second, strings.HasPrefix(broken, "[] 0003_broken.sql: "), status[0].AppliedAt != "", status[2]}
@@ -139,7 +143,7 @@ func TestOpenNeedsAURLOfAKnownDatabase(t *testing.T) {
 
 func TestMigrateURLOpensAppliesAndCloses(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "0001_create_users.sql", createUsers)
+	write(t, filepath.Join(dir, "0001_create_users.sql"), createUsers)
 	databaseURL := "sqlite:" + filepath.Join(t.TempDir(), "database.sqlite")
 
 	applied, err := database.MigrateURL(t.Context(), databaseURL, dir)
@@ -153,11 +157,20 @@ func TestMigrateURLOpensAppliesAndCloses(t *testing.T) {
 }
 
 func TestOpenChecksThatTheDatabaseAnswers(t *testing.T) {
-	databaseURL := "sqlite:" + filepath.Join(t.TempDir(), "missing", "database.sqlite")
+	if got := openError(t, "sqlite:"+t.TempDir()); !strings.Contains(got, "does not answer") {
+		t.Errorf("Open of a folder = %v, want the error of the database", got)
+	}
+}
 
-	if _, _, err := database.Open(t.Context(), databaseURL); err == nil ||
-		!strings.Contains(err.Error(), "does not answer") {
-		t.Errorf("Open(%s) = %v, want the error of the database", databaseURL, err)
+func TestOpenMakesTheFolderOfASQLiteFile(t *testing.T) {
+	folder := t.TempDir()
+	write(t, filepath.Join(folder, "file"), "")
+
+	made := openError(t, "sqlite:"+filepath.Join(folder, "storage", "database.sqlite"))
+	refused := openError(t, "sqlite:"+filepath.Join(folder, "file", "database.sqlite"))
+
+	if made != "<nil>" || !strings.Contains(refused, "not a directory") {
+		t.Errorf("Open in a missing folder, then in a file = %s, %s; want the folder made, then an error", made, refused)
 	}
 }
 

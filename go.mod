@@ -1,4 +1,4 @@
-module github.com/orbelhq/go-framework
+module github.com/orbelhq/go-framework/v2
 
 go 1.26.12
 

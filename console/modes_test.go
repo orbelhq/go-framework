@@ -6,80 +6,27 @@ import (
 	"testing"
 )
 
-// generated is a command that writes sources in a new project, and the folders and files it creates.
-type generated struct {
-	name    string
-	run     func(t *testing.T)
-	folders []string
-	files   []string
-}
-
+// The commands create the sources of a project with the modes that an editor asks for: the umask of the developer
+// decides.
 func TestTheCommandsCreateSourcesWithTheModesOfAnEditor(t *testing.T) {
-	for _, command := range []generated{
-		{name: "make migration", run: makeMigration, folders: []string{"database/migrations"},
-			files: []string{"database/migrations/0001_create_posts.sql"}},
-		{name: "make api", run: apiProject, folders: []string{"internal/products/interfaces"},
-			files: []string{"internal/products/application/params.go", "routes/v2.go"}},
-		{name: "make resource", run: makeResource, folders: []string{"internal/tags/interfaces"},
-			files: []string{"internal/tags/domain/tag.go"}},
-		{name: "version new", run: newVersion, files: []string{"routes/v2.go"}},
-		{name: "ai install", run: aiInstall, folders: []string{".claude/skills/orbel-endpoint"},
-			files: []string{".claude/skills/orbel-endpoint/SKILL.md"}},
-		{name: "openapi -output", run: writeOpenAPI, files: []string{"openapi.json"}},
-	} {
-		t.Run(command.name, command.hasEditorModes)
-	}
-}
-
-// hasEditorModes runs the command and compares the modes of what it created with those of a folder and a file
-// that a developer creates.
-func (command generated) hasEditorModes(t *testing.T) {
-	command.run(t)
+	inShop(t, one)
+	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
+	command("make resource Tag name:string").passes(t)
+	command("ai install").passes(t)
+	command("openapi --output=openapi.json").passes(t)
 
 	root := projectRoot(t)
 	folder, file := editorModes(t, root)
 
-	for _, name := range command.folders {
-		wantMode(t, root, name, folder)
+	for name, want := range map[string]fs.FileMode{
+		"internal/tags": folder, "tests/feature/tags": folder, "database/migrations": folder,
+		".claude/skills/orbel-endpoint": folder, "internal/tags/tag.go": file, "openapi.json": file,
+		"database/migrations/0001_create_tags.sql": file, ".claude/skills/orbel-endpoint/SKILL.md": file,
+	} {
+		if got := modeOf(t, root, name); got != want {
+			t.Errorf("mode of %s = %v, want %v", name, got, want)
+		}
 	}
-
-	for _, name := range command.files {
-		wantMode(t, root, name, file)
-	}
-}
-
-func makeMigration(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	expect(t, []string{"make", "migration", "create_posts"}, nil, 0)
-}
-
-func makeResource(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	project(t)
-	expect(t, []string{"make", "resource", "Tag", "name:string"}, nil, 0)
-}
-
-func newVersion(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	project(t)
-	file(t, "routes/v1.go", "package routes\n\nfunc V1(r *orbel.Router, app *orbel.App) {\n}\n")
-	expect(t, []string{"version", "new"}, nil, 0)
-}
-
-func aiInstall(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	file(t, ".ai/skills/orbel-endpoint/SKILL.md", "# Endpoint\n")
-	expect(t, []string{"ai", "install"}, nil, 0)
-}
-
-func writeOpenAPI(t *testing.T) {
-	t.Helper()
-	t.Chdir(t.TempDir())
-	expect(t, []string{"openapi", "-output=openapi.json"}, nil, 0)
 }
 
 // projectRoot is the current folder, as a root closed at the end of the test.
@@ -120,15 +67,6 @@ func createEditorFile(t *testing.T, root *os.Root) {
 
 	if err := root.WriteFile("editor/file", nil, 0o666); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// wantMode fails the test unless the file of the root has the mode.
-func wantMode(t *testing.T, root *os.Root, name string, mode fs.FileMode) {
-	t.Helper()
-
-	if got := modeOf(t, root, name); got != mode {
-		t.Errorf("mode of %s = %v, want %v", name, got, mode)
 	}
 }
 

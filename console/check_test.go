@@ -41,8 +41,8 @@ func TestCheckRunsEveryStep(t *testing.T) {
 	inProject(t)
 
 	check := &steps{}
-	expect(t, []string{"check", "-json"}, check.run, 1, `"passed":false`)
-	expect(t, []string{"check"}, passing, 0, "✓ strict", "✓ tests")
+	command("check --json").through(check.run).rejects(t, `"passed":false`)
+	command("check").through(passing).passes(t, "✓ strict", "✓ tests")
 
 	if len(check.ran) != 4 {
 		t.Errorf("check ran %v, want 4 steps", check.ran)
@@ -54,7 +54,7 @@ func TestCheckLintsWithTheRulesOfTheFramework(t *testing.T) {
 	inProject(t)
 
 	check := &steps{}
-	expect(t, []string{"check"}, check.run, 1, "✓ lint", "✓ strict")
+	command("check").through(check.run).rejects(t, "✓ lint", "✓ strict")
 
 	if got := []string{check.ran[2], string(check.rules)}; got[0] != "golangci-lint run --config=/dev/stdin" ||
 		got[1] != rules {
@@ -62,21 +62,21 @@ func TestCheckLintsWithTheRulesOfTheFramework(t *testing.T) {
 	}
 }
 
-func TestCheckFailsOnABlockNestedTwice(t *testing.T) {
+func TestCheckFailsOnABlockNestedThreeTimes(t *testing.T) {
 	inProject(t)
-	file(t, "nested.go", "package app\n\nfunc first(values []int) int {\n\tfor _, value := range values {\n"+
-		"\t\tif value > 0 {\n\t\t\treturn value\n\t\t}\n\t}\n\n\treturn 0\n}\n")
-	expect(t, []string{"check"}, passing, 1, "✓ lint", "✗ strict", "nested.go:5:3: block nested 2 deep")
+	file(t, "nested.go", "package app\n\nfunc first(rows [][]int) int {\n\tfor _, row := range rows {\n"+
+		"\t\tfor _, value := range row {\n\t\t\tif value > 0 {\n\t\t\t\treturn value\n\t\t\t}\n\t\t}\n\t}\n\n\treturn 0\n}\n")
+	command("check").rejects(t, "✓ lint", "✗ strict", "nested.go:6:4: block nested 3 deep")
 }
 
 func TestCheckFailsOnALinterDirective(t *testing.T) {
 	inProject(t)
 	file(t, "quiet.go", "package app\n\n//nolint:unused // later\nfunc first() {}\n")
-	expect(t, []string{"check"}, passing, 1, "✗ strict", "quiet.go:3:1: a linter directive silences a finding")
+	command("check").rejects(t, "✗ strict", "quiet.go:3:1: a linter directive silences a finding")
 }
 
 func TestCheckFailsOnCodeThatIsNotGo(t *testing.T) {
 	inProject(t)
 	file(t, "broken.go", "package app\n\nfunc (\n")
-	expect(t, []string{"check"}, passing, 1, "✗ strict", "broken.go:")
+	command("check").rejects(t, "✗ strict", "broken.go:")
 }

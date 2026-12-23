@@ -1,65 +1,57 @@
 package console_test
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
-	"strings"
-	"sync"
+	"io"
+	"net"
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/console"
+	"github.com/orbelhq/go-framework/v2/console"
 )
 
-// logs is a log that the server writes while the test reads it.
-type logs struct {
-	mu   sync.Mutex
-	text bytes.Buffer
-}
-
-func (l *logs) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	return l.text.Write(p)
-}
-
-func (l *logs) contains(text string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	return strings.Contains(l.text.String(), text)
-}
-
-// logged is the API of the tests on any free port, logging to log.
-func logged(log *logs) func(cfg orbel.Config) (*orbel.App, error) {
-	return func(cfg orbel.Config) (*orbel.App, error) {
-		cfg.Address, cfg.Logger = "127.0.0.1:0", slog.New(slog.NewTextHandler(log, nil))
-
-		return app(cfg)
-	}
-}
-
-// waitServing waits until the server logs that it serves, or fails the test when the command ends first.
-func waitServing(t *testing.T, log *logs, done <-chan int) {
+// anyPort sets PORT to a free one, and returns the address of the server.
+func anyPort(t *testing.T) string {
 	t.Helper()
 
-	for !log.contains("serving") {
-		waitTick(t, done)
+	var config net.ListenConfig
+
+	listener, err := config.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = listener.Close() }()
+
+	address := listener.Addr().String()
+	_, port, _ := net.SplitHostPort(address)
+	t.Setenv("PORT", port)
+
+	return address
+}
+
+// waitServing waits until the server takes a connection, or fails the test when the command ends first.
+func waitServing(t *testing.T, address string, done <-chan int) {
+	t.Helper()
+
+	for !accepts(t.Context(), address) {
+		select {
+		case code := <-done:
+			t.Fatalf("serve stopped with %d before serving", code)
+		case <-time.After(time.Millisecond):
+		}
 	}
 }
 
-// waitTick waits a millisecond, or fails the test when the command ends first.
-func waitTick(t *testing.T, done <-chan int) {
-	t.Helper()
+func accepts(ctx context.Context, address string) bool {
+	var dialer net.Dialer
 
-	select {
-	case code := <-done:
-		t.Fatalf("serve stopped with %d before serving", code)
-	case <-time.After(time.Millisecond):
+	connection, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return false
 	}
+
+	return connection.Close() == nil
 }
 
 // background runs the command in its own goroutine; its exit code comes on the channel.
@@ -72,15 +64,23 @@ func background(command func() int) <-chan int {
 }
 
 func TestServeStopsWithZeroWhenTheContextEnds(t *testing.T) {
-	log := &logs{}
-	server := console.New(built(t, logged(log)), []string{"serve"}).WithOutput(&bytes.Buffer{})
+	emptyFolder(t)
+
+	address := anyPort(t)
 	ctx, stop := context.WithCancel(t.Context())
+	server := console.New(api, []string{"serve"}).WithOutputs(io.Discard, io.Discard)
 	done := background(func() int { return server.Run(ctx) })
 
-	waitServing(t, log, done)
+	waitServing(t, address, done)
 	stop()
 
 	if code := <-done; code != 0 {
 		t.Errorf("serve = %d, want 0", code)
 	}
+}
+
+func TestServeReportsAnAddressItCannotListenOn(t *testing.T) {
+	emptyFolder(t)
+	t.Setenv("HOST", "256.0.0.1")
+	command("serve").fails(t, 1, "256.0.0.1")
 }

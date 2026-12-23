@@ -18,10 +18,13 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/database"
 )
 
 // Client sends requests to the API of one test.
@@ -30,14 +33,23 @@ type Client struct {
 	app *orbel.App
 }
 
-// New builds the API for the test with the configuration of Config.
-func New(tb testing.TB, build func(orbel.Config) (*orbel.App, error)) *Client {
+// New builds the API of the declaration for the test, with the configuration of Config after the changes:
+//
+//	api := orbeltest.New(t, routes.API, func(cfg *orbel.Config) { cfg.SessionCookie = true })
+func New(tb testing.TB, declare func(app *orbel.App), changes ...func(cfg *orbel.Config)) *Client {
 	tb.Helper()
 
-	app, err := build(Config(tb))
+	cfg := Config(tb)
+	for _, change := range changes {
+		change(&cfg)
+	}
+
+	app, err := orbel.New(cfg, declare)
 	if err != nil {
 		tb.Fatalf("cannot build the API: %v", err)
 	}
+
+	tb.Cleanup(func() { _ = app.Close() })
 
 	return &Client{tb: tb, app: app}
 }
@@ -47,40 +59,63 @@ func (c *Client) App() *orbel.App {
 	return c.app
 }
 
-// Config is the configuration of .env and the environment, with the storage, the uploads and the cache in
-// temporary folders that are removed after the test.
+// Config is the configuration of a test, made from nothing: neither .env nor the environment changes a test. Its SQLite
+// database, with the migrations of the project applied, its cache and its uploads are in a temporary folder.
 func Config(tb testing.TB) orbel.Config {
 	tb.Helper()
 
-	cfg, err := orbel.LoadConfig(".env")
-	if err != nil {
-		tb.Fatalf("cannot read the configuration: %v", err)
+	folder := tb.TempDir()
+	cfg := orbel.Config{
+		Environment: "testing", DatabaseURL: "sqlite:" + filepath.Join(folder, "database.sqlite"),
+		CachePath: filepath.Join(folder, "cache"), UploadPath: filepath.Join(folder, "uploads"),
 	}
 
-	cfg.StoragePath, cfg.UploadPath, cfg.CachePath = tb.TempDir(), tb.TempDir(), tb.TempDir()
+	migrations := filepath.Join(projectFolder(), "database", "migrations")
+	if _, err := os.Stat(migrations); err != nil {
+		return cfg
+	}
+
+	if _, err := database.MigrateURL(tb.Context(), cfg.DatabaseURL, migrations); err != nil {
+		tb.Fatalf("cannot migrate the database of the test: %v", err)
+	}
 
 	return cfg
+}
+
+// projectFolder is the folder of go.mod, above the one of the test: go test runs in the folder of the package.
+func projectFolder() string {
+	folder, _ := os.Getwd()
+
+	for above := filepath.Dir(folder); above != folder; above = filepath.Dir(folder) {
+		if _, err := os.Stat(filepath.Join(folder, "go.mod")); err == nil {
+			return folder
+		}
+
+		folder = above
+	}
+
+	return folder
 }
 
 // Get sends a GET request to localhost, or to the host of a Host header; headers come in pairs:
 // api.Get("/users", "Accept-Version", "1").
 func (c *Client) Get(path string, headers ...string) *Response {
-	return c.Request(http.MethodGet, path, nil, headers...)
+	return c.Send(c.request(http.MethodGet, path, nil), headers...)
 }
 
 // Post sends body as JSON.
 func (c *Client) Post(path string, body any, headers ...string) *Response {
-	return c.Request(http.MethodPost, path, body, headers...)
+	return c.Send(c.request(http.MethodPost, path, body), headers...)
 }
 
 // Put sends body as JSON.
 func (c *Client) Put(path string, body any, headers ...string) *Response {
-	return c.Request(http.MethodPut, path, body, headers...)
+	return c.Send(c.request(http.MethodPut, path, body), headers...)
 }
 
 // Patch sends body as JSON.
 func (c *Client) Patch(path string, body any, headers ...string) *Response {
-	return c.Request(http.MethodPatch, path, body, headers...)
+	return c.Send(c.request(http.MethodPatch, path, body), headers...)
 }
 
 // PostForm sends a multipart/form-data body: text fields and files.
@@ -93,7 +128,7 @@ func (c *Client) PostForm(path string, form Form, headers ...string) *Response {
 	request := httptest.NewRequestWithContext(c.tb.Context(), http.MethodPost, path, body)
 	request.Header.Set("Content-Type", contentType)
 
-	return c.send(request, headers)
+	return c.Send(request, headers...)
 }
 
 // formBody encodes the form as multipart/form-data and returns it with its content type.
@@ -142,20 +177,19 @@ func writeField(writer *multipart.Writer, field string, value any) {
 
 // Delete sends a DELETE request.
 func (c *Client) Delete(path string, headers ...string) *Response {
-	return c.Request(http.MethodDelete, path, nil, headers...)
+	return c.Send(c.request(http.MethodDelete, path, nil), headers...)
 }
 
-// Request sends any request; a nil body sends none.
-func (c *Client) Request(method, path string, body any, headers ...string) *Response {
+// request is a request with a body as JSON, none when it is nil.
+func (c *Client) request(method, path string, body any) *http.Request {
 	c.tb.Helper()
 
 	request := httptest.NewRequestWithContext(c.tb.Context(), method, path, c.encode(body))
-
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 
-	return c.send(request, headers)
+	return request
 }
 
 // encode returns body as JSON, or no body when it is nil; a body that JSON cannot encode fails the test.
@@ -174,8 +208,8 @@ func (c *Client) encode(body any) io.Reader {
 	return bytes.NewReader(encoded)
 }
 
-// send sends the request with the headers.
-func (c *Client) send(request *http.Request, headers []string) *Response {
+// Send sends any other request, such as httptest.NewRequest(http.MethodOptions, "/v1/users", nil), with the headers.
+func (c *Client) Send(request *http.Request, headers ...string) *Response {
 	c.tb.Helper()
 	c.setHeaders(request, headers)
 

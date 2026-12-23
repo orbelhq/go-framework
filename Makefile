@@ -1,6 +1,6 @@
 # The verification of the core, the same on a laptop, in the git hooks and in CI: `make check` runs it all.
 
-BASE ?= origin/1.x
+BASE ?= origin/main
 GOVULNCHECK = go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
 .PHONY: check style vet guard lint modern vuln test platform cover hooks

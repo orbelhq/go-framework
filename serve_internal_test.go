@@ -22,15 +22,18 @@ func newApp(t *testing.T, change func(cfg *Config)) *App {
 	t.Helper()
 
 	cfg := Config{
-		StoragePath: t.TempDir(), CachePath: t.TempDir(), UploadPath: t.TempDir(),
+		DatabaseURL: "sqlite:" + filepath.Join(t.TempDir(), "database.sqlite"),
+		CachePath:   t.TempDir(), UploadPath: t.TempDir(),
 		SessionLifetime: time.Hour, Logger: slog.New(slog.DiscardHandler),
 	}
 	change(&cfg)
 
-	app, err := New(cfg)
+	app, err := New(cfg, func(*App) {})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	t.Cleanup(func() { _ = app.Close() })
 
 	return app
 }
@@ -43,7 +46,7 @@ var errAccept = errors.New("accept failed")
 func (brokenListener) Accept() (net.Conn, error) { return nil, errAccept }
 
 func TestServingStopsOnTheErrorOfTheListener(t *testing.T) {
-	app := newApp(t, func(cfg *Config) { cfg.DatabaseURL = "sqlite:" + filepath.Join(t.TempDir(), "app.db") })
+	app := newApp(t, func(*Config) {})
 	serveErr := app.serveOn(t.Context(), brokenListener{localListener(t)})
 	pingErr := app.db.PingContext(t.Context())
 	got := []bool{errors.Is(serveErr, errAccept), strings.Contains(fmt.Sprint(pingErr), "closed")}

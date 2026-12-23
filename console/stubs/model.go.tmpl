@@ -1,10 +1,11 @@
-// Package domain is the model of the {{.Plural}}: it uses no other layer.
-package domain
-
-// {{.Name}} is {{.A}} as it is stored. The API shows it as an interfaces.Response, its public contract.
-type {{.Name}} struct {
+package {{.Package}}
+{{if .Uses "time"}}
+import "time"
+{{end}}
+// {{.Model}} is {{.One}} as it is stored. The API shows it as a Response.
+type {{.Model}} struct {
 	ID int `json:"id"`
 {{- range .Fields}}
-	{{.Go}} {{.CreateType}} `json:"{{.JSON}}"`
+	{{.Stored}}
 {{- end}}
 }

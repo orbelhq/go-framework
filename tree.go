@@ -2,119 +2,97 @@ package orbel
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
-
-	"github.com/orbelhq/go-framework/internal/validation"
 )
 
-// node is a segment of the tree of routes. A path is matched one segment at a time, the most specific child first:
-// a fixed segment, then an integer parameter, then a text parameter, which never matches an empty segment nor one
-// that is not UTF-8 or holds a NUL character. So /tags/me wins over /tags/{slug} whatever the order of declaration,
-// and /tags//x matches no route.
+// node is a segment of the tree of routes. A path is matched one segment at a time, a literal before the parameter: so
+// /tags/me wins over /tags/{slug} whatever the order of declaration.
 type node struct {
-	literals map[string]*node
-	integer  *node
-	text     *node
-	// routes are the routes that end at this node, by method; methods keeps their order of declaration.
-	routes  map[string]*Route
-	methods []string
-	// allow is the Allow header of the node, computed when a route is added.
-	allow []string
+	literals  map[string]*node
+	parameter *node
+	// segment is the parameter that leads to this node.
+	segment segment
+	// routes are the routes that end at this node, in their order of declaration.
+	routes []*Route
 }
 
-func newNode() *node {
-	return &node{literals: map[string]*node{}, routes: map[string]*Route{}}
+func newNode(segment segment) *node {
+	return &node{literals: map[string]*node{}, segment: segment}
 }
 
-// insert adds the route at the end of its segments, creating the nodes it needs.
-func (n *node) insert(route *Route) {
+// insert adds the route at the end of its segments, creating the nodes it needs. It refuses a route that another one
+// hides: the same method and path, or another parameter at the same place.
+func (n *node) insert(route *Route) error {
 	end := n
 
 	for _, segment := range route.segments {
-		end = end.child(segment)
+		next, err := end.child(segment)
+		if err != nil {
+			return err
+		}
+
+		end = next
 	}
 
-	end.add(route)
-}
-
-// child is the node of the segment under this one, created when missing. {id} and {user_id} share the node of
-// integers, {slug} and {name} that of texts: they match the same paths.
-func (n *node) child(segment segment) *node {
-	switch {
-	case segment.integer:
-		return orNew(&n.integer)
-	case segment.name != "":
-		return orNew(&n.text)
+	if end.route(route.Method) != nil {
+		return errors.New("it is declared twice")
 	}
 
-	n.literals[segment.literal] = cmp.Or(n.literals[segment.literal], newNode())
+	end.routes = append(end.routes, route)
 
-	return n.literals[segment.literal]
+	return nil
 }
 
-// orNew is the node of the slot, created when the slot is empty.
-func orNew(slot **node) *node {
-	*slot = cmp.Or(*slot, newNode())
+// child is the node of the segment under this one, created when missing.
+func (n *node) child(segment segment) (*node, error) {
+	if segment.name == "" {
+		n.literals[segment.literal] = cmp.Or(n.literals[segment.literal], newNode(segment))
 
-	return *slot
-}
-
-func (n *node) add(route *Route) {
-	if n.routes[route.Method] != nil {
-		panic(fmt.Sprintf("orbel: the route %s %s is declared twice", route.Method, route.Path))
+		return n.literals[segment.literal], nil
 	}
 
-	n.routes[route.Method] = route
-	n.methods = append(n.methods, route.Method)
-	n.allow = allowedMethods(n.methods)
+	n.parameter = cmp.Or(n.parameter, newNode(segment))
+	if n.parameter.segment != segment {
+		return nil, fmt.Errorf("{%s} is {%s} in another route: one place has one parameter, of one type",
+			segment, n.parameter.segment)
+	}
+
+	return n.parameter, nil
 }
 
-// find is the node where the segments end, nil when no route ends there. It tries the children of each segment in
-// their order and goes back to the next one on a dead end: /tags/me/x reaches /tags/{slug}/x.
+// String is the parameter as a path writes it, without its braces: id:int.
+func (s segment) String() string {
+	if s.kind == "" {
+		return s.name
+	}
+
+	return s.name + ":" + s.kind
+}
+
+// find is the node where the segments end, nil when no route ends there. It goes back to the parameter on a dead end of
+// the literal: /tags/me/x reaches /tags/{slug}/x.
 func (n *node) find(parts []string) *node {
-	switch {
-	case n == nil:
-		return nil
-	case len(parts) == 0:
+	if len(parts) == 0 {
 		return n.endpoint()
 	}
 
-	return firstFound(n.children(parts[0]), parts[1:])
-}
-
-func firstFound(candidates [3]*node, rest []string) *node {
-	var found *node
-
-	for i := 0; i < len(candidates) && found == nil; i++ {
-		found = candidates[i].find(rest)
+	if literal := n.literals[parts[0]]; literal != nil {
+		if found := literal.find(parts[1:]); found != nil {
+			return found
+		}
 	}
 
-	return found
-}
-
-// children are the nodes that the segment can enter, the most specific first, nil where it cannot.
-func (n *node) children(part string) [3]*node {
-	return [3]*node{n.literals[part], when(isInteger(part), n.integer), when(isTextSegment(part), n.text)}
-}
-
-// isTextSegment tells whether a segment fills a text parameter: not empty, UTF-8 without a NUL character, as the
-// input takes it.
-func isTextSegment(part string) bool {
-	return part != "" && validation.IsText(part)
-}
-
-// when is the node if the condition holds, nil otherwise.
-func when(condition bool, child *node) *node {
-	if !condition {
-		return nil
+	if n.takes(parts[0]) {
+		return n.parameter.find(parts[1:])
 	}
 
-	return child
+	return nil
 }
 
-// endpoint is the node if a route ends at it.
+// endpoint is the node when a route ends at it.
 func (n *node) endpoint() *node {
 	if len(n.routes) == 0 {
 		return nil
@@ -123,22 +101,35 @@ func (n *node) endpoint() *node {
 	return n
 }
 
+// takes tells whether the parameter under the node takes the segment.
+func (n *node) takes(part string) bool {
+	return n.parameter != nil && parameterKinds[n.parameter.segment.kind].takes(part)
+}
+
 // route is the route of the method; HEAD falls back to GET.
 func (n *node) route(method string) *Route {
 	if method == http.MethodHead {
-		return cmp.Or(n.routes[method], n.routes[http.MethodGet])
+		method = http.MethodGet
 	}
 
-	return n.routes[method]
+	if i := slices.IndexFunc(n.routes, func(route *Route) bool { return route.Method == method }); i >= 0 {
+		return n.routes[i]
+	}
+
+	return nil
 }
 
-// allowedMethods lists the methods in their order of declaration, with HEAD next to GET and OPTIONS last.
-func allowedMethods(methods []string) []string {
-	allow := slices.Clone(methods)
+// allow lists the methods of the path in their order of declaration, with HEAD next to GET and OPTIONS last.
+func (n *node) allow() []string {
+	var methods []string
 
-	if i := slices.Index(allow, http.MethodGet); i >= 0 {
-		allow = slices.Insert(allow, i+1, http.MethodHead)
+	for _, route := range n.routes {
+		methods = append(methods, route.Method)
+
+		if route.Method == http.MethodGet {
+			methods = append(methods, http.MethodHead)
+		}
 	}
 
-	return append(allow, http.MethodOptions)
+	return append(methods, http.MethodOptions)
 }

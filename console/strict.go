@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/internal/strictlint"
+	"github.com/orbelhq/go-framework/v2/internal/strictlint"
 )
 
 // strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested
-// once at most, constructors of 2 parameters at most, no vague name, no linter directive, no generated file, no file
+// twice at most, 3 parameters at most, no vague name, no linter directive, no generated file, no file
 // that the build leaves out, no main package that ./... leaves out, and no package that the build uses outside the
 // packages that the other steps check. Each finding is a line; any fails the step.
 func strictFindings(ctx context.Context) (string, int) {

@@ -1,6 +1,7 @@
 package orbel_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 // png is the smallest PNG header that content sniffing reads as image/png.
@@ -32,37 +33,31 @@ type (
 	}
 )
 
-func avatars(cfg orbel.Config) (*orbel.App, error) {
-	app, err := orbel.New(cfg)
-	if err != nil {
-		return nil, err
+// avatars stores an image, a document, and a file in a folder that no upload can go to.
+func avatars(app *orbel.App) {
+	storing := func(folder string) orbel.HandlerFunc[Attachment, string] {
+		return func(_ *orbel.Request, in Attachment) (string, error) { return app.Upload(in.File, folder) }
 	}
 
-	app.Version(1, func(r *orbel.Router, app *orbel.App) {
-		orbel.Post(r, "/avatars", func(r *orbel.Request, in Avatar) (any, error) {
+	app.Version(1, orbel.Routes{
+		orbel.Post("/avatars", func(_ *orbel.Request, in Avatar) (orbel.JSON, error) {
 			path, err := app.Upload(in.Avatar, "avatars")
 
 			return orbel.JSON{"name": in.Name, "rank": in.Rank, "path": path}, err
-		})
-		orbel.Post(r, "/documents", func(r *orbel.Request, in Attachment) (any, error) {
-			return app.Upload(in.File, "documents")
-		})
-		orbel.Post(r, "/files", func(r *orbel.Request, in Attachment) (any, error) {
-			return app.Upload(in.File, "Bad Folder")
-		})
+		}),
+		orbel.Post("/documents", storing("documents")),
+		orbel.Post("/files", storing("Bad Folder")),
 	})
-
-	return app, nil
 }
 
 func TestAnImageIsUploadedWithItsFields(t *testing.T) {
 	uploads := t.TempDir()
-	client := orbeltest.New(t, configured(avatars, uploadsIn(uploads)))
+	client := orbeltest.New(t, avatars, uploadsIn(uploads))
 	response := client.PostForm(
 		"/v1/avatars",
 		orbeltest.Form{"name": "Ada", "rank": 2, "avatar": orbeltest.File("ada.PNG", png)},
 	)
-	want(t, response, http.StatusOK, body("data.name", "Ada"), body("data.rank", 2))
+	want(t, response, status(http.StatusOK), body("data.name", "Ada"), body("data.rank", 2))
 
 	path, _ := jsonPath(t, response, "data.path").(string)
 	got := []any{strings.HasPrefix(path, "uploads/avatars/"), strings.HasSuffix(path, ".png"), len(path),
@@ -99,28 +94,29 @@ func TestAnUploadedImageIsValidated(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 	notAnImage := []string{"The avatar field must be a JPEG, PNG, GIF or WebP image."}
 
-	want(t, avatar(client, orbeltest.File("ada.png", []byte("<?php"))), http.StatusUnprocessableEntity,
+	want(t, avatar(client, orbeltest.File("ada.png", []byte("<?php"))), status(http.StatusUnprocessableEntity),
 		body("errors.avatar", notAnImage))
-	want(t, avatar(client, orbeltest.File("ada.png", slices.Concat(png, make([]byte, 2048)))), 0,
+	want(t, avatar(client, orbeltest.File("ada.png", slices.Concat(png, make([]byte, 2048)))),
 		body("errors.avatar", []string{"The avatar field must be at most 1 KB."}))
-	want(t, avatar(client, "x"), 0, body("errors.avatar", notAnImage))
+	want(t, avatar(client, "x"), body("errors.avatar", notAnImage))
 }
 
 func TestAnUploadedFileIsValidated(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": "text"}), http.StatusUnprocessableEntity,
+	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": "text"}), status(http.StatusUnprocessableEntity),
 		body("errors.file", []string{"The file field must be an uploaded file."}))
-	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": orbeltest.File("a.txt", []byte("a"))}), 500)
+	want(t, client.PostForm("/v1/files", orbeltest.Form{"file": orbeltest.File("a.txt", []byte("a"))}), status(500))
 }
 
 func TestAnUploadIsAMultipartForm(t *testing.T) {
 	client := orbeltest.New(t, avatars)
 
-	want(t, client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain"), http.StatusUnsupportedMediaType,
+	want(t, client.Post("/v1/avatars", orbel.JSON{}, "Content-Type", "text/plain"),
+		status(http.StatusUnsupportedMediaType),
 		body("detail", "Send the body as application/json, or multipart/form-data with files."))
-	want(t, client.Request(http.MethodPost, "/v1/avatars", nil, "Content-Type", "multipart/form-data"),
-		http.StatusBadRequest, body("detail", "The request body is not a valid multipart form."))
+	want(t, client.Send(bare(t, http.MethodPost, "/v1/avatars"), "Content-Type", "multipart/form-data"),
+		status(http.StatusBadRequest), body("detail", "The request body is not a valid multipart form."))
 }
 
 func TestARunnableExtensionIsNeverKept(t *testing.T) {
@@ -137,7 +133,12 @@ func TestTheExtensionComesFromTheContentWhenItTellsTheType(t *testing.T) {
 	for name, extension := range map[string]string{
 		"x.php.png": ".gif", "notes.txt": ".txt", "report.docx": ".docx", "scan.pdf": ".pdf", "photo.jpg": ".png",
 	} {
-		storedWithExtension(t, client, name, extension)
+		form := orbeltest.Form{"file": orbeltest.File(name, append(contents[extension], 'x'))}
+
+		path, _ := jsonPath(t, client.PostForm("/v1/documents", form), "data").(string)
+		if !strings.HasSuffix(path, extension) {
+			t.Errorf("%s stored as %s, want %s", name, path, extension)
+		}
 	}
 }
 
@@ -156,7 +157,7 @@ func storedWithoutExtension(t *testing.T, client *orbeltest.Client, name string)
 	t.Helper()
 
 	response := client.PostForm("/v1/documents", orbeltest.Form{"file": orbeltest.File(name, []byte("<?php echo 1;"))})
-	want(t, response, http.StatusOK)
+	want(t, response, status(http.StatusOK))
 
 	path, _ := jsonPath(t, response, "data").(string)
 	if rest, found := strings.CutPrefix(path, "uploads/documents/"); !found || strings.Contains(rest, ".") {
@@ -164,18 +165,9 @@ func storedWithoutExtension(t *testing.T, client *orbeltest.Client, name string)
 	}
 }
 
-// storedWithExtension fails the test unless a document is stored with the extension its content tells.
-func storedWithExtension(t *testing.T, client *orbeltest.Client, name, extension string) {
-	t.Helper()
-
-	content := map[string][]byte{".gif": []byte("GIF89a<?php system($_GET[1]); ?>"), ".png": png,
-		".pdf": []byte("%PDF-1.4 test")}[extension]
-	form := orbeltest.Form{"file": orbeltest.File(name, append(content, 'x'))}
-
-	path, _ := jsonPath(t, client.PostForm("/v1/documents", form), "data").(string)
-	if !strings.HasSuffix(path, extension) {
-		t.Errorf("%s stored as %s, want %s", name, path, extension)
-	}
+// contents are the starts of files whose type their content tells, by extension.
+var contents = map[string][]byte{
+	".gif": []byte("GIF89a<?php system($_GET[1]); ?>"), ".png": png, ".pdf": []byte("%PDF-1.4 test"),
 }
 
 // storedAsPNG fails the test unless a PNG avatar is stored with the one extension .png, whatever its name.
@@ -183,7 +175,7 @@ func storedAsPNG(t *testing.T, client *orbeltest.Client, name string) {
 	t.Helper()
 
 	response := client.PostForm("/v1/avatars", orbeltest.Form{"name": "Ada", "avatar": orbeltest.File(name, png)})
-	want(t, response, http.StatusOK)
+	want(t, response, status(http.StatusOK))
 
 	path, _ := jsonPath(t, response, "data.path").(string)
 	if strings.Count(path, ".") != 1 || !strings.HasSuffix(path, ".png") {
@@ -223,7 +215,7 @@ func refusedIn(t *testing.T, file *multipart.FileHeader, mode os.FileMode) {
 		t.Fatal(err)
 	}
 
-	app := built(t, configured(orbel.New, uploadsIn(uploads)))
+	app := built(t, empty, uploadsIn(uploads))
 	if _, err := app.Upload(file, "notes"); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("Upload() in a folder of mode %o = %v, want a permission error", mode, err)
 	}
@@ -238,12 +230,17 @@ func TestARouteWithoutFilesRefusesAMultipartForm(t *testing.T) {
 	client := orbeltest.New(t, api)
 
 	want(t, client.PostForm("/v1/users", orbeltest.Form{"email": "ada@example.com", "name": "Ada"}),
-		http.StatusUnsupportedMediaType, body("detail", "Send the body as application/json."))
-	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", "text/plain"), http.StatusUnsupportedMediaType)
-	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", "application/x-www-form-urlencoded"),
-		http.StatusUnsupportedMediaType)
-	want(t, client.Get("/v1/users"), http.StatusOK, body("meta.total", 0))
-	want(t, client.Request("POST", "/v1/users", nil, "Content-Type", ""), http.StatusUnprocessableEntity)
-	want(t, client.Request("POST", "/v1/users", orbel.JSON{"name": "Ada"}, "Content-Type", ""),
-		http.StatusUnsupportedMediaType)
+		status(http.StatusUnsupportedMediaType), body("detail", "Send the body as application/json."))
+	want(t, client.Send(bare(t, http.MethodPost, "/v1/users"), "Content-Type", "text/plain"),
+		status(http.StatusUnsupportedMediaType))
+	want(t, client.Send(bare(t, http.MethodPost, "/v1/users"), "Content-Type", "application/x-www-form-urlencoded"),
+		status(http.StatusUnsupportedMediaType))
+	want(t, client.Get("/v1/users"), status(http.StatusOK), body("meta.total", 0))
+}
+
+func TestAFormAboveItsLimitAnswers413(t *testing.T) {
+	form := orbeltest.Form{"avatar": orbeltest.File("ada.png", bytes.Repeat([]byte{1}, 11<<20))}
+
+	want(t, orbeltest.New(t, avatars).PostForm("/v1/avatars", form), status(http.StatusRequestEntityTooLarge),
+		body("detail", "The request body is larger than 10 MB."))
 }

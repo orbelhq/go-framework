@@ -11,12 +11,12 @@ import (
 	"sync"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/orbeltest"
 )
 
 func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
-	sessions := built(t, configured(orbel.New, cacheInAFile(t))).Sessions()
+	sessions := built(t, empty, cacheInAFile(t)).Sessions()
 
 	if session, err := sessions.Rotate(t.Context(), orbel.SessionOf("old")); err == nil {
 		t.Errorf("Rotate = %v, want the error of the cache", session)
@@ -25,7 +25,7 @@ func TestRotateStopsWhenTheOldSessionCannotEnd(t *testing.T) {
 
 func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
 	folder := t.TempDir()
-	sessions := built(t, configured(orbel.New, func(cfg *orbel.Config) { cfg.CachePath = folder })).Sessions()
+	sessions := built(t, empty, func(cfg *orbel.Config) { cfg.CachePath = folder }).Sessions()
 	lockEntry(t, folder, "old")
 	_, rotateErr := sessions.Rotate(t.Context(), orbel.SessionOf("old"))
 	entries, readErr := os.ReadDir(folder)
@@ -37,7 +37,7 @@ func TestRotateKeepsTheOldSessionAloneWhenItCannotEnd(t *testing.T) {
 }
 
 func TestATokenIsRotatedOnceInTheCache(t *testing.T) {
-	sessions := built(t, orbel.New).Sessions()
+	sessions := built(t, empty).Sessions()
 
 	// A few times, since requests may follow each other by luck.
 	for range 5 {
@@ -54,23 +54,20 @@ func TestATokenIsRotatedOnceInAStoreWithoutTake(t *testing.T) {
 }
 
 // rotatedTwice rotates the session of the request with PUT /v1/sessions, then its old token again.
-func rotatedTwice(r *orbel.Router, app *orbel.App) {
-	orbel.Put(r, "/sessions", func(r *orbel.Request, _ orbel.None) (any, error) {
+func rotatedTwice(app *orbel.App) {
+	app.Version(1, orbel.Routes{orbel.Put("/sessions", func(r *orbel.Request, _ orbel.None) (orbel.None, error) {
 		_, firstErr := app.Sessions().Rotate(r.Context(), r.Session())
 		_, secondErr := app.Sessions().Rotate(r.Context(), r.Session())
 
-		return nil, cmp.Or(firstErr, secondErr)
-	}).RequireSession()
+		return orbel.None{}, cmp.Or(firstErr, secondErr)
+	}).RequireSession()})
 }
 
 func TestATokenAlreadyRotatedAnswers401(t *testing.T) {
-	app := built(t, orbel.New)
-	app.Version(1, rotatedTwice)
+	client := orbeltest.New(t, rotatedTwice)
+	token := startedSession(t, client.App().Sessions()).Token()
 
-	client := orbeltest.New(t, func(orbel.Config) (*orbel.App, error) { return app, nil })
-	token := startedSession(t, app.Sessions()).Token()
-	refused := client.Put("/v1/sessions", nil, "Authorization", "Bearer "+token)
-	want(t, refused, http.StatusUnauthorized)
+	want(t, client.Put("/v1/sessions", nil, "Authorization", "Bearer "+token), status(http.StatusUnauthorized))
 }
 
 // wantOneRotation rotates a token twelve times at once: one request gets a session, for the others it is over.

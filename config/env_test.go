@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/config"
+	"github.com/orbelhq/go-framework/v2/config"
 )
 
 // loadFile loads a .env file of that content.

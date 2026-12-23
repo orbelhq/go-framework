@@ -3,6 +3,143 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## From 1.x to 2.0
+
+Orbel 2 changes how an application is written. The names of 1.x have no alias: start from the skeleton of 2.0, then move
+your domains into it one by one. `orbel make resource` writes a domain to compare with, and `orbel check` names what is
+left behind. The JSON that your clients read keeps its shape, `{"data": ...}` and `{"data": [...], "meta": {...}}`, but a
+taken value answers `422` with its field instead of `409`.
+
+The module is `github.com/orbelhq/go-framework/v2`: change the path in `go.mod` and in every import.
+
+### A domain is flat
+
+`internal/users/{interfaces,application,domain,infrastructure}` and the façade become one package with a file per role:
+
+| 1.x | 2.0 |
+| --- | --- |
+| `interfaces/routes.go`, `users.Routes` | `routes.go`, `users.Routes(app)`, a list of routes |
+| `interfaces/handler.go` | `handler.go` |
+| `interfaces/response.go` | `response.go` |
+| `application/params.go` | `params.go` |
+| `application/service.go` and the façade `users.go` | `service.go`, which other domains call |
+| `infrastructure/table.go` | A `*store.Table[User]` in the service |
+| `domain/user.go` | `user.go` |
+
+### Routes
+
+`routes/api.go` declares the API, and the program gives it to the command, `console.Run(routes.API, os.Args[1:])`:
+
+```go
+// 1.x
+func API(cfg orbel.Config) (*orbel.App, error) {
+	app, err := orbel.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	app.Use(app.Throttle("api", 60, time.Minute))
+	app.Version(1, v1...)
+
+	return app, nil
+}
+
+// 2.0
+func API(app *orbel.App) {
+	app.Use(app.Throttle(60, time.Minute))
+	app.Version(1, users.Routes(app))
+}
+```
+
+| 1.x | 2.0 |
+| --- | --- |
+| `orbel.Get(r, "/users/{id}", h.Show)` | `orbel.Get("/users/{id:int}", h.Show)`, in an `orbel.Routes` |
+| `r.Group("/admin", func(group *orbel.Router) {...})` | `orbel.Group("/admin").Use(...).Routes(...)` |
+| `r.ID()`, `r.Int("id")` | A field of the input: `` ID int `path:"id"` `` |
+| `(*orbel.Response, error)`, `orbel.Created(r.Location(user.ID), body)` | `(orbel.Created[Response], error)`, `orbel.Created[Response]{Body: body}` |
+| `r.CheckPrecondition(current)` | `h.service.Update(ctx, in, orbel.Precondition(r, NewResponse))` |
+| `app.AddSeeds(...)`, `seed.Table(ctx, "users", 20, ...)` | `app.Seeds(...)`, `seeder.Add("users", 20, ...)`, which creates each row through the service |
+| `app.Dialect()` | `app.DB().Dialect` |
+
+A field of a query string has a `query` tag, and one of the path a `path` tag: `json` names a field of the body only.
+
+### Storage
+
+JSON files are no longer a storage: SQLite is the default, in `storage/database.sqlite`, and `STORAGE_DRIVER` is gone.
+`DATABASE_URL` names PostgreSQL or MySQL. Write a migration for each table that lived in `storage/data`.
+
+- The rule `unique=users` becomes `store:"unique"` on the field of the model, with a `UNIQUE` constraint in its migration.
+- The rule `exists=products` becomes a read in the service, `products.Find(ctx, id)`, which names the refusal.
+- `store.ErrConflict` becomes `*domain.RefusedError` or `*domain.TakenError`, and `*store.NotFoundError`
+  `*domain.NotFoundError`.
+- `Config.WriteLocker` is gone: the database holds the row while a write checks it, whichever instance writes.
+- `database.Open` returns a `*database.DB`, a `*sql.DB` with its `Dialect`.
+
+### Commands and tests
+
+- `orbeltest.New(t, routes.API)` gives each test a SQLite database of its own, with its migrations applied. A function
+  after it changes the configuration: `func(cfg *orbel.Config) { cfg.SessionCookie = true }`.
+- `cache.Remember(ctx, c, cache.Entry{Key: "users", TTL: time.Hour}, countUsers)` takes the key and the time in one value.
+- A middleware of `app.Use` no longer runs again for each tool call of `POST /mcp`. Guard a part of the API with a group,
+  not with a middleware that reads the path.
+
+## From 1.1 to 1.2
+
+Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
+unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
+reaches the storage, or the cache gets a negative `ttl`: see below.
+
+The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
+`DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
+server. A handler must not hold a connection, an open `*sql.Rows` or a transaction of its own, while the store or the
+`unique` and `exists` rules ask for another one: once the pool is full, those requests wait for each other.
+`New` also stops when the database does not answer within 10 seconds, where 1.1 waited: start the database first.
+
+The code of a domain, and the cache, may also have to change:
+
+- `orbel check` refuses the storage outside the infrastructure layer of a domain. Move to
+  `internal/<domain>/infrastructure` the code of the three other layers that imports `database/sql` or `database` or
+  that calls `store.NewTable`, and the code of `domain` that imports `store`.
+- A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
+
+SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`
+or `SET NULL` now delete or change the child rows that 1.1 kept. Rows that already break them, listed by
+`sqlite3 storage/database.sqlite "PRAGMA foreign_key_check"`, stay, but writing such a row again fails. `orbel migrate`
+turns the keys off while its files run: a file that deletes or changes a parent row deletes or changes its child rows
+itself, since `ON DELETE` and `ON UPDATE` actions do not run there, unlike on PostgreSQL and MySQL. A file after
+which more rows have no parent row than before it now fails, on a new database too: fix the file, or apply it with
+`?_pragma=foreign_keys(0)`. A `REFERENCES` to a column that is not a key makes every write to its table fail, and
+every migration: apply the file that repairs it with `?_pragma=foreign_keys(0)` at the end of `DATABASE_URL`, the
+setting that also keeps the keys off for a project that needs them so.
+
+`orbel make resource` and `orbel make api` write the test of a new domain in
+`tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of
+`internal/<package>/interfaces/` there, in the package `<package>_test`, with `users.Response` and
+`users.CreateParams` of the façade in place of the names of the layers.
+
+They write the endpoints of a new domain in `internal/<package>/interfaces/routes.go`, and add `<package>.Routes` to
+its version. A project with `routes/v1.go` keeps it. To have `routes/api.go` as the only file of routes:
+
+- Move the function of each domain, `userRoutes`, to its interface layer, as the method `Routes` of its `Handler`, and
+  give the façade `internal/users/users.go` the function that the version calls:
+
+  ```go
+  // Routes declares the routes of the users: routes/api.go lists them in a version.
+  func Routes(r *orbel.Router, app *orbel.App) {
+  	interfaces.NewHandler(NewService(app.Storage())).Routes(r)
+  }
+  ```
+- List the domains of each version in `routes/api.go`, write `app.Version(1, v1...)`, and delete `routes/v1.go`:
+
+  ```go
+  // v1 is version 1 of the API, served under /v1: the routes of each domain, one line each.
+  var v1 = []func(r *orbel.Router, app *orbel.App){
+  	users.Routes,
+  }
+  ```
+
+A script that reads `routes` in `orbel make resource -json` gets `products.Routes`, not `productRoutes`.
+
 ## From 1.0 to 1.1
 
 Update the core in `go.mod` to `v1.1.0` (`go get github.com/orbelhq/go-framework@v1.1.0`), then:

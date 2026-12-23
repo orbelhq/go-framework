@@ -1,18 +1,24 @@
 package orbel
 
 import (
+	"encoding"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/internal/validation"
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 )
 
+// JSON is a JSON object of any shape, such as the data of a session: orbel.JSON{"user_id": 7}.
+type JSON = map[string]any
+
 var (
-	timeType      = reflect.TypeFor[time.Time]()
-	marshalerType = reflect.TypeFor[json.Marshaler]()
+	timeType          = reflect.TypeFor[time.Time]()
+	marshalerType     = reflect.TypeFor[json.Marshaler]()
+	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
 	// scalarTypes are the JSON Schema types of the Go kinds that JSON writes as a scalar.
 	scalarTypes = map[reflect.Kind]string{
 		reflect.String: "string", reflect.Bool: "boolean", reflect.Float32: "number", reflect.Float64: "number",
@@ -22,28 +28,36 @@ var (
 	}
 )
 
-// valueSchema is the JSON schema of a Go value, read from its type as encoding/json encodes it: the value only
-// tells the type behind an interface, such as the values of an orbel.JSON. It is false for a type that JSON cannot
-// encode, such as a func or a channel; the schema is then incomplete. seen stops a type that holds itself.
-func valueSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if !value.IsValid() {
-		return JSON{"type": "null"}, true
-	}
-
-	if value.Type() == timeType {
-		return JSON{"type": "string", "format": "date-time"}, true
-	}
-
-	return wrappedSchema(value, seen)
+// schemaWriter writes the JSON Schema of a Go type as encoding/json encodes it. It remembers the structs it is in, to
+// stop at one that holds itself, and the first type that JSON cannot encode.
+type schemaWriter struct {
+	inside []reflect.Type
+	err    error
 }
 
-// wrappedSchema is the nullable schema of what a pointer or a nullable.Value holds, or the schema of another value.
-func wrappedSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if inner, isWrapped := wrappedType(value.Type()); isWrapped {
-		return nullableSchema(reflect.Zero(inner), seen)
+// schemaOf is the JSON Schema of a type. The error is that of a type that JSON cannot encode, such as a func.
+func schemaOf(t reflect.Type) (JSON, error) {
+	writer := &schemaWriter{}
+
+	return writer.schema(t), writer.err
+}
+
+// schema is the schema of a type: a date, what a pointer holds or null, any value for a type that encodes itself or
+// that holds itself, or the schema of its kind.
+func (w *schemaWriter) schema(t reflect.Type) JSON {
+	if t == timeType {
+		return JSON{"type": "string", "format": "date-time"}
 	}
 
-	return dynamicSchema(value, seen)
+	if inner, isWrapped := wrappedType(t); isWrapped {
+		return orNull(w.schema(inner))
+	}
+
+	if w.isOpaque(t) {
+		return JSON{}
+	}
+
+	return w.kindSchema(t)
 }
 
 // wrappedType is T for a nullable.Value[T] or a *T.
@@ -59,171 +73,80 @@ func wrappedType(t reflect.Type) (reflect.Type, bool) {
 	return nil, false
 }
 
-// dynamicSchema is the schema of the value behind an interface, any value for a type that encodes itself or that
-// holds itself, the schema of its kind otherwise.
-func dynamicSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if value.Kind() == reflect.Interface {
-		return valueSchema(value.Elem(), seen)
-	}
-
-	if isOpaque(value.Type(), seen) {
-		return JSON{}, true
-	}
-
-	return kindSchema(value, seen)
+// isOpaque tells whether the type says nothing of its JSON: an interface, a type that encodes itself or one that holds
+// itself.
+func (w *schemaWriter) isOpaque(t reflect.Type) bool {
+	return t.Kind() == reflect.Interface || t.Implements(marshalerType) || slices.Contains(w.inside, t)
 }
 
-// isOpaque tells whether the schema cannot read the type: it encodes itself, or holds itself.
-func isOpaque(t reflect.Type, seen map[reflect.Type]bool) bool {
-	return t.Implements(marshalerType) || seen[t]
-}
-
-// nullableSchema is the schema of the value, or null.
-func nullableSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	schema, ok := valueSchema(value, seen)
-
-	if kind, isText := schema["type"].(string); ok && isText {
+// orNull is the schema, or null.
+func orNull(schema JSON) JSON {
+	if kind, isOne := schema["type"].(string); isOne {
 		schema["type"] = []string{kind, "null"}
-	}
-
-	return schema, ok
-}
-
-// kindSchema is the schema of a scalar, a list, a map or a struct.
-func kindSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if scalar, isScalar := scalarTypes[value.Kind()]; isScalar {
-		return JSON{"type": scalar}, true
-	}
-
-	return compositeSchema(value, seen)
-}
-
-// compositeSchema is the schema of a slice, an array, a map or a struct; false for another kind.
-func compositeSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	switch value.Kind() {
-	case reflect.Slice, reflect.Array:
-		return listSchema(value, seen)
-	case reflect.Map:
-		return mapSchema(value, seen)
-	}
-
-	return structSchema(value, seen)
-}
-
-// listSchema is an array of the schema of its elements; []byte is base64 text, as encoding/json writes it.
-func listSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if value.Type().Elem().Kind() == reflect.Uint8 {
-		return JSON{"type": "string", "contentEncoding": "base64"}, true
-	}
-
-	element := reflect.Zero(value.Type().Elem())
-
-	if value.Len() > 0 {
-		element = value.Index(0)
-	}
-
-	elements, ok := valueSchema(element, seen)
-
-	return JSON{"type": "array", "items": elements}, ok
-}
-
-// mapSchema is an object: the schema of each key of the value for a map of any value, such as orbel.JSON, else the
-// schema of its values.
-func mapSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if value.Type().Elem().Kind() == reflect.Interface {
-		return propertiesSchema(value, seen)
-	}
-
-	values, ok := valueSchema(reflect.Zero(value.Type().Elem()), seen)
-
-	return JSON{"type": "object", "additionalProperties": values}, ok
-}
-
-// propertiesSchema is an object with a property for each key of a map of any value.
-func propertiesSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	properties := JSON{}
-	keys := value.MapKeys()
-	ok := true
-
-	for i := 0; i < len(keys) && ok; i++ {
-		ok = addProperty(properties, fmt.Sprint(keys[i].Interface()), value.MapIndex(keys[i]), seen)
-	}
-
-	return JSON{"type": "object", "properties": properties}, ok
-}
-
-// addProperty sets the schema of a value as a property, and tells whether JSON can hold it.
-func addProperty(properties JSON, name string, value reflect.Value, seen map[reflect.Type]bool) bool {
-	schema, ok := valueSchema(value, seen)
-	properties[name] = schema
-
-	return ok
-}
-
-// structSchema is an object with a property for each field encoding/json writes, required unless it is omitted
-// when empty; the fields of an embedded struct without a json name are its own, as encoding/json flattens them.
-// It is false for a kind that is not a struct.
-func structSchema(value reflect.Value, seen map[reflect.Type]bool) (JSON, bool) {
-	if value.Kind() != reflect.Struct {
-		return nil, false
-	}
-
-	seen[value.Type()] = true
-	defer delete(seen, value.Type())
-
-	object := objectSchema{properties: JSON{}}
-	ok := object.addFields(value, seen)
-
-	return object.schema(), ok
-}
-
-// objectSchema gathers the properties of a struct and those that are always present.
-type objectSchema struct {
-	properties JSON
-	required   []string
-}
-
-// schema is the object with its properties, and those that are required.
-func (o *objectSchema) schema() JSON {
-	schema := JSON{"type": "object", "properties": o.properties}
-
-	if len(o.required) > 0 {
-		schema["required"] = o.required
 	}
 
 	return schema
 }
 
-// addFields adds the fields of a struct, and stops at the first that JSON cannot hold.
-func (o *objectSchema) addFields(value reflect.Value, seen map[reflect.Type]bool) bool {
-	ok := true
-
-	for i := 0; i < value.NumField() && ok; i++ {
-		ok = o.addField(value.Type().Field(i), value.Field(i), seen)
+// kindSchema is the schema of a scalar, a list, a map or a struct.
+func (w *schemaWriter) kindSchema(t reflect.Type) JSON {
+	if t.Implements(textMarshalerType) {
+		return JSON{"type": "string"}
 	}
 
-	return ok
+	if scalar, isScalar := scalarTypes[t.Kind()]; isScalar {
+		return JSON{"type": scalar}
+	}
+
+	return w.compositeSchema(t)
 }
 
-// addField adds a field, the fields of an embedded struct, or nothing for a field that JSON skips.
-func (o *objectSchema) addField(field reflect.StructField, value reflect.Value, seen map[reflect.Type]bool) bool {
-	if isEmbedded(field, value) {
-		return o.addFields(value, seen)
+// compositeSchema is the schema of a list, a map or a struct; JSON cannot encode another kind.
+func (w *schemaWriter) compositeSchema(t reflect.Type) JSON {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array:
+		return w.listSchema(t)
+	case reflect.Map:
+		return JSON{"type": "object", "additionalProperties": w.schema(t.Elem())}
+	case reflect.Struct:
+		return w.structSchema(t)
 	}
 
-	name := validation.JSONName(field)
-	if name == "" {
-		return true
-	}
+	w.err = fmt.Errorf("the answer holds a %s, which JSON cannot encode", t)
 
-	o.required = append(o.required, requiredName(field, name)...)
-
-	return addProperty(o.properties, name, value, seen)
+	return JSON{}
 }
 
-// isEmbedded tells whether JSON flattens the field: an embedded struct without a json name.
-func isEmbedded(field reflect.StructField, value reflect.Value) bool {
-	return field.Anonymous && field.Tag.Get("json") == "" && value.Kind() == reflect.Struct
+// listSchema is an array of the schema of its elements; []byte is base64 text, as encoding/json writes it.
+func (w *schemaWriter) listSchema(t reflect.Type) JSON {
+	if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
+		return JSON{"type": "string", "contentEncoding": "base64"}
+	}
+
+	return JSON{"type": "array", "items": w.schema(t.Elem())}
+}
+
+// structSchema is an object with a property for each field encoding/json writes, required unless it is omitted when
+// empty.
+func (w *schemaWriter) structSchema(t reflect.Type) JSON {
+	w.inside = append(w.inside, t)
+	defer func() { w.inside = w.inside[:len(w.inside)-1] }()
+
+	properties, required := JSON{}, []string(nil)
+
+	for _, field := range validation.Fields(t) {
+		if name := validation.JSONName(field); name != "" {
+			properties[name] = w.schema(field.Type)
+			required = append(required, requiredName(field, name)...)
+		}
+	}
+
+	schema := JSON{"type": "object", "properties": properties}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+
+	return schema
 }
 
 // requiredName is the name of a field that JSON always writes, none for a field omitted when empty.

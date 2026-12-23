@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,7 +23,13 @@ var schemes = map[string]Dialect{"sqlite": SQLite, "postgres": Postgres, "postgr
 // drivers gives the database/sql driver of each dialect.
 var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysql"}
 
-// Open connects to the database of a URL, as DATABASE_URL gives it, and returns it with its dialect:
+// DB is a database with its dialect.
+type DB struct {
+	*sql.DB
+	Dialect Dialect
+}
+
+// Open connects to the database of a URL, as DATABASE_URL gives it:
 //
 //	sqlite:storage/database.sqlite
 //	postgres://user:password@localhost:5432/shop?sslmode=disable
@@ -28,28 +37,50 @@ var drivers = map[Dialect]string{SQLite: "sqlite", Postgres: "pgx", MySQL: "mysq
 //
 // It checks that the database answers, so that a wrong URL or a database that is down stops the API when it starts.
 // On MySQL a query runs one statement: a query built from user input by mistake can never stack a second one.
-func Open(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+// On SQLite the foreign keys are on, the journal is a WAL, so that a read never waits for a write, and a write waits up
+// to 5 seconds for the lock of another writer, unless the URL sets those pragmas:
+// sqlite:shop.sqlite?_pragma=foreign_keys(0) turns the keys off. A transaction takes the lock of the writers as it
+// begins.
+func Open(ctx context.Context, databaseURL string) (*DB, error) {
 	return open(ctx, databaseURL, false)
 }
 
 // OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
 // does. Close it once the migrations are applied.
-func OpenForMigrations(ctx context.Context, databaseURL string) (*sql.DB, Dialect, error) {
+func OpenForMigrations(ctx context.Context, databaseURL string) (*DB, error) {
 	return open(ctx, databaseURL, true)
 }
 
-func open(ctx context.Context, databaseURL string, statements bool) (*sql.DB, Dialect, error) {
+func open(ctx context.Context, databaseURL string, statements bool) (*DB, error) {
 	address, dialect, err := parseURL(databaseURL)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
+	}
+
+	if err := makeFolder(address, dialect); err != nil {
+		return nil, err
 	}
 
 	db, err := connect(ctx, drivers[dialect], source(address, dialect, statements))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	return db, dialect, nil
+	return &DB{DB: db, Dialect: dialect}, nil
+}
+
+// makeFolder makes the folder of a SQLite file, storage/ in a new clone, which SQLite does not.
+func makeFolder(address *url.URL, dialect Dialect) error {
+	if dialect != SQLite {
+		return nil
+	}
+
+	return os.MkdirAll(filepath.Dir(sqlitePath(address)), 0o750)
+}
+
+// sqlitePath is the path of the file of a SQLite URL.
+func sqlitePath(address *url.URL) string {
+	return strings.TrimPrefix(address.Opaque+address.Path, "//")
 }
 
 // errNotURL leaves out the error of net/url, which quotes the URL and its password.
@@ -71,6 +102,13 @@ func parseURL(databaseURL string) (*url.URL, Dialect, error) {
 	}
 
 	return address, dialect, nil
+}
+
+// DialectOf is the dialect of a DATABASE_URL, read without connecting to the database.
+func DialectOf(databaseURL string) (Dialect, error) {
+	_, dialect, err := parseURL(databaseURL)
+
+	return dialect, err
 }
 
 // connect opens the data source with the driver, and checks that the database answers.
@@ -100,16 +138,46 @@ func source(address *url.URL, dialect Dialect, statements bool) string {
 	return sqliteSource(address)
 }
 
-// sqliteSource is the file of the database, waiting up to 5 seconds for the lock of another writer rather than
-// failing at once with SQLITE_BUSY: concurrent requests write one after the other.
-func sqliteSource(address *url.URL) string {
-	query := address.RawQuery
+// sqliteDefaults are the pragmas of a SQLite connection unless DATABASE_URL sets them: wait up to 5 seconds for the
+// lock of another writer rather than fail at once with SQLITE_BUSY, read while another writes, and enforce the foreign
+// keys, which SQLite leaves off. sqlite:shop.sqlite?_pragma=foreign_keys(0) turns them off.
+var sqliteDefaults = []string{"busy_timeout(5000)", "foreign_keys(1)", "journal_mode(WAL)"}
 
-	if !address.Query().Has("_pragma") {
-		query = strings.TrimPrefix(query+"&_pragma=busy_timeout(5000)", "&")
+// sqliteSettings are the settings of the driver: a transaction takes the lock of the writers as it begins, so that what
+// it reads is still true when it writes, and a date is written as SQLite reads it.
+const sqliteSettings = "&_txlock=immediate&_time_format=sqlite"
+
+// sqliteSource is the file of the database, with the pragmas of DATABASE_URL and the defaults it does not set.
+func sqliteSource(address *url.URL) string {
+	query, set := address.RawQuery, address.Query()["_pragma"]
+
+	for _, pragma := range sqliteDefaults {
+		query = withPragma(query, set, pragma)
 	}
 
-	return strings.TrimPrefix(address.Opaque+address.Path, "//") + "?" + query
+	return sqlitePath(address) + "?" + query + sqliteSettings
+}
+
+// withPragma adds the pragma to the query, unless the pragmas of the URL already set it.
+func withPragma(query string, set []string, pragma string) string {
+	if slices.ContainsFunc(set, func(given string) bool { return pragmaName(given) == pragmaName(pragma) }) {
+		return query
+	}
+
+	return strings.TrimPrefix(query+"&_pragma="+pragma, "&")
+}
+
+// pragmaName is the name of a pragma of the URL that sets a value: foreign_keys of foreign_keys(1), of FOREIGN_KEYS = 1
+// or of main.foreign_keys(0). A pragma that only reads, foreign_keys, sets nothing: its name is "".
+func pragmaName(pragma string) string {
+	end := strings.IndexAny(pragma, "(=")
+	if end < 0 {
+		return ""
+	}
+
+	name := pragma[:end]
+
+	return strings.ToLower(strings.TrimSpace(name[strings.LastIndexByte(name, '.')+1:]))
 }
 
 // mysqlSource is user:password@tcp(host:3306)/name?parseTime=true, with the query of the URL.

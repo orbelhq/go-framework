@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	orbel "github.com/orbelhq/go-framework"
-	"github.com/orbelhq/go-framework/internal/mcp"
+	orbel "github.com/orbelhq/go-framework/v2"
+	"github.com/orbelhq/go-framework/v2/internal/mcp"
 )
 
 // runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.
@@ -37,7 +37,7 @@ func (c *cli) answer(response *mcp.Response) error {
 	return c.encode(response)
 }
 
-// consoleTools runs commands of the console as tools, with -json.
+// consoleTools runs commands of the console as tools, with --json.
 type consoleTools struct {
 	console *cli
 }
@@ -71,8 +71,8 @@ func (t consoleTools) Call(ctx context.Context, name string, _ map[string]any) (
 
 	var out bytes.Buffer
 
-	tool := newCLI(append(strings.Fields(name), "-json"), t.console.runner)
-	tool.app, tool.build, tool.out, tool.errs = t.console.app, t.console.build, &out, io.Discard
+	tool := newCLI(t.console.declare, append(strings.Fields(name), "--json"))
+	tool.runner, tool.out, tool.errs = t.console.runner, &out, io.Discard
 	code := tool.run(ctx)
 
 	return mcp.Text(strings.TrimSpace(out.String()), code != 0), nil

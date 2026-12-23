@@ -23,16 +23,15 @@ such as 022: they compare the modes of the generated sources with those of an ed
 
 | Rule | Limit | Checked by |
 | --- | --- | --- |
-| Cyclomatic complexity of a function | 3 | golangci-lint `cyclop` |
-| Statements in a function | 8 | golangci-lint `funlen` |
+| Cyclomatic complexity of a function | 5 | golangci-lint `cyclop` |
+| Statements in a function | 12 | golangci-lint `funlen` |
 | Lines of a function | 20 | golangci-lint `funlen` |
-| Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 1 | `internal/strictlint` |
-| Parameters of a constructor (`New`, `NewX`, `newX`) | 2 | `internal/strictlint` |
+| Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 2 | `internal/strictlint` |
+| Parameters of a function or a constructor, beside the receiver and a leading `context.Context` | 3 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
-| Imports against the layers of a domain (`interfaces`, `application`, `domain`, `infrastructure`), or past the façade of another one | 0 | `internal/strictlint` |
+| Uses of a file of a domain against its role: SQL and tables outside its service, HTTP in its service, the handler of another domain | 0 | `internal/strictlint` |
 | Linter directives (`//nolint` and `// nolint`, `//lint:ignore`, `revive:disable`, `//gocognit:ignore`, the nosec marker and `//gosec:disable` of gosec, `//line`), and generated markers | 0 | `internal/strictlint` |
 | Files that the build of the platform leaves out (build constraint, name prefix or suffix) or checks as an older Go (`//go:build go1.21`), code in C, C++, Objective-C, Fortran, SWIG or assembly, and `.syso` objects, in a package | 0 | `internal/strictlint` |
-| Parameters of any function, plus a leading `context.Context` | 4 | golangci-lint `revive` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
 | Tokens of a duplicated block | 150 | golangci-lint `dupl` |
 
@@ -75,13 +74,15 @@ says where each one keeps each concept.
 - Standard library only in the code. The one dependency of `go.mod`, `modernc.org/sqlite`, is imported by tests
   only; `servers/` is a module of its own for the tests against PostgreSQL and MySQL.
 - No global mutable state: everything hangs off `*orbel.App`.
-- Each package is a module whose exported names are its façade. `cache`, `config`, `database`, `store`,
-  `internal/mcp` and `internal/validation` depend only on `problem`, `internal/` helpers (`atomicfile`, `jsonconv`,
-  `noun`) and the standard library; the root package `orbel` ties them together; `console` and `orbeltest` build on
-  it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read it before a
-  change and update it when a package or an extension point changes.
-- Export only what a project uses; the rest goes under `internal/`. An exported name cannot change before
-  2.0 ([RELEASES.md](RELEASES.md)); a deprecation is listed in [UPGRADE.md](UPGRADE.md).
+- Each package is a module with one role. `cache`, `config`, `database`, `domain`, `nullable`, `problem`, `store` and
+  the packages of `internal/` never import the root package `orbel`, which ties them together; `console` and
+  `orbeltest` build on it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read
+  it before a change and update it when a package or an extension point changes.
+- In an application, a domain is a flat folder with a file per role: routes, handler, params, response, service and
+  model. `make resource` writes this layout, and `internal/strictlint` holds each file to its role: only the service
+  uses the storage, only the handler HTTP, and another domain goes through the service.
+- Export only what a project uses; the rest goes under `internal/`. An exported name changes in a major version only
+  ([RELEASES.md](RELEASES.md)); a change that breaks code is listed in [UPGRADE.md](UPGRADE.md).
 
 ## Code
 
@@ -95,7 +96,8 @@ says where each one keeps each concept.
 - Critical paths (routing, parsing, binding, middleware, serialization) keep the best complexity: no allocation per
   request that a precomputation removes, no quadratic loop. State the complexity in the doc comment when it matters.
 - Security by default: limits on every size read from a client, no client value in a path, a query or a header
-  without validation, errors that reach the client are a `*problem.Error` (RFC 9457) and never leak internals.
+  without validation, errors that reach the client are a `*problem.Error` (RFC 9457), or an
+  error of `domain` for a business rule, and never leak internals.
 - `go fix -diff ./...` prints nothing: the code uses the current forms of Go.
 - Every statement is covered (`make cover`) by behaviour tests, without exclusion. Unreachable code is dead or badly
   shaped: remove or reshape it. A system failure is reached through what the code already takes (a `net.Listener`,

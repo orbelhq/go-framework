@@ -4,7 +4,7 @@
 package servers_test
 
 import (
-	"database/sql"
+	"context"
 	"errors"
 	"math"
 	"os"
@@ -14,9 +14,10 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/orbelhq/go-framework/database"
-	"github.com/orbelhq/go-framework/nullable"
-	"github.com/orbelhq/go-framework/store"
+	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v2/domain"
+	"github.com/orbelhq/go-framework/v2/nullable"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // createProducts is the table of the tests on each server, with a UNIQUE name.
@@ -37,7 +38,7 @@ var createReviews = map[string]string{
 
 type Product struct {
 	ID     int      `json:"id"`
-	Name   string   `json:"name"`
+	Name   string   `json:"name" store:"unique"`
 	Online bool     `json:"online"`
 	Tags   []string `json:"tags"`
 	Seat   *string  `json:"seat"`
@@ -70,7 +71,7 @@ type changeProduct struct {
 }
 
 // server opens DATABASE_URL with the tables of a previous run dropped, or skips the test without it.
-func server(t *testing.T) (*sql.DB, database.Dialect) {
+func server(t *testing.T) *database.DB {
 	t.Helper()
 
 	address := os.Getenv("DATABASE_URL")
@@ -78,28 +79,28 @@ func server(t *testing.T) (*sql.DB, database.Dialect) {
 		t.Skip("DATABASE_URL names no PostgreSQL or MySQL server")
 	}
 
-	db, dialect := openServer(t, address)
+	db := openServer(t, address)
 	dropTables(t, db)
 
-	return db, dialect
+	return db
 }
 
 // openServer opens the database server at the address, until the end of the test.
-func openServer(t *testing.T, address string) (*sql.DB, database.Dialect) {
+func openServer(t *testing.T, address string) *database.DB {
 	t.Helper()
 
-	db, dialect, err := database.OpenForMigrations(t.Context(), address)
+	db, err := database.OpenForMigrations(t.Context(), address)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Cleanup(func() { _ = db.Close() })
 
-	return db, dialect
+	return db
 }
 
 // dropTables drops the tables that a previous run left.
-func dropTables(t *testing.T, db *sql.DB) {
+func dropTables(t *testing.T, db *database.DB) {
 	t.Helper()
 
 	var errs []error
@@ -124,16 +125,16 @@ func productTable(t *testing.T) *store.Table[Product] {
 func serverStorage(t *testing.T) *store.Storage {
 	t.Helper()
 
-	db, dialect := server(t)
+	db := server(t)
 	dir := migrations(t, map[string]string{
-		"0001_items.sql": createProducts[dialect.Name()], "0002_reviews.sql": createReviews[dialect.Name()],
+		"0001_items.sql": createProducts[db.Dialect.Name()], "0002_reviews.sql": createReviews[db.Dialect.Name()],
 	})
 
-	if _, err := database.Migrate(t.Context(), db, dialect, dir); err != nil {
+	if _, err := database.Migrate(t.Context(), db, dir); err != nil {
 		t.Fatal(err)
 	}
 
-	return store.NewSQLStorage(db, dialect)
+	return store.New(db)
 }
 
 // createAll creates the products, and stops the test on an error.
@@ -181,28 +182,35 @@ func TestTheStoreClearsANullableColumn(t *testing.T) {
 	}
 }
 
-func TestTheStoreAnswersAConflictOnAUniqueColumn(t *testing.T) {
+func TestATakenValueNamesItsField(t *testing.T) {
 	products := productTable(t)
 	createAll(t, products, newProduct{Name: "Jazz"}, newProduct{Name: "Blues"})
 	_, createErr := products.Create(t.Context(), newProduct{Name: "Jazz"})
 	_, updateErr := products.Update(t.Context(), 2, changeProduct{Name: new("Jazz")})
 
-	if !errors.Is(createErr, store.ErrConflict) || !errors.Is(updateErr, store.ErrConflict) {
-		t.Errorf("Create, Update to a taken name = %v, %v, want ErrConflict", createErr, updateErr)
+	for _, err := range []error{createErr, updateErr} {
+		if taken, ok := errors.AsType[*domain.TakenError](err); !ok || taken.Field != "name" {
+			t.Errorf("a taken name = %v, want the taken field", err)
+		}
 	}
 }
 
-func TestTheStoreAnswersAConflictOnADeleteThatAForeignKeyRefuses(t *testing.T) {
-	storage := serverStorage(t)
-	products := store.NewTable[Product](storage)
-	createAll(t, products, newProduct{Name: "Jazz"})
+func TestOfTwoCreationsOfAUniqueValueAtOnceOneNamesItsField(t *testing.T) {
+	products := productTable(t)
+	errs := atOnce(func() error {
+		_, err := products.Create(context.WithoutCancel(t.Context()), newProduct{Name: "Jazz"})
 
-	if _, err := store.NewTable[Review](storage).Create(t.Context(), Review{ProductID: 1}); err != nil {
-		t.Fatal(err)
-	}
+		return err
+	})
 
-	if err := products.Delete(t.Context(), 1); !errors.Is(err, store.ErrConflict) {
-		t.Errorf("Delete of a reviewed product = %v, want ErrConflict", err)
+	taken := slices.DeleteFunc(errs, func(err error) bool {
+		_, ok := errors.AsType[*domain.TakenError](err)
+
+		return !ok
+	})
+
+	if len(taken) != cap(errs)-1 {
+		t.Errorf("%d of %d creations named the taken field, want all but one", len(taken), cap(errs))
 	}
 }
 

@@ -8,8 +8,7 @@ import "encoding/json"
 //
 //	Seat nullable.Value[string] `json:"seat,omitzero"`
 //
-// {"seat": "A1"} sets the seat, {"seat": null} clears it, and {} keeps it. Its rule is nullable, with the rule of
-// its type.
+// {"seat": "A1"} sets the seat, {"seat": null} clears it, and {} keeps it.
 type Value[T any] struct {
 	// Value is the value sent, nil for null.
 	Value *T
@@ -27,4 +26,9 @@ func (v *Value[T]) UnmarshalJSON(content []byte) error {
 	v.Set = true
 
 	return json.Unmarshal(content, &v.Value)
+}
+
+// Pointer is the value, nil for null, for the table that stores it.
+func (v Value[T]) Pointer() any {
+	return v.Value
 }

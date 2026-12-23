@@ -1,9 +1,6 @@
 package store
 
-import (
-	"context"
-	"maps"
-)
+import "maps"
 
 // Seeder fills tables with fake rows, for orbel db seed.
 type Seeder struct {
@@ -17,39 +14,31 @@ func NewSeeder(storage *Storage) *Seeder {
 	return &Seeder{storage: storage, fake: &Fake{}, counts: map[string]int{}}
 }
 
-// Table inserts count rows in the table, each made by row from the fake values and its number, from 1. A row is a
-// struct read through its json tags, such as the CreateParams of the domain:
-//
-//	return seed.Table(ctx, "users", 20, func(fake *store.Fake, n int) any {
-//		return users.CreateParams{Name: fake.Name(), Email: fake.Email()}
-//	})
-//
-// It stops at the first row it cannot insert.
-func (s *Seeder) Table(ctx context.Context, name string, count int, row func(fake *Fake, n int) any) error {
-	table := s.storage.open(name)
-
-	var err error
-
-	for n := 1; n <= count && err == nil; n++ {
-		err = s.insert(ctx, table, name, row(s.fake, n))
-	}
-
-	return err
+// Storage is the storage that the seeds fill, for the services that create their rows.
+func (s *Seeder) Storage() *Storage {
+	return s.storage
 }
 
-// insert stores the values of a struct as a new row of the table, and counts it.
-func (s *Seeder) insert(ctx context.Context, table rowTable, name string, values any) error {
-	row, err := rowOf(values)
+// Add creates count rows of a table through the service of their domain, whose rules hold for them too. Each is made
+// from the fake values and its number, from 1:
+//
+//	service := users.NewService(seeder.Storage())
+//
+//	return seeder.Add("users", 20, func(fake *store.Fake, n int) error {
+//		_, err := service.Create(ctx, users.CreateParams{Name: fake.Name(), Email: fake.Email()})
+//
+//		return err
+//	})
+//
+// The name of the table is that of its count. Add stops at the first row that is refused.
+func (s *Seeder) Add(name string, count int, create func(fake *Fake, n int) error) error {
+	for n := 1; n <= count; n++ {
+		if err := create(s.fake, n); err != nil {
+			return err
+		}
 
-	if err != nil {
-		return err
+		s.counts[name]++
 	}
-
-	if _, err := table.Insert(ctx, row); err != nil {
-		return err
-	}
-
-	s.counts[name]++
 
 	return nil
 }

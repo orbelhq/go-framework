@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	orbel "github.com/orbelhq/go-framework"
+	orbel "github.com/orbelhq/go-framework/v2"
 )
 
 // about is the result of orbel about.
@@ -37,9 +37,11 @@ func (a about) text() string {
 }
 
 func runAbout(_ context.Context, c *cli) (result, error) {
+	cfg := c.app.Config()
+
 	return about{
-		Orbel: orbel.Version, Go: runtime.Version(), Environment: c.app.Config().Environment,
-		Debug: c.app.Config().Debug, Database: databaseName(c.app),
+		Orbel: orbel.Version, Go: runtime.Version(), Environment: cfg.Environment,
+		Debug: cfg.Debug, Database: c.app.DB().Dialect.Name(),
 		Routes: len(slices.Collect(c.app.Routes())),
 	}, nil
 }
@@ -51,7 +53,7 @@ type seeded struct {
 
 func (s seeded) text() string {
 	if len(s.Seeded) == 0 {
-		return lines("Nothing to seed: add a seed with app.AddSeeds(...) in routes/api.go.")
+		return lines("Nothing to seed: add a seed with app.Seeds(...) in routes/api.go.")
 	}
 
 	var counts []string
@@ -84,23 +86,4 @@ func runDown(ctx context.Context, c *cli) (result, error) {
 
 func runLogs(ctx context.Context, c *cli) (result, error) {
 	return c.stream(exec.CommandContext(ctx, "docker", "compose", "logs", "--follow"))
-}
-
-// databaseName is the dialect of the database of the API, or none without one.
-func databaseName(app *orbel.App) string {
-	if dialect := app.Dialect(); dialect != nil {
-		return dialect.Name()
-	}
-
-	return "none"
-}
-
-// taken is the first of the files that the project has already, "" when it has none.
-func (p project) taken(files ...string) string {
-	index := slices.IndexFunc(files, p.exists)
-	if index < 0 {
-		return ""
-	}
-
-	return files[index]
 }

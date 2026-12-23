@@ -5,14 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/orbelhq/go-framework/internal/noun"
-	"github.com/orbelhq/go-framework/problem"
+	"github.com/orbelhq/go-framework/v2/problem"
 )
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the
@@ -27,64 +25,32 @@ type RateCounter interface {
 	Hit(ctx context.Context, key string, window time.Duration) (int, error)
 }
 
-// Throttle limits each client, by IP address, to a number of requests per window: app.Use(app.Throttle("api", 60,
-// time.Minute)), or on one route: orbel.Post(r, "/login", auth.Login).Use(app.Throttle("login", 5, time.Minute)). The
-// name keys the counts of this Throttle, apart from the others, in the counter that instances of the API share: keep it
-// when the code moves. Behind a load balancer, TRUSTED_PROXIES names it, so that each client is counted by its own
-// address from X-Forwarded-For; an IPv6 client is counted by its /64 network. Beyond the limit, the API answers 429
-// with Retry-After. Every response carries the RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The
-// requests are counted by Config.RateCounter, or in memory when it is nil; when the counter fails, the request answers
-// 500 and the error is logged. A request is counted once by a Throttle, also when it runs through it twice: a tool call
-// of POST /mcp, with its /mcp request, or a route under a version or a group of the same Throttle. Declared again
-// with the same limits, a name is the same Throttle: the routes of a domain that two versions share count one total
-// per client; give each version its own name for counts apart. Throttle panics on a name that is not snake_case, on
-// fewer than one request, on a window that is not a whole number of seconds and on a name declared again with other
-// limits.
-func (a *App) Throttle(name string, requests int, window time.Duration) Middleware {
-	checkThrottle(name, requests, window)
+// Throttle limits each client, by IP address, to a number of requests per window: app.Use(app.Throttle(60,
+// time.Minute)), or on one route: orbel.Post("/sessions", sessions.Create).Use(app.Throttle(5, time.Minute)). Each
+// Throttle has its own count: give one value to several routes for one count among them. Behind a load balancer,
+// TRUSTED_PROXIES names it, so that each client is counted by its own address from X-Forwarded-For; an IPv6 client is
+// counted by its /64 network. Beyond the limit, the API answers 429 with Retry-After. Every response carries the
+// RateLimit-Limit, RateLimit-Remaining and RateLimit-Reset headers. The requests are counted by Config.RateCounter, or
+// in memory when it is nil; when the counter fails, the request answers 500 and the error is logged. A request is
+// counted once by a Throttle, also when it runs through it twice. Fewer than one request, or a window that is not a
+// whole number of seconds, stops the start.
+func (a *App) Throttle(requests int, window time.Duration) Middleware {
+	a.mustDeclare("Throttle")
 
-	return a.limiterOf(name, requests, window).middleware
-}
+	if requests < 1 || window < time.Second || window%time.Second != 0 {
+		a.refuse("a throttle allows 1 request or more in whole seconds, not %d in %v", requests, window)
 
-// limiterOf is the limiter of the name, created at its first declaration.
-func (a *App) limiterOf(name string, requests int, window time.Duration) *limiter {
-	if declared, ok := a.throttles[name]; ok {
-		declared.requireLimits(name, requests, window)
-
-		return declared
+		window = time.Second
 	}
 
-	prefix := "throttle." + name + "."
-	a.throttles[name] = &limiter{
+	// The number of the Throttle keys its counts in the counter that instances of the API share.
+	a.throttles++
+	prefix := "throttle." + strconv.Itoa(a.throttles) + "."
+	limits := &limiter{
 		app: a, requests: requests, window: window, prefix: prefix, counter: counterOr(a.config.RateCounter, prefix),
 	}
 
-	return a.throttles[name]
-}
-
-// throttleCheck is a check of the arguments of Throttle and the message of its failure.
-type throttleCheck struct {
-	failed  bool
-	message string
-}
-
-// checkThrottle panics on the first wrong argument of Throttle.
-func checkThrottle(name string, requests int, window time.Duration) {
-	checks := []throttleCheck{
-		{!noun.IsSnake(name), fmt.Sprintf("the throttle name %q is not snake_case", name)},
-		{requests < 1, fmt.Sprintf("the throttle %q allows %d requests, fewer than one", name, requests)},
-		{!wholeSeconds(window), fmt.Sprintf("the window of the throttle %q, %v, is not a whole number of seconds",
-			name, window)},
-	}
-
-	if i := slices.IndexFunc(checks, func(check throttleCheck) bool { return check.failed }); i >= 0 {
-		panic("orbel: " + checks[i].message)
-	}
-}
-
-// wholeSeconds tells whether the window is one second or more, in whole seconds.
-func wholeSeconds(window time.Duration) bool {
-	return window >= time.Second && window%time.Second == 0
+	return limits.middleware
 }
 
 // counterOr is the counter, or one in memory for the keys of this prefix when it is nil.
@@ -104,14 +70,6 @@ type limiter struct {
 	requests int
 	window   time.Duration
 	counter  RateCounter
-}
-
-// requireLimits panics when the limits differ from those the throttle was declared with.
-func (l *limiter) requireLimits(name string, requests int, window time.Duration) {
-	if l.requests != requests || l.window != window {
-		panic(fmt.Sprintf("orbel: the throttle %q is declared twice with other limits: %d per %v, then %d per %v",
-			name, l.requests, l.window, requests, window))
-	}
 }
 
 // middleware counts each client request once: it marks the request it counted, so that the request goes through
@@ -144,7 +102,9 @@ func (l *limiter) admit(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	reset := l.reset()
-	setRateLimit(w.Header(), l.requests, count, reset)
+	w.Header().Set("RateLimit-Limit", strconv.Itoa(l.requests))
+	w.Header().Set("RateLimit-Remaining", strconv.Itoa(max(l.requests-count, 0)))
+	w.Header().Set("RateLimit-Reset", reset)
 
 	if count > l.requests {
 		return l.refuse(w, r, problem.New(http.StatusTooManyRequests, "Retry in "+reset+" seconds.").
@@ -240,12 +200,6 @@ func networkOf(client string) string {
 	address, _ := netip.ParseAddr(client)
 
 	return netip.PrefixFrom(address, 16).Masked().String()
-}
-
-func setRateLimit(header http.Header, requests, count int, reset string) {
-	header.Set("RateLimit-Limit", strconv.Itoa(requests))
-	header.Set("RateLimit-Remaining", strconv.Itoa(max(requests-count, 0)))
-	header.Set("RateLimit-Reset", reset)
 }
 
 // clientKey is the key of the client in the counter: its IP address. An IPv6 client is counted by its /64 network,

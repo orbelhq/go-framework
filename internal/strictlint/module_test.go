@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/orbelhq/go-framework/internal/strictlint"
+	"github.com/orbelhq/go-framework/v2/internal/strictlint"
 )
 
 // moduleRoot is the root of the core.

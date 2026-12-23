@@ -62,15 +62,17 @@ func codeCommands() []command {
 	return []command{
 		{name: "ai install", description: "Copy the skills of .ai/skills to .claude/skills and .agents/skills",
 			run: runAIInstall},
-		{name: "make api", description: "Create the domains and routes of an OpenAPI document: make api openapi.json",
+		{name: "make api", description: "Create a domain for each POST /v1/products of an OpenAPI document: " +
+			"make api openapi.json",
 			run: runMakeAPI},
-		{name: "make resource", description: "Create a domain in internal/: make resource Product name:string",
+		{name: "make resource", description: "Create a domain and its table, routed by the last version: " +
+			"make resource Product name:string price:number",
 			run: runMakeResource},
-		{name: "openapi", description: "Print the OpenAPI 3.1 document of the routes, or write it with -output=file",
+		{name: "openapi", description: "Print the OpenAPI 3.1 document of the routes, or write it with --output=file",
 			run: runOpenAPI, flags: outputFlag, tool: true, needsApp: true},
-		{name: "version deprecate", description: "Deprecate an API version: version deprecate -sunset=2027-07-01 1",
+		{name: "version deprecate", description: "Deprecate an API version: version deprecate 1 --sunset=2027-07-01",
 			run: runVersionDeprecate, flags: sunsetFlag},
-		{name: "version new", description: "Start the next API version: copy the last routes/vN.go to routes/vN+1.go",
+		{name: "version new", description: "Start the next API version in routes/api.go, from the last one",
 			run: runVersionNew},
 	}
 }
@@ -80,7 +82,7 @@ func storageCommands() []command {
 	return []command{
 		{name: "cache clear", description: "Delete every entry of the cache (storage/cache)", run: runCacheClear,
 			needsApp: true},
-		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.AddSeeds(...)", run: runSeed,
+		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.Seeds(...)", run: runSeed,
 			needsApp: true},
 		{name: "make migration", description: "Create the next migration of database/migrations: make migration create_posts",
 			run: runMakeMigration},

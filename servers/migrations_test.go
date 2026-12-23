@@ -6,10 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
-	"github.com/orbelhq/go-framework/database"
+	"github.com/orbelhq/go-framework/v2/database"
 )
 
 // migrations writes the files in a new folder, and gives the folder.
@@ -31,29 +33,61 @@ func migrations(t *testing.T, files map[string]string) string {
 }
 
 func TestTheMigrationsApplyOnce(t *testing.T) {
-	db, dialect := server(t)
-	dir := migrations(t, map[string]string{"0001_create_items.sql": createProducts[dialect.Name()]})
-	first, firstErr := database.Migrate(t.Context(), db, dialect, dir)
-	second, secondErr := database.Migrate(t.Context(), db, dialect, dir)
+	db := server(t)
+	dir := migrations(t, map[string]string{"0001_create_items.sql": createProducts[db.Dialect.Name()]})
+	first, firstErr := database.Migrate(t.Context(), db, dir)
+	second, secondErr := database.Migrate(t.Context(), db, dir)
 
 	if got := []any{len(first), firstErr, len(second), secondErr}; !reflect.DeepEqual(got, []any{1, nil, 0, nil}) {
 		t.Errorf("applied, error, then applied, error = %v, want 0001 applied once", got)
 	}
 }
 
-func TestAFailingMigrationIsNotRecorded(t *testing.T) {
-	db, dialect := server(t)
+func TestFourRunsAtOnceApplyEachFileOnce(t *testing.T) {
+	dialect := server(t).Dialect
 	dir := migrations(t, map[string]string{
-		"0001_create_items.sql": createProducts[dialect.Name()],
+		"0001_create_products.sql": createProducts[dialect.Name()],
+		"0002_create_reviews.sql":  createReviews[dialect.Name()],
+	})
+
+	applied, err := migrateAtOnce(t, dir, 4)
+	if want := []string{"0001_create_products.sql", "0002_create_reviews.sql"}; !slices.Equal(applied, want) ||
+		err != nil {
+		t.Errorf("the runs applied %v, with %v, want each file once and no error", applied, err)
+	}
+}
+
+// migrateAtOnce runs MigrateURL on DATABASE_URL that many times at once, and gives the names that they applied, in
+// name order, and their errors.
+func migrateAtOnce(t *testing.T, dir string, count int) ([]string, error) {
+	t.Helper()
+
+	runs := make([][]string, count)
+	errs := make([]error, count)
+
+	var group sync.WaitGroup
+	for i := range runs {
+		group.Go(func() { runs[i], errs[i] = database.MigrateURL(t.Context(), os.Getenv("DATABASE_URL"), dir) })
+	}
+
+	group.Wait()
+
+	return slices.Sorted(slices.Values(slices.Concat(runs...))), errors.Join(errs...)
+}
+
+func TestAFailingMigrationIsNotRecorded(t *testing.T) {
+	db := server(t)
+	dir := migrations(t, map[string]string{
+		"0001_create_items.sql": createProducts[db.Dialect.Name()],
 		"0002_broken.sql":       "CREATE TABLE half_done (id INTEGER);\nINSERT INTO nowhere VALUES (1);\n",
 	})
-	_, migrateErr := database.Migrate(t.Context(), db, dialect, dir)
+	_, migrateErr := database.Migrate(t.Context(), db, dir)
 	status, statusErr := database.Status(t.Context(), db, dir)
 
 	// MySQL commits a CREATE at once, even in a transaction: the error says so. 0001 is applied, 0002 pending.
 	committed := strings.Contains(fmt.Sprint(migrateErr), "MySQL committed")
 	got := []any{migrateErr != nil, committed, statusErr, applied(status)}
-	if want := []any{true, dialect == database.MySQL, nil, []bool{true, false}}; !reflect.DeepEqual(got, want) {
+	if want := []any{true, db.Dialect == database.MySQL, nil, []bool{true, false}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("failed, MySQL committed, Status error, applied = %v, want %v (%v)", got, want, migrateErr)
 	}
 }
