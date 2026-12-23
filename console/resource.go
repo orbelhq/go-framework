@@ -12,11 +12,11 @@ import (
 	"github.com/orbelhq/go-framework/v2/database"
 )
 
-//go:embed stubs/*.tmpl
-var stubFiles embed.FS
+//go:embed templates/*.tmpl
+var templateFiles embed.FS
 
-// stubs are the templates of a domain, named model.go.tmpl, handler.go.tmpl...
-var stubs = template.Must(template.ParseFS(stubFiles, "stubs/*.tmpl"))
+// templates are those of a domain, named model.go.tmpl, handler.go.tmpl...
+var templates = template.Must(template.ParseFS(templateFiles, "templates/*.tmpl"))
 
 // resource is a resource to write: its names, its fields and the version that serves it.
 type resource struct {
@@ -44,7 +44,7 @@ func (r resource) testFile() string {
 	return path.Join("tests", "feature", r.Package, r.Package+"_test.go")
 }
 
-// roles are the stubs of a domain, a file per role; the model is in a file of its own name.
+// roles are the templates of a domain, a file per role; the model is in a file of its own name.
 var roles = []string{"routes", "handler", "params", "response", "service"}
 
 // files are the files of the domain, then its test.
@@ -52,8 +52,8 @@ func (r resource) files() ([]change, error) {
 	paths := r.paths()
 	files := make([]change, len(paths))
 
-	for i, stub := range slices.Concat(roles, []string{"model", "test"}) {
-		files[i] = change{file: paths[i], code: r.render(stub)}
+	for i, role := range slices.Concat(roles, []string{"model", "test"}) {
+		files[i] = change{file: paths[i], code: r.render(role)}
 	}
 
 	return formatted(files)
@@ -70,12 +70,12 @@ func (r resource) paths() []string {
 	return append(paths, path.Join(r.folder(), r.File+".go"), r.testFile())
 }
 
-// render is the code of a stub filled with the resource. The stubs are those of this package, tried by its tests: they
-// fill.
-func (r resource) render(stub string) []byte {
+// render is the code of the template of a role filled with the resource. The templates are those of this package, tried
+// by its tests: they fill.
+func (r resource) render(role string) []byte {
 	var code bytes.Buffer
 
-	_ = stubs.ExecuteTemplate(&code, stub+".go.tmpl", r)
+	_ = templates.ExecuteTemplate(&code, role+".go.tmpl", r)
 
 	return code.Bytes()
 }

@@ -5,6 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `orbel check` refuses a Go package out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`,
+  `internal/` and `tests/`: a folder such as `config/` or `routes/`, or a file at the root of the project.
+- **Breaking:** `orbel check` holds `bootstrap/middleware/`, the technical middlewares of the project, to the role of
+  `bootstrap/`: no storage, and nothing of a domain but its routes or its module.
+
 ## [2.0.0-rc.1] - 2026-12-23
 
 The next major version, 2.0: an application is written another way, simpler, and the same one in every language of

@@ -105,6 +105,11 @@ database, with the migration that it documents.
 
 ### Commands and tests
 
+- `orbel check` refuses a Go package out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`, `internal/` and
+  `tests/`. The code of a `config/` goes to `.env` and `bootstrap/app.go`, that of `routes/` to `bootstrap/routes.go` and to
+  the `routes.go` of each domain, and a file at the root to `cmd/`.
+- A middleware of `bootstrap/middleware/` uses neither the storage nor a domain: one that needs them goes in that domain,
+  on its routes or its group.
 - `orbeltest.New(t, bootstrap.API)` gives each test an empty database with the migrations applied, on the engine of
   `DATABASE_URL`. On PostgreSQL and MySQL, create `app_test` beside `app` once, and call no `t.Parallel()`. A function
   after it changes the configuration: `func(cfg *orbel.Config) { cfg.SessionCookie = true }`.

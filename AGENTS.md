@@ -3,7 +3,7 @@
 The single source of rules for every agent and every human. `CLAUDE.md`, `.github/copilot-instructions.md` and
 `.cursor/rules/project.mdc` only point here.
 
-This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework`, root package `orbel`).
+This is the core of the Orbel framework for Go (module `github.com/orbelhq/go-framework/v2`, root package `orbel`).
 Application code never lives here: it lives in a project started from the skeleton `orbelhq/go`.
 
 ## Verify
@@ -28,8 +28,9 @@ such as 022: they compare the modes of the generated sources with those of an ed
 | Lines of a function | 20 | golangci-lint `funlen` |
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 2 | `internal/strictlint` |
 | Parameters of a function or a constructor, beside the receiver and a leading `context.Context` | 3 | `internal/strictlint` |
-| Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name or a word of one | 0 | `internal/strictlint` |
+| Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name, whatever its case: `OrderItem` says its role | 0 | `internal/strictlint` |
 | Uses of a file of a domain against its role: SQL and tables outside its service, HTTP in its service, the handler of another domain | 0 | `internal/strictlint` |
+| Go packages of the module of a project out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`, `internal/` and `tests/` | 0 | `orbel check` |
 | Linter directives (`//nolint` and `// nolint`, `//lint:ignore`, `revive:disable`, `//gocognit:ignore`, the nosec marker and `//gosec:disable` of gosec, `//line`), and generated markers | 0 | `internal/strictlint` |
 | Files that the build of the platform leaves out (build constraint, name prefix or suffix) or checks as an older Go (`//go:build go1.21`), code in C, C++, Objective-C, Fortran, SWIG or assembly, and `.syso` objects, in a package | 0 | `internal/strictlint` |
 | Lines of a file / characters of a line | 300 / 120 | golangci-lint `revive`, `lll` |
@@ -76,7 +77,7 @@ says where each one keeps each concept.
 - No global mutable state: everything hangs off `*orbel.App`.
 - Each package is a module with one role. `cache`, `config`, `database`, `domain`, `nullable`, `problem`, `store` and
   the packages of `internal/` never import the root package `orbel`, which ties them together; `console` and
-  `orbeltest` build on it. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read
+  `orbeltest` build on it. `graph_test.go` declares what each package uses, and fails on any other import out of the tests. [ARCHITECTURE.md](ARCHITECTURE.md) describes the request flow and the extension points: read
   it before a change and update it when a package or an extension point changes.
 - In an application, a domain is a flat folder with a file per role: routes, handler, params, response, service and
   model. `make resource` writes this layout, and `internal/strictlint` holds each file to its role: only the service
