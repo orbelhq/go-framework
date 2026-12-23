@@ -3,6 +3,28 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## Planned for 3.0
+
+Nothing to change in 2.x: this code keeps working until 3.0. Written this way, it is ready for it:
+
+- **`orbel.Route` becomes an immutable value.** Its methods change the `*Route` in place today; in 3.0 each one returns a
+  changed copy. Keep what they return, as a chain in `orbel.Routes{...}` does already:
+
+  ```go
+  // Works in 2.x only: the result is lost in 3.0.
+  route := orbel.Get("/users", users.List)
+  route.Summary("List the users")
+
+  // Works in both.
+  route := orbel.Get("/users", users.List)
+  route = route.Summary("List the users")
+  ```
+
+- **`database.Dialect` is closed.** It is reserved for the dialects of the core, `database.SQLite`, `database.Postgres` and
+  `database.MySQL`: in 3.0 an unexported method keeps any other type from implementing it, and the upsert that
+  `database.OnConflict` writes becomes a part of it. Do not implement it in a project; receiving one and calling its
+  methods stays as it is.
+
 ## From 2.1 to 2.2
 
 Nothing changes in the API of the framework. A request is read more strictly: of a query key sent twice, the last value

@@ -11,6 +11,9 @@ import (
 
 // Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
 // DATABASE_URL.
+//
+// It is reserved for the dialects of the core, SQLite, Postgres and MySQL: use it, but do not implement it. In 3.0 an
+// unexported method closes it, and it takes in the upsert that OnConflict writes today.
 type Dialect interface {
 	// Name is sqlite, postgres or mysql, the scheme of DATABASE_URL.
 	Name() string
