@@ -24,13 +24,39 @@ func wrap(handler http.Handler, middlewares []Middleware) http.Handler {
 	return handler
 }
 
+// server answers the requests with what the declaration gave: it is made once the declaration ended, and no request
+// changes it.
+type server struct {
+	app *App
+	// access logs each request, then dispatches it.
+	access http.Handler
+	// entries are the entry points of the framework, by path.
+	entries map[string]http.HandlerFunc
+	// handler is the routes inside the middlewares of App.Use.
+	handler http.Handler
+	tree    *node
+}
+
+// newServer is the server of an API whose declaration ended.
+func newServer(app *App) *server {
+	s := &server{app: app, entries: app.builtins(), tree: app.tree}
+	s.handler = wrap(http.HandlerFunc(s.serveRoutes), app.middlewares)
+	s.access = accessLog{logger: app.config.Logger, level: app.config.AccessLogLevel.Level(), next: s.dispatch}
+
+	return s
+}
+
 // ServeHTTP answers a request with an X-Request-Id: the entry points of the framework, such as GET /health, then
 // the middlewares and the route that matches the path and the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.server.ServeHTTP(w, r)
+}
+
+func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = withRequestID(w, r)
 	setDefaultHeaders(w.Header(), r)
-	defer a.recoverPanic(w, r)
-	a.access.ServeHTTP(w, r)
+	defer s.app.recoverPanic(w, r)
+	s.access.ServeHTTP(w, r)
 }
 
 // builtins are the entry points of the framework by path, answered to GET and HEAD before the middlewares and the
@@ -52,20 +78,20 @@ func (a *App) builtins() map[string]http.HandlerFunc {
 
 // dispatch answers a request to a host of the API, and refuses another one: an entry point of the framework, or else
 // the routes inside the middlewares.
-func (a *App) dispatch(w http.ResponseWriter, r *http.Request) {
-	if a.refusesHost(r) {
-		a.serveMisdirected(w, r)
+func (s *server) dispatch(w http.ResponseWriter, r *http.Request) {
+	if s.app.refusesHost(r) {
+		s.app.serveMisdirected(w, r)
 
 		return
 	}
 
-	if entry, isBuiltin := a.entries[barePath(r)]; isBuiltin && isReadMethod(r.Method) {
+	if entry, isBuiltin := s.entries[barePath(r)]; isBuiltin && isReadMethod(r.Method) {
 		entry(w, r)
 
 		return
 	}
 
-	a.handler.ServeHTTP(w, a.canonical(r))
+	s.handler.ServeHTTP(w, s.canonical(r))
 }
 
 // barePath is the path of the request, whose slash at the end counts for nothing.
@@ -75,40 +101,40 @@ func barePath(r *http.Request) string {
 
 // serveRoutes answers with the route of the path and the method. The path comes first: 404 when no route has it, then
 // OPTIONS answers 204 with Allow, and a method that no route of the path takes 405.
-func (a *App) serveRoutes(w http.ResponseWriter, r *http.Request) {
-	if a.servesMCP(r.URL.Path) {
-		a.serveMCP(w, r)
+func (s *server) serveRoutes(w http.ResponseWriter, r *http.Request) {
+	if s.app.servesMCP(r.URL.Path) {
+		s.app.serveMCP(w, r)
 
 		return
 	}
 
 	parts, isPath := splitPath(r.URL.EscapedPath())
-	if end := a.tree.find(parts); isPath && end != nil {
-		a.serveEnd(w, r, end)
+	if end := s.tree.find(parts); isPath && end != nil {
+		s.serveEnd(w, r, end)
 
 		return
 	}
 
-	a.serveMissing(w, r)
+	s.serveMissing(w, r)
 }
 
 // serveMissing answers a request that no route takes: 404, or what a method that is not GET gets from an entry point of
 // the framework, such as POST /health.
-func (a *App) serveMissing(w http.ResponseWriter, r *http.Request) {
-	if a.entries[barePath(r)] != nil {
-		a.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead, http.MethodOptions})
+func (s *server) serveMissing(w http.ResponseWriter, r *http.Request) {
+	if s.entries[barePath(r)] != nil {
+		s.app.refuseMethod(w, r, []string{http.MethodGet, http.MethodHead, http.MethodOptions})
 
 		return
 	}
 
-	a.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
+	s.app.writeError(w, r, problem.New(http.StatusNotFound, fmt.Sprintf("No route matches %q.", r.URL.Path)))
 }
 
 // serveEnd answers a request whose path ends at the node. A method without a route is told the type that the PATCH of
 // the path takes (RFC 5789 §3.1).
-func (a *App) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
+func (s *server) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
 	if route := end.route(r.Method); route != nil {
-		a.versions[route.Version].announce(w.Header())
+		s.app.versions[route.Version].announce(w.Header())
 		route.serve(w, r)
 
 		return
@@ -118,7 +144,7 @@ func (a *App) serveEnd(w http.ResponseWriter, r *http.Request, end *node) {
 		w.Header().Set("Accept-Patch", patch.mediaTypes())
 	}
 
-	a.refuseMethod(w, r, end.allow())
+	s.app.refuseMethod(w, r, end.allow())
 }
 
 // refuseMethod answers a method that a path does not take with those that it does: 204 to OPTIONS, 405 to another.
@@ -212,16 +238,16 @@ func (a *App) showsResource(r *http.Request, route *Route, answer reply) bool {
 		return answer.status == http.StatusOK
 	}
 
-	read := a.readOf(answer.path(r))
+	read := a.server.readOf(answer.path(r))
 
 	return read != nil && read.output.shows(route.output)
 }
 
 // readOf is the GET route of a path, nil without one.
-func (a *App) readOf(path string) *Route {
+func (s *server) readOf(path string) *Route {
 	parts, isPath := splitPath(path)
 
-	end := a.tree.find(parts)
+	end := s.tree.find(parts)
 	if !isPath || !strings.HasPrefix(path, "/") || end == nil {
 		return nil
 	}

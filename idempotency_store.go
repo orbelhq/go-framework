@@ -174,7 +174,7 @@ func (k *idempotencyKeys) take(ctx context.Context, current attempt) (*keptRow, 
 	_, err := k.run(ctx, "DELETE FROM idempotency_keys WHERE id = ? AND expires_at <= ?", current.id, now.Unix())
 	if err == nil {
 		_, err = k.run(ctx, "INSERT INTO idempotency_keys (id, fingerprint, owner, response, expires_at) "+
-			"VALUES (?, ?, ?, '', ?) "+unlessTaken(k.dialect),
+			"VALUES (?, ?, ?, '', ?) "+database.OnConflict(k.dialect, "id"),
 			current.id, current.fingerprint, current.owner, now.Add(lease).Unix())
 	}
 
@@ -183,15 +183,6 @@ func (k *idempotencyKeys) take(ctx context.Context, current attempt) (*keptRow, 
 	}
 
 	return k.row(ctx, current.id)
-}
-
-// unlessTaken is the end of an INSERT that leaves the row that is there.
-func unlessTaken(dialect database.Dialect) string {
-	if dialect == database.MySQL {
-		return "ON DUPLICATE KEY UPDATE id = idempotency_keys.id"
-	}
-
-	return "ON CONFLICT (id) DO NOTHING"
 }
 
 // hold locks the row until the end of the transaction. The time changes, as MySQL counts only the rows that do. It

@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
 	"github.com/orbelhq/go-framework/v2/problem"
 )
 
@@ -39,16 +38,5 @@ func TestAnAPIWithoutTheTableOfTheKeysIsAnError(t *testing.T) {
 
 	if claimErr == nil || takeErr == nil {
 		t.Errorf("claim, take without a table = %v, %v, want errors", claimErr, takeErr)
-	}
-}
-
-func TestEachDatabaseLeavesTheRowOfAnotherAttempt(t *testing.T) {
-	for dialect, expected := range map[database.Dialect]string{
-		database.Postgres: "ON CONFLICT (id) DO NOTHING",
-		database.MySQL:    "ON DUPLICATE KEY UPDATE id = idempotency_keys.id",
-	} {
-		if got := unlessTaken(dialect); got != expected {
-			t.Errorf("%s = %s, want %s", dialect.Name(), got, expected)
-		}
 	}
 }

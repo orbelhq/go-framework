@@ -129,7 +129,7 @@ func (a *App) Run(ctx context.Context) error {
 // serveOn serves the API on the listener until ctx ends or the server fails, then shuts it down.
 func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	ctx, cancel := context.WithCancel(ctx)
-	server := a.server(listener.Addr().String())
+	server := a.httpServer(listener.Addr().String())
 	tasks, failed := a.startTasks(ctx, server.Server, listener)
 	a.config.Logger.InfoContext(ctx, "serving", "name", a.config.Name, "address", "http://"+listener.Addr().String())
 
@@ -189,9 +189,9 @@ type apiServer struct {
 	logger *slog.Logger
 }
 
-// server serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
+// httpServer serves the API with timeouts, so that a slow client cannot hold a connection forever. The context of its
 // requests is cancelled when the server drains, not when ctx ends, so that a shutdown lets them finish.
-func (a *App) server(address string) apiServer {
+func (a *App) httpServer(address string) apiServer {
 	requests, abort := context.WithCancel(context.Background())
 	running := &handlers{next: a}
 

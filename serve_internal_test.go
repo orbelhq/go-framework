@@ -138,7 +138,7 @@ func fileAsFolder(t *testing.T) string {
 func TestTheServerTimesOutAsItsConfigurationSays(t *testing.T) {
 	server := newApp(t, func(cfg *Config) {
 		cfg.Timeouts = Timeouts{ReadHeader: 1, Read: 2, Write: 3, Idle: 4, Shutdown: 5}
-	}).server("api")
+	}).httpServer("api")
 	got := []time.Duration{
 		server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout, server.grace,
 	}
@@ -149,7 +149,7 @@ func TestTheServerTimesOutAsItsConfigurationSays(t *testing.T) {
 }
 
 func TestTheServerTimesOutASlowClient(t *testing.T) {
-	server := newApp(t, func(*Config) {}).server("127.0.0.1:8000")
+	server := newApp(t, func(*Config) {}).httpServer("127.0.0.1:8000")
 	got := []time.Duration{server.ReadHeaderTimeout, server.ReadTimeout, server.WriteTimeout, server.IdleTimeout,
 		server.grace}
 	want := []time.Duration{10 * time.Second, time.Minute, time.Minute, 2 * time.Minute, 10 * time.Second}

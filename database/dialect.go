@@ -1,10 +1,12 @@
 package database
 
 import (
+	"cmp"
 	"errors"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
@@ -43,6 +45,25 @@ var (
 	Postgres Dialect = postgres{}
 	MySQL    Dialect = mysql{}
 )
+
+// OnConflict is the end of an INSERT whose row may be there already, with the same value in a unique column: the
+// assignments change that row, and without any, it stays as it is. The column and the assignments are SQL, written as
+// they are given: never a value of a client.
+//
+//	database.OnConflict(dialect, "id", "count = "+dialect.Placeholder(3))
+func OnConflict(dialect Dialect, column string, assignments ...string) string {
+	changes := strings.Join(assignments, ", ")
+
+	switch {
+	case dialect == MySQL:
+		// MySQL has no DO NOTHING: a column that takes its own value changes nothing.
+		return "ON DUPLICATE KEY UPDATE " + cmp.Or(changes, column+" = "+column)
+	case changes == "":
+		return "ON CONFLICT (" + column + ") DO NOTHING"
+	default:
+		return "ON CONFLICT (" + column + ") DO UPDATE SET " + changes
+	}
+}
 
 type sqlite struct{}
 

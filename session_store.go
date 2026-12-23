@@ -93,20 +93,11 @@ func (d *DatabaseSessions) Set(ctx context.Context, key string, value any, ttl t
 
 // upsert is the statement that writes a row, or replaces it.
 func (d *DatabaseSessions) upsert() string {
-	parameters := make([]any, 5)
-	for i := range parameters {
-		parameters[i] = d.dialect.Placeholder(i + 1)
-	}
+	place := d.dialect.Placeholder
+	replace := database.OnConflict(d.dialect, "id", "content = "+place(4), "expires_at = "+place(5))
 
-	replace := "ON CONFLICT (id) DO UPDATE SET"
-	if d.dialect == database.MySQL {
-		replace = "ON DUPLICATE KEY UPDATE"
-	}
-
-	return fmt.Sprintf(
-		"INSERT INTO sessions (id, content, expires_at) VALUES (%s, %s, %s) "+replace+" content = %s, expires_at = %s",
-		parameters...,
-	)
+	return fmt.Sprintf("INSERT INTO sessions (id, content, expires_at) VALUES (%s, %s, %s) %s",
+		place(1), place(2), place(3), replace)
 }
 
 // Delete removes a key, and tells whether it was there.

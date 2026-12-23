@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `database.OnConflict(dialect, "id", "count = ?")`: the end of an `INSERT` whose row may be there already, in the words of
+  each database, for the statements that a project writes itself.
+
 ### Changed
 
 - `orbel check` no longer counts what only declares: the lines of the `orbel.Routes{...}` that a function returns, unless a
