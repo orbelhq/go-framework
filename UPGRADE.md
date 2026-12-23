@@ -88,6 +88,9 @@ JSON files are no longer a storage: SQLite is the default, in `storage/database.
 - The rule `exists=products` becomes a read in the service, `products.Find(ctx, id)`, which names the refusal.
 - `store.ErrConflict` becomes `*domain.RefusedError` or `*domain.TakenError`, and `*store.NotFoundError`
   `*domain.NotFoundError`.
+- The package `failure` of 1.2 becomes `domain`: `domain.Refused("…")` and `domain.NotFound("…")`, with the same answers.
+- `Table.Lock(ctx, id)` of 1.2, then a write, becomes `Table.Change(ctx, id, rule)`, which holds the row while the rule
+  runs. `Storage.SQLTx(ctx)` becomes `Storage.Connection(ctx)`, the transaction of `ctx` or the database.
 - `Config.WriteLocker` is gone: the database holds the row while a write checks it, whichever instance writes.
 - `database.Open` returns a `*database.DB`, a `*sql.DB` with its `Dialect`.
 
@@ -124,7 +127,8 @@ database, with the migration that it documents.
 
 Update the core in `go.mod` to `v1.2.0` (`go get github.com/orbelhq/go-framework@v1.2.0`). No code has to change,
 unless a handler holds a connection of its own while it calls the store or validates, a layer other than infrastructure
-reaches the storage, or the cache gets a negative `ttl`: see below.
+reaches the storage or returns a `problem`, an input has rules in a list or a map of structs, or the cache gets a
+negative `ttl`: see below.
 
 The API keeps at most 25 connections open to its database, where 1.1 had no limit. Raise it with
 `DATABASE_MAX_CONNECTIONS`, keeping the number times the processes of the API under the `max_connections` of the
@@ -137,6 +141,15 @@ The code of a domain, and the cache, may also have to change:
 - `orbel check` refuses the storage outside the infrastructure layer of a domain. Move to
   `internal/<domain>/infrastructure` the code of the three other layers that imports `database/sql` or `database` or
   that calls `store.NewTable`, and the code of `domain` that imports `store`.
+- `orbel check` refuses the `problem` package outside the interface layer of a domain. In `application`, `domain` and
+  `infrastructure`, replace `problem.New(409, "…")` with `failure.Refused("…")` and `problem.New(404, "…")` with
+  `failure.NotFound("…")`: the responses stay the same. For another status, return an error there and build the
+  `problem.New(status, …)` in the handler of `interfaces`.
+- An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them.
+  Remove those tags, and check these values in the handler.
+- `PATCH {"name": ""}` runs every rule of the field, since 1.1.1: add `min=1` to each required text of `UpdateParams`,
+  for the empty text to be refused.
+- `min` and `max` on an object count its entries, which nothing checked: a request that passed may answer `422`.
 - A negative `ttl` given to the cache stores a value that has already expired: give 0 to keep a value forever.
 
 SQLite now enforces the foreign keys: deleting a row that another row needs answers `409`, and `ON DELETE CASCADE`
@@ -148,6 +161,12 @@ which more rows have no parent row than before it now fails, on a new database t
 `?_pragma=foreign_keys(0)`. A `REFERENCES` to a column that is not a key makes every write to its table fail, and
 every migration: apply the file that repairs it with `?_pragma=foreign_keys(0)` at the end of `DATABASE_URL`, the
 setting that also keeps the keys off for a project that needs them so.
+
+A seed that fails now leaves its table as it was: 1.1 kept the rows before the one that failed. A seed whose rows
+have a field with `unique=<table>` fails when it runs a second time, on JSON storage too: empty the table, or delete
+`storage/data`, before seeding again. A SQLite transaction begins with the write lock of the database, a transaction
+that only reads too, so two transactions wait for each other rather than fail; `?_txlock=deferred` in `DATABASE_URL`
+keeps the behaviour of 1.1, and then `Table.Lock` keeps no row.
 
 `orbel make resource` and `orbel make api` write the test of a new domain in
 `tests/feature/<package>/<package>_test.go`. To give the older domains the same layout, move the tests of

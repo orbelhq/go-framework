@@ -5,7 +5,7 @@
 # directives in Go files.
 set -u
 
-base=${BASE:-origin/main}
+base=${BASE:-origin/2.x}
 status=0
 limits='- cyclop$
 - dupl$
