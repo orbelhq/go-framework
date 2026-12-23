@@ -104,14 +104,15 @@ func copiesTo(target string, names []string) []skillCopy {
 func (p project) copySkills(skills fs.FS, copies []skillCopy) ([]string, error) {
 	files := []string{}
 
-	var err error
+	for _, skill := range copies {
+		files = append(files, skill.file)
 
-	for i := 0; i < len(copies) && err == nil; i++ {
-		files = append(files, copies[i].file)
-		err = p.copySkill(skills, copies[i].name, copies[i].file)
+		if err := p.copySkill(skills, skill.name, skill.file); err != nil {
+			return files, err
+		}
 	}
 
-	return files, err
+	return files, nil
 }
 
 func (p project) copySkill(skills fs.FS, name, file string) error {

@@ -97,6 +97,25 @@ func TestLoadConfigReportsAWrongSetting(t *testing.T) {
 	}
 }
 
+func TestEveryMistakeOfTheConfigurationIsReportedAtOnce(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	names := []string{
+		"PORT", "APP_DEBUG", "LOG_LEVEL", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
+		"SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
+	}
+	for _, name := range names {
+		t.Setenv(name, "wrong")
+	}
+
+	_, err := orbel.LoadConfig(".env")
+	mistakes := strings.Split(fmt.Sprint(err), "\n")
+
+	if !slices.EqualFunc(mistakes, names, strings.Contains) {
+		t.Errorf("LoadConfig() = %q, want a mistake for each of %v", mistakes, names)
+	}
+}
+
 func TestLoadConfigRefusesAFileOutsideTheFolder(t *testing.T) {
 	dir := t.TempDir()
 	linkOutside(t, filepath.Join(dir, ".env"))
@@ -117,6 +136,12 @@ func TestNewReportsAConfigThatCannotWork(t *testing.T) {
 			"orbel: the timeout WRITE_TIMEOUT must not be negative: -1s"},
 		{"a negative pool", func(cfg *orbel.Config) { cfg.DatabaseMaxConnections = -1 },
 			"orbel: DatabaseMaxConnections must be 1 or more, not -1"},
+		{"three mistakes", func(cfg *orbel.Config) {
+			cfg.SessionLifetime, cfg.DatabaseMaxConnections, cfg.Timeouts = 1, -1, orbel.Timeouts{Read: -1, Idle: -1}
+		}, "orbel: SessionLifetime must be 1 second or more, not 1ns\n" +
+			"orbel: DatabaseMaxConnections must be 1 or more, not -1\n" +
+			"orbel: the timeout READ_TIMEOUT must not be negative: -1ns\n" +
+			"orbel: the timeout IDLE_TIMEOUT must not be negative: -1ns"},
 		{"an unknown database", func(cfg *orbel.Config) { cfg.DatabaseURL = "oracle://localhost/shop" },
 			`orbel: DATABASE_URL starts with sqlite:, postgres:// or mysql://, not "oracle:"`},
 	} {

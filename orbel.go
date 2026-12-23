@@ -211,20 +211,23 @@ func (a *App) Seeds(seeds ...Seed) {
 func (a *App) Seed(ctx context.Context) (map[string]int, error) {
 	seeder := store.NewSeeder(a.storage)
 
-	err := a.storage.Transaction(ctx, func(ctx context.Context) error {
-		var err error
-
-		for i := 0; i < len(a.seeds) && err == nil; i++ {
-			err = a.seeds[i](ctx, seeder)
-		}
-
-		return err
-	})
+	err := a.storage.Transaction(ctx, func(ctx context.Context) error { return a.runSeeds(ctx, seeder) })
 	if err != nil {
 		return nil, err
 	}
 
 	return seeder.Counts(), nil
+}
+
+// runSeeds runs the seeds in their order, and stops at the first that fails.
+func (a *App) runSeeds(ctx context.Context, seeder *store.Seeder) error {
+	for _, seed := range a.seeds {
+		if err := seed(ctx, seeder); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // Config returns the configuration of the API, its defaults given.

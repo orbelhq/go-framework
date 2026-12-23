@@ -11,21 +11,18 @@ import (
 // trustedProxies reads TRUSTED_PROXIES, the addresses or ranges of the proxies in front of the API:
 // TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10. Empty, X-Forwarded-For is never read.
 func trustedProxies(value string) ([]netip.Prefix, error) {
-	entries := listEntries(value)
+	var proxies []netip.Prefix
 
-	var (
-		proxies []netip.Prefix
-		err     error
-	)
+	for _, entry := range listEntries(value) {
+		proxy, err := parseProxy(entry)
+		if err != nil {
+			return nil, err
+		}
 
-	for i := 0; i < len(entries) && err == nil; i++ {
-		var proxy netip.Prefix
-
-		proxy, err = parseProxy(entries[i])
 		proxies = append(proxies, proxy)
 	}
 
-	return proxies, err
+	return proxies, nil
 }
 
 // listEntries are the entries of a comma-separated list, trimmed, without the empty ones.
