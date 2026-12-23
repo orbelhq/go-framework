@@ -56,11 +56,11 @@ type Server struct {
 
 // Response is the JSON-RPC answer to a message: its result, or its error. Status is the HTTP status that goes with it.
 type Response struct {
-	JSONRPC string           `json:"jsonrpc"`
-	ID      *json.RawMessage `json:"id"`
-	Result  map[string]any   `json:"result,omitzero"`
-	Error   *Error           `json:"error,omitzero"`
-	Status  int              `json:"-"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  map[string]any  `json:"result,omitzero"`
+	Error   *Error          `json:"error,omitzero"`
+	Status  int             `json:"-"`
 }
 
 // Respond answers one JSON-RPC message, or returns nil for a notification, which has no answer. The header is that of

@@ -3,7 +3,6 @@ package validation
 import (
 	"fmt"
 	"mime/multipart"
-	"net/mail"
 	"net/url"
 	"regexp"
 	"slices"
@@ -13,7 +12,15 @@ import (
 	"unicode/utf8"
 )
 
-var uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var (
+	uuidPattern = regexp.MustCompile(`^(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	// emailPattern is an address that a mail server of the Internet can have: without a name, nor quotes, on a domain
+	// with a dot.
+	emailPattern = regexp.MustCompile("^(?i)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*" +
+		"@([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]([a-z0-9-]*[a-z0-9])?$")
+	// timePattern is a time and its offset: time.Parse takes 2:00:00 and +24:00 too, and a comma before the fraction.
+	timePattern = regexp.MustCompile(`[tT][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?([zZ]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$`)
+)
 
 // kindMessages and formatMessages say what a value of the wrong kind or format must be.
 var (
@@ -31,8 +38,8 @@ var (
 
 // formatChecks tell whether a text is of each format.
 var formatChecks = map[Format]func(value string) bool{
-	Email: isEmail, URL: isWebURL, UUID: uuidPattern.MatchString,
-	Date: parsesAs(time.DateOnly), DateTime: parsesAs(time.RFC3339Nano),
+	Email: emailPattern.MatchString, URL: isWebURL, UUID: uuidPattern.MatchString,
+	Date: parsesAs(time.DateOnly), DateTime: isDateTime,
 }
 
 // webSchemes are the schemes of a url field.
@@ -211,11 +218,9 @@ func (f Format) Matches(text string) bool {
 	return known && check(text)
 }
 
-// isEmail tells whether the text is an email address alone, without a name.
-func isEmail(value string) bool {
-	address, err := mail.ParseAddress(value)
-
-	return err == nil && address.Address == value
+// isDateTime tells whether the text is a date and a time with its offset (RFC 3339).
+func isDateTime(value string) bool {
+	return timePattern.MatchString(value) && parsesAs(time.RFC3339Nano)(value)
 }
 
 // isWebURL tells whether the text is an absolute http or https URL with a host.

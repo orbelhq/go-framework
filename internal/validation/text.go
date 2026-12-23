@@ -3,6 +3,7 @@ package validation
 import (
 	"maps"
 	"mime/multipart"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -12,6 +13,22 @@ import (
 // one that is not UTF-8.
 func IsText(text string) bool {
 	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// halfCharacter is an escape \ud800 to \udfff, and escaped what JSON writes after a \ besides one of them alone.
+var (
+	halfCharacter = regexp.MustCompile(`\\u[dD][89a-fA-F]`)
+	escaped       = regexp.MustCompile(`\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\[^u]`)
+)
+
+// IsJSONText tells whether a JSON document holds only characters: encoding/json silently replaces bytes that are not
+// UTF-8, and half of a character such as "\ud800".
+func IsJSONText(content []byte) bool {
+	if !utf8.Valid(content) {
+		return false
+	}
+
+	return !halfCharacter.Match(content) || !halfCharacter.Match(escaped.ReplaceAll(content, []byte(" ")))
 }
 
 // holdsCleanText tells whether every text of the value is IsText: the value itself, the elements of a list, the keys

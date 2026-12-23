@@ -111,7 +111,8 @@ func TestAQueryStringGivesAnArrayAValuePerKey(t *testing.T) {
 	client := orbeltest.New(t, listing)
 
 	want(t, client.Get("/v1/lists?tags=a&tags=b,c&ids=1&ids=2&name=x&name=y"), status(http.StatusOK),
-		body("data.tags", []string{"a", "b,c"}), body("data.ids", []int{1, 2}), body("data.name", "x"))
+		body("data.tags", []string{"a", "b,c"}), body("data.ids", []int{1, 2}), body("data.name", "y"))
+	want(t, client.Get("/v1/lists?name=%zz;a&&"), status(http.StatusOK), body("data.name", "%zz;a"))
 	want(t, client.Get("/v1/lists?tags="), status(http.StatusOK), body("data.tags", []string{}))
 	want(t, client.Get("/v1/lists?ids=1&ids=x"), status(http.StatusUnprocessableEntity))
 	want(t, client.Get("/v1/lists?tags=a&tags=b&tags=c"), status(http.StatusUnprocessableEntity))
@@ -162,8 +163,8 @@ func TestAPageTakesTheLargestSizeAndNumber(t *testing.T) {
 	client := orbeltest.New(t, api)
 
 	want(t, client.Get("/v1/users?per_page=100"), status(http.StatusOK), body("meta.per_page", 100))
-	want(t, client.Get("/v1/users?per_page=1&page=9223372036854775807"), status(http.StatusOK), body("data", []any{}))
-	want(t, client.Get("/v1/users?per_page=2&page=9223372036854775807"), status(http.StatusBadRequest))
+	want(t, client.Get("/v1/users?per_page=100&page=1000000000"), status(http.StatusOK), body("data", []any{}))
+	want(t, client.Get("/v1/users?page=1000000001"), status(http.StatusBadRequest))
 }
 
 func TestAPageThatIsNotAWholeNumberAnswers400(t *testing.T) {
@@ -171,6 +172,7 @@ func TestAPageThatIsNotAWholeNumberAnswers400(t *testing.T) {
 
 	want(t, client.Get("/v1/users?page=two"), status(http.StatusBadRequest))
 	want(t, client.Get("/v1/users?page=99999999999999999999"), status(http.StatusBadRequest))
+	want(t, client.Get("/v1/users?page=%2B1"), status(http.StatusBadRequest))
 }
 
 // Code is a text that reads only in lower case: its UnmarshalJSON refuses the rest.

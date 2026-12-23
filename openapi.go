@@ -227,7 +227,7 @@ func (route *Route) queryNames() []string {
 
 // pageSchema is the schema of ?page=.
 func pageSchema() JSON {
-	return JSON{"type": "integer", "minimum": 1, "default": 1}
+	return JSON{"type": "integer", "minimum": 1, "maximum": maxPage, "default": 1}
 }
 
 // pageSizeSchema is the schema of ?per_page=.

@@ -127,14 +127,14 @@ func splitPath(escaped string) ([]string, bool) {
 	return parts, true
 }
 
-// isSegment tells whether a decoded segment is one name: neither empty, nor a way to another folder, without a slash
-// nor a control character.
+// isSegment tells whether a decoded segment is one name: neither empty, nor a way to another folder, without a slash,
+// a backslash nor a control character.
 func isSegment(text string) bool {
 	if slices.Contains([]string{"", ".", ".."}, text) || !validation.IsText(text) {
 		return false
 	}
 
-	return !strings.ContainsFunc(text, func(char rune) bool { return char == '/' || unicode.IsControl(char) })
+	return !strings.ContainsAny(text, `/\`) && !strings.ContainsFunc(text, unicode.IsControl)
 }
 
 // isInteger tells whether a segment is an integer from 0 that an int holds.

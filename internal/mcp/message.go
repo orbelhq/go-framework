@@ -3,30 +3,50 @@ package mcp
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
+
+	"github.com/orbelhq/go-framework/v2/internal/validation"
 )
 
 // message is a JSON-RPC 2.0 request of a client: {"jsonrpc": "2.0", "id": 1, "method": "..."}. Without an id, it is a
 // notification, which gets no answer.
 type message struct {
-	JSONRPC string           `json:"jsonrpc"`
-	ID      *json.RawMessage `json:"id"`
-	Method  string           `json:"method"`
-	Params  any              `json:"params"`
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  any             `json:"params"`
 }
 
 // parse reads a message, or gives the error that answers it.
 func parse(content []byte) (message, error) {
+	if !validation.IsJSONText(content) {
+		return message{}, refusal(parseError, "Parse error")
+	}
+
 	var request message
 
 	if err := json.Unmarshal(content, &request); err != nil {
 		return message{}, decodeError(err)
 	}
 
-	if request.JSONRPC != "2.0" || request.Method == "" {
+	if !request.isValid() {
 		return message{}, refusal(invalidRequest, "Invalid request")
 	}
 
 	return request, nil
+}
+
+// isID tells whether the id of a message is one of the protocol, a string or an integer, or is missing.
+func isID(id json.RawMessage) bool {
+	return len(id) == 0 || id[0] == '"' || integerPattern.Match(id)
+}
+
+// integerPattern is an integer as JSON writes it.
+var integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
+
+// isValid tells whether the fields of the message are those of JSON-RPC.
+func (m message) isValid() bool {
+	return m.JSONRPC == "2.0" && m.Method != "" && isID(m.ID)
 }
 
 // decodeError is the parse error of text that is not JSON, the invalid request of JSON that is not a message.
