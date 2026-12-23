@@ -252,3 +252,10 @@ func TestARouteChoosesTheLimitOfItsForm(t *testing.T) {
 	want(t, client.PostForm("/v1/avatars", form), status(http.StatusRequestEntityTooLarge),
 		body("detail", "The request body is larger than 1000 bytes."))
 }
+
+func TestAPatchThatTakesFilesSaysSo(t *testing.T) {
+	client := orbeltest.New(t, serving(orbel.Patch("/avatars", itsInput[Avatar])))
+
+	want(t, client.Send(bare(t, http.MethodOptions, "/v1/avatars")), status(http.StatusNoContent),
+		header("Accept-Patch", "application/json, multipart/form-data"))
+}

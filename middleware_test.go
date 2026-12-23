@@ -29,7 +29,7 @@ func TestCorsAllowsAnyOriginWithAStar(t *testing.T) {
 		header("Access-Control-Allow-Origin", "*"),
 		header("Access-Control-Expose-Headers", "Location, ETag, Link, Deprecation, Sunset, Retry-After, "+
 			"RateLimit, RateLimit-Policy, X-Request-Id, Idempotent-Replayed"),
-		header("Vary", ""),
+		header("Vary", "Accept-Encoding"),
 	)
 	want(
 		t,

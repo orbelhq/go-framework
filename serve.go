@@ -96,6 +96,10 @@ func (t Timeouts) check() error {
 //	defer stop()
 //	err := app.Run(ctx)
 func (a *App) Run(ctx context.Context) error {
+	if err := a.check(ctx); err != nil {
+		return fmt.Errorf("orbel: what the API needs does not answer: %w", err)
+	}
+
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", a.config.Address)
 	if err != nil {
 		return err

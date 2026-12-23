@@ -32,7 +32,7 @@ func (route *Route) readBody(w http.ResponseWriter, r *http.Request) (map[string
 		return nil, nil
 	}
 
-	if err := refuseCoding(r); err != nil {
+	if err := cmp.Or(refuseCoding(r), refuseCharset(r)); err != nil {
 		return nil, err
 	}
 
@@ -52,6 +52,17 @@ func refuseCoding(r *http.Request) error {
 
 	return problem.New(http.StatusUnsupportedMediaType, "Send the body without a Content-Encoding.").
 		WithHeader("Accept-Encoding", "identity")
+}
+
+// refuseCharset is the 415 of a body in another charset than UTF-8, which would be read wrong, or refused with a reason
+// that hides the real one.
+func refuseCharset(r *http.Request) error {
+	_, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if slices.Contains([]string{"", "utf-8", "utf8", "us-ascii"}, strings.ToLower(params["charset"])) {
+		return nil
+	}
+
+	return problem.New(http.StatusUnsupportedMediaType, "Send the body in UTF-8.")
 }
 
 // takesFiles tells whether the body of the route is a form with files.
@@ -105,10 +116,19 @@ func (route *Route) unsupportedMedia() error {
 
 	refused := problem.New(http.StatusUnsupportedMediaType, detail)
 	if route.Method == http.MethodPatch {
-		return refused.WithHeader("Accept-Patch", "application/json")
+		return refused.WithHeader("Accept-Patch", route.mediaTypes())
 	}
 
 	return refused
+}
+
+// mediaTypes are those of the body that the route reads, for Accept-Patch.
+func (route *Route) mediaTypes() string {
+	if route.takesFiles() {
+		return "application/json, multipart/form-data"
+	}
+
+	return "application/json"
 }
 
 // decode reads a JSON object in one pass, its numbers kept as json.Number for the validation to read by the kind of
