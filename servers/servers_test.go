@@ -14,10 +14,10 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/orbelhq/go-framework/v2/database"
-	"github.com/orbelhq/go-framework/v2/domain"
-	"github.com/orbelhq/go-framework/v2/nullable"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/domain"
+	"github.com/orbelhq/go-framework/v3/nullable"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // createProducts is the table of the tests on each server, with a UNIQUE name.

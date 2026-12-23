@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
-	"github.com/orbelhq/go-framework/v2/problem"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
+	"github.com/orbelhq/go-framework/v3/problem"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // Request is what a handler receives beside its input: the HTTP request, its page and its session.

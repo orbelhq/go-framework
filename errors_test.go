@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
-	"github.com/orbelhq/go-framework/v2/problem"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 func TestAnInvalidUserIsRejectedWith422(t *testing.T) {

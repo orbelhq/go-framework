@@ -5,9 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the module is `github.com/orbelhq/go-framework/v3`.
+
 ### Planned for 3.0
 
-Nothing changes in 2.x; [UPGRADE.md](UPGRADE.md#planned-for-30) says how to be ready.
+[UPGRADE.md](UPGRADE.md#planned-for-30) says how to be ready.
 
 - The methods of `orbel.Route`, such as `Summary` and `Use`, change the route in place: they will return a changed copy.
 - `database.Dialect` is reserved for the dialects of the core: an unexported method will close it, and it will take in the

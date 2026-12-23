@@ -11,9 +11,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/cache"
-	"github.com/orbelhq/go-framework/v2/database"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/cache"
+	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // Version is the version of Orbel.

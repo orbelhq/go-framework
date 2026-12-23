@@ -17,7 +17,7 @@ import (
 	"slices"
 	"syscall"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // command is one command: its name, such as "make resource", its description and its run. flags declares the

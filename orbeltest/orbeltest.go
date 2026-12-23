@@ -23,8 +23,8 @@ import (
 	"slices"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/database"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // Client sends requests to the API of one test.

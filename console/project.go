@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // about is the result of orbel about.

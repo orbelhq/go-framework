@@ -16,8 +16,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // maxForm is the largest multipart/form-data body read, 10 MB, unless the route sets another limit. Of a form,

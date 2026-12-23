@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/problem"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/problem"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // Middleware wraps the handler of every route, the standard way: func(next http.Handler) http.Handler.

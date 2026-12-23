@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/nullable"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/nullable"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // Color writes itself as a text, unless it is black.

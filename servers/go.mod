@@ -1,11 +1,11 @@
-module github.com/orbelhq/go-framework/v2/servers
+module github.com/orbelhq/go-framework/v3/servers
 
 go 1.26.12
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/orbelhq/go-framework/v2 v2.0.0
+	github.com/orbelhq/go-framework/v3 v3.0.0
 )
 
 require (
@@ -17,4 +17,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace github.com/orbelhq/go-framework/v2 => ../
+replace github.com/orbelhq/go-framework/v3 => ../

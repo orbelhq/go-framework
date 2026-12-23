@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/domain"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/domain"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 var errSoldOut = errors.New("sold out")

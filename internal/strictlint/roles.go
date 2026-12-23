@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
 )
 
 // The packages that a role may refuse.
 const (
 	httpPackage     = "net/http"
-	orbelPackage    = "github.com/orbelhq/go-framework/v2"
+	orbelPackage    = "github.com/orbelhq/go-framework/v3"
 	sqlPackage      = "database/sql"
 	databasePackage = orbelPackage + "/database"
 	storePackage    = orbelPackage + "/store"

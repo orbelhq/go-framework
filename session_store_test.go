@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // createSessions is the migration that DatabaseSessions documents.

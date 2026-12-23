@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/store"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 func TestAboutShowsTheVersionsAndTheSettings(t *testing.T) {

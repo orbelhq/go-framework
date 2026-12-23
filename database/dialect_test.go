@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 type postgresError string

@@ -45,7 +45,7 @@ func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
 	inShop(t, one)
 	file(t, "openapi.json", document(map[string]string{"/v1/products": `{"$ref": "#/components/schemas/Product"}`}))
 	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: bootstrap/routes.go\n")
-	holds(t, "internal/products/params.go", "import (\n\t\"time\"\n\n\t\"github.com/orbelhq/go-framework/v2/nullable\"\n)",
+	holds(t, "internal/products/params.go", "import (\n\t\"time\"\n\n\t\"github.com/orbelhq/go-framework/v3/nullable\"\n)",
 		"Name   string                    `json:\"name\" validate:\"required,min=5,max=80\"`",
 		"Price  *float64                  `json:\"price,omitzero\" validate:\"min=2\"`",
 		"Status string                    `json:\"status\" validate:\"required,oneof=draft live\"`",

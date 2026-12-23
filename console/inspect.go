@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // listed is the result of orbel list.

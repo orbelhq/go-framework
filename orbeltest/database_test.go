@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // fakeServer stands for a driver of PostgreSQL or MySQL. Its database is the one that its source names, but on the host

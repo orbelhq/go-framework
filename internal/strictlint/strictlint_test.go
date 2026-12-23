@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/internal/strictlint"
+	"github.com/orbelhq/go-framework/v3/internal/strictlint"
 )
 
 const aBlockNestedTwiceIsAllowedSource = `package p

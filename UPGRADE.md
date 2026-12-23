@@ -3,6 +3,10 @@
 Each version that requires a change in your code has a section here, newest first.
 Patch releases never need one.
 
+## From 2.x to 3.0
+
+The module is `github.com/orbelhq/go-framework/v3`: change the path in `go.mod` and in every import.
+
 ## Planned for 3.0
 
 Nothing to change in 2.x: this code keeps working until 3.0. Written this way, it is ready for it:

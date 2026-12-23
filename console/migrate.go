@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/database"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // migrations is the folder of the .sql migrations of a project.

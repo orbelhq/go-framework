@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/database"
-	"github.com/orbelhq/go-framework/v2/problem"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/problem"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // lease is how long the key of a request that a crash cut short stays taken.

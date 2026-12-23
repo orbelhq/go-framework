@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
 )
 
 // createSessions is the migration that orbel.DatabaseSessions documents.

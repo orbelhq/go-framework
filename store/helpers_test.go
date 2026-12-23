@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/database"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/store"
 	_ "modernc.org/sqlite"
 )
 

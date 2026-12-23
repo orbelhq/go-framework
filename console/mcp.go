@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/internal/mcp"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/internal/mcp"
 )
 
 // runMCP answers each line of the input with one line of JSON. A line of more than 1 MiB ends it with an error.

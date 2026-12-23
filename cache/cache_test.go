@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/cache"
+	"github.com/orbelhq/go-framework/v3/cache"
 )
 
 // missing is what read gives for a key that is not stored.

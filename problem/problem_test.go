@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 func TestTheTitleIsTheReasonPhraseOfTheStatus(t *testing.T) {

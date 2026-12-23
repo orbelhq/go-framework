@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/config"
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/config"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // suffix ends the name of a database that the tests erase.

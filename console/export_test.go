@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // Runner runs a process, for the tests of the package.

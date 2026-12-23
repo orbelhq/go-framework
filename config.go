@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/config"
+	"github.com/orbelhq/go-framework/v3/config"
 )
 
 // Config is what an API needs to start. LoadConfig reads it from .env and the environment; a test or a program

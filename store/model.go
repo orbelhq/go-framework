@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/noun"
+	"github.com/orbelhq/go-framework/v3/internal/noun"
 )
 
 // model is the struct that a table stores: its name, the name of its table and its columns.

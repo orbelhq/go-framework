@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 func TestAKeyThatAnotherAttemptHasIsRefused(t *testing.T) {

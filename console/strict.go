@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/internal/strictlint"
+	"github.com/orbelhq/go-framework/v3/internal/strictlint"
 )
 
 // strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested

@@ -11,9 +11,9 @@ import (
 	"runtime/debug"
 	"slices"
 
-	"github.com/orbelhq/go-framework/v2/domain"
-	"github.com/orbelhq/go-framework/v2/internal/validation"
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/domain"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // panicError is a panic of a handler: its value reaches the client in debug, its stack only the log.

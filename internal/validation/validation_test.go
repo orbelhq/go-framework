@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
-	"github.com/orbelhq/go-framework/v2/nullable"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
+	"github.com/orbelhq/go-framework/v3/nullable"
 )
 
 // account holds a field of each kind and format, with their rules.

@@ -11,7 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 func TestNewLimitsThePoolOfTheDatabaseTo25ByDefault(t *testing.T) {

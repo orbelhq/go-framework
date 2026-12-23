@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // servingLog is a log that sends the address of the "serving" line.

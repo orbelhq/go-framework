@@ -7,7 +7,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/domain"
+	"github.com/orbelhq/go-framework/v3/domain"
 )
 
 // Paginate returns one page of the models equal to every field of the filter, a struct such as the ListParams of a

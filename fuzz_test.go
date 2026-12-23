@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
+	orbel "github.com/orbelhq/go-framework/v3"
 )
 
 // FuzzABodyNeverAnswers500 sends any body to a route with an input: the API answers it, or refuses it with a 4xx,

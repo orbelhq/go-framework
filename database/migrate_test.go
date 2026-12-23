@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T) {

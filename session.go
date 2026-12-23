@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v3/problem"
 )
 
 // ErrNoSession is the error of Sessions.Find for a token that is unknown or expired.

@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/internal/validation"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/internal/validation"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // None is the input of a route that takes none, and the output of a route that answers 204 No Content:

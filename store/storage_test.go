@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 var errStop = errors.New("stop")

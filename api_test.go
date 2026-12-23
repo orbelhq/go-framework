@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/domain"
-	"github.com/orbelhq/go-framework/v2/problem"
-	"github.com/orbelhq/go-framework/v2/store"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/domain"
+	"github.com/orbelhq/go-framework/v3/problem"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // User is a row of the table users, and what the API answers for it.

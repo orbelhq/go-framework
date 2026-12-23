@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	orbel "github.com/orbelhq/go-framework/v2"
-	"github.com/orbelhq/go-framework/v2/orbeltest"
-	"github.com/orbelhq/go-framework/v2/store"
+	orbel "github.com/orbelhq/go-framework/v3"
+	"github.com/orbelhq/go-framework/v3/orbeltest"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 func TestAUserIsCreatedListedChangedThenDeleted(t *testing.T) {

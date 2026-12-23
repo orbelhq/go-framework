@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/orbelhq/go-framework/v2/console"
+	"github.com/orbelhq/go-framework/v3/console"
 
 	"shop/bootstrap"
 )

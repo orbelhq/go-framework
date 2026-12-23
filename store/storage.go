@@ -5,7 +5,7 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/orbelhq/go-framework/v2/database"
+	"github.com/orbelhq/go-framework/v3/database"
 )
 
 // Storage holds the tables of the API: app.Storage().

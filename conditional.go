@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/orbelhq/go-framework/v2/problem"
-	"github.com/orbelhq/go-framework/v2/store"
+	"github.com/orbelhq/go-framework/v3/problem"
+	"github.com/orbelhq/go-framework/v3/store"
 )
 
 // entityTag is the strong ETag of a response body: the first 128 bits of its SHA-256, so that it changes with

@@ -3,12 +3,12 @@ package {{.Package}}
 import (
 	"time"
 
-	"github.com/orbelhq/go-framework/v2/nullable"
+	"github.com/orbelhq/go-framework/v3/nullable"
 )
 {{else if .Uses "time"}}
 import "time"
 {{else if .Uses "nullable"}}
-import "github.com/orbelhq/go-framework/v2/nullable"
+import "github.com/orbelhq/go-framework/v3/nullable"
 {{end}}
 // ListParams are how a list of {{.Many}} is sorted: ?sort=-id.
 type ListParams struct {
