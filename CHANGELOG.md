@@ -73,6 +73,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An empty text in a body is a value, that every rule of its field checks: `PATCH {"email": ""}` answers `422`, where it
+  stored the empty text whatever the rules. Only `null`, when the field takes it, and a field left out skip them. In a
+  query string, `?name=` is still no value. `orbel make resource` and `orbel make api` give `min=1` to a required text in
+  `UpdateParams`: add it to the ones that your project has already, for `{"name": ""}` to be refused too.
 - The OpenAPI document gives the status that a route answers: `204` for `None`, `200` for a value and `201` for a `POST`
   that returns `Created`. It said `201` for every `POST` and `204` for every `DELETE`.
 - An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them, and

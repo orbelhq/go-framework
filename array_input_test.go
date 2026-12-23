@@ -42,6 +42,23 @@ func TestAQueryStringGivesAnArrayAValuePerKey(t *testing.T) {
 	want(t, client.Get("/v1/lists?tags=a&tags=b&tags=c"), http.StatusUnprocessableEntity)
 }
 
+// Contact is a filter and a change: an email that may be left out.
+type Contact struct {
+	Email *string `json:"email" validate:"email"`
+}
+
+func TestAnEmptyTextIsAValueInABodyAndNothingInAQueryString(t *testing.T) {
+	echo := func(_ *orbel.Request, in Contact) (Contact, error) { return in, nil }
+	client := orbeltest.New(t, versioned(func(r *orbel.Router, _ *orbel.App) {
+		orbel.Get(r, "/contacts", echo)
+		orbel.Patch(r, "/contacts", echo)
+	}))
+
+	want(t, client.Get("/v1/contacts?email="), http.StatusOK, body("data", orbel.JSON{"email": nil}))
+	want(t, client.Patch("/v1/contacts", orbel.JSON{"email": ""}), http.StatusUnprocessableEntity,
+		body("errors.email", []string{"The email field must be a valid email address."}))
+}
+
 // taggedUpload is a multipart form with a file and the field tags twice, which orbeltest.Form cannot repeat.
 func taggedUpload() (*bytes.Buffer, string) {
 	var content bytes.Buffer

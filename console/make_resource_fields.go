@@ -3,6 +3,7 @@ package console
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/orbelhq/go-framework/internal/noun"
@@ -53,6 +54,22 @@ func (f field) CreateTag() string {
 	}
 
 	return f.Tag
+}
+
+// refusesEmpty finds the rules that an empty text breaks in a validate tag.
+var refusesEmpty = regexp.MustCompile(`(^|,)(min=|email|url|uuid|date|oneof=)`)
+
+// UpdateTag is the validate tag of the field in UpdateParams: a change never empties a text that a creation requires.
+func (f field) UpdateTag() string {
+	if f.mayBeEmptied() {
+		return strings.Trim("min=1,"+f.Tag, ",")
+	}
+
+	return f.Tag
+}
+
+func (f field) mayBeEmptied() bool {
+	return f.Required && f.CreateType() == "string" && !refusesEmpty.MatchString(f.Tag)
 }
 
 // parseFields reads name:string price:float.

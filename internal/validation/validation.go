@@ -108,16 +108,21 @@ func sentences(name string, messages []string) []string {
 
 // messagesOf are the messages of a field: those of a missing value, or those of its rules.
 func (p *pass) messagesOf(ctx context.Context, field Field, value any, present bool) ([]string, error) {
-	if isMissing(value, present) {
+	if field.isMissing(value, present) {
 		return field.missing(value, present), nil
 	}
 
 	return p.presentMessages(ctx, field, value)
 }
 
-// isMissing tells whether the value is absent, null or empty.
-func isMissing(value any, present bool) bool {
-	return !present || value == nil || value == ""
+// isMissing tells whether the value is absent or null, or an empty text for a required field. Any other empty text is
+// a value, that every rule of its field checks.
+func (f Field) isMissing(value any, present bool) bool {
+	return !present || value == nil || f.isEmptied(value)
+}
+
+func (f Field) isEmptied(value any) bool {
+	return f.Required && value == ""
 }
 
 // presentMessages are the messages of the rules of a value, unique and exists last.
@@ -142,7 +147,7 @@ func (p *pass) storageMessages(ctx context.Context, field Field, value any) ([]s
 	return unless(message == "", message), err
 }
 
-// missing is the message of a field that is absent, null or empty, when its rules refuse it.
+// missing is the message of a field that is absent or null, or required and empty, when its rules refuse it.
 func (f Field) missing(value any, present bool) []string {
 	if present && value == nil {
 		return f.nullMessages()
