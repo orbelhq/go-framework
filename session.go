@@ -8,10 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/orbelhq/go-framework/v2/problem"
@@ -26,16 +24,23 @@ const SessionCookieName = "__Host-orbel_session"
 
 const csrfHeader = "X-CSRF-Token"
 
-// Session is a signed-in client: its opaque token, sent as Authorization: Bearer <token>, and its data, the JSON of
-// the value given to Sessions.Start.
+// Session is a signed-in client: its opaque token, sent as Authorization: Bearer <token>, its account and its data, the
+// JSON of the value given to Sessions.Start.
 type Session struct {
 	token   string
+	account string
 	content json.RawMessage
 }
 
 // Token is the token of the session, to give to the client once: it sends it as Authorization: Bearer <token>.
 func (s *Session) Token() string {
 	return s.token
+}
+
+// Account is what names the user for ever, as given to Sessions.Start: sessions.EndAll(ctx, session.Account()) ends all
+// of their sessions.
+func (s *Session) Account() string {
+	return s.account
 }
 
 // Decode reads the data of the session into v, a pointer to the struct given to Sessions.Start:
@@ -55,27 +60,13 @@ func (s *Session) CSRFToken() string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// SessionStore keeps the sessions under the hash of their token, for their lifetime. The cache of the API is one,
-// in files of CachePath, for one instance; for several instances behind a load balancer, set Config.SessionStore to
-// a store they share, such as Redis. A shared store should also be a SessionTaker, so
-// that a token is rotated once among the instances.
-type SessionStore interface {
-	// Get reads the value of key into target, a pointer, and tells whether the key holds a value that has not
-	// expired.
-	Get(ctx context.Context, key string, target any) (bool, error)
-	// Set keeps the JSON of value under key for ttl.
-	Set(ctx context.Context, key string, value any, ttl time.Duration) error
-	// Delete removes key, if it is there.
-	Delete(ctx context.Context, key string) error
-}
-
-// Sessions starts, finds and ends sessions. Only a hash of each token is stored, in Config.SessionStore or else
-// the cache, for SESSION_LIFETIME seconds (7200 by default). With SESSION_COOKIE=true, the session cookie works too.
+// Sessions starts, finds and ends sessions. Only a hash of each token is stored, in the cache or in the store
+// of App.SessionStore, for SESSION_LIFETIME seconds (7200 by default, 400 days at most). With SESSION_COOKIE=true, the
+// session cookie works too.
 type Sessions struct {
 	store    SessionStore
 	lifetime time.Duration
 	cookies  bool
-	taking   sync.Mutex
 }
 
 // Cookie is the cookie that gives the session to a browser (HttpOnly, Secure, SameSite=Lax), for as long as the
@@ -94,44 +85,21 @@ func (s *Sessions) ExpiredCookie() *http.Cookie {
 	}
 }
 
-// Start starts a session for the data, such as auth.Account{ID: 7}, and returns it: give its token to the client
-// once. The data is kept as JSON, read back with Session.Decode.
-func (s *Sessions) Start(ctx context.Context, value any) (*Session, error) {
-	content, err := json.Marshal(value)
-	if err != nil {
-		return nil, fmt.Errorf("orbel: the data of a session must be JSON: %w", err)
-	}
-
-	session := &Session{token: newToken(), content: content}
-
-	return session, s.store.Set(ctx, sessionKey(session.token), session.content, s.lifetime)
-}
-
-// Find returns the session of a token, or ErrNoSession when the token is unknown or expired.
+// Find returns the session of a token, or ErrNoSession when the token is unknown or expired, or EndAll ended it.
 func (s *Sessions) Find(ctx context.Context, token string) (*Session, error) {
-	var content json.RawMessage
-
-	found, err := s.store.Get(ctx, sessionKey(token), &content)
+	stored, err := s.read(ctx, token)
 	if err != nil {
 		return nil, err
 	}
 
-	if !found {
-		return nil, ErrNoSession
-	}
-
-	return &Session{token: token, content: content}, nil
+	return &Session{token: token, account: stored.Account, content: stored.Values}, nil
 }
 
 // End ends a session, for example on logout: its token stops working.
 func (s *Sessions) End(ctx context.Context, session *Session) error {
-	return s.store.Delete(ctx, sessionKey(session.token))
-}
+	_, err := s.store.Delete(ctx, sessionKey(session.token))
 
-func sessionKey(token string) string {
-	sum := sha256.Sum256([]byte(token))
-
-	return "session." + hex.EncodeToString(sum[:])
+	return err
 }
 
 // session is the session of the request: 401 without a token or with one that is unknown or expired, 403 for the

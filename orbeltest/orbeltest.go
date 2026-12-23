@@ -59,14 +59,16 @@ func (c *Client) App() *orbel.App {
 	return c.app
 }
 
-// Config is the configuration of a test, made from nothing: neither .env nor the environment changes a test. Its SQLite
-// database, with the migrations of the project applied, its cache and its uploads are in a temporary folder.
+// Config is the configuration of a test, made from nothing: of the environment and of .env, a test only reads
+// DATABASE_URL, for the kind of its database. With SQLite, the database is in a temporary folder, as the cache and the
+// uploads are. On PostgreSQL or MySQL, it is app_test beside the app of DATABASE_URL: the project creates it once, each
+// test finds it empty but for what the migrations write, and none may call t.Parallel.
 func Config(tb testing.TB) orbel.Config {
 	tb.Helper()
 
 	folder := tb.TempDir()
 	cfg := orbel.Config{
-		Environment: "testing", DatabaseURL: "sqlite:" + filepath.Join(folder, "database.sqlite"),
+		Environment: "testing", DatabaseURL: newDatabase(tb, folder),
 		CachePath: filepath.Join(folder, "cache"), UploadPath: filepath.Join(folder, "uploads"),
 	}
 

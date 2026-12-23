@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"mime/multipart"
 	"net/http"
@@ -41,12 +42,46 @@ var (
 	}
 )
 
-// Upload stores an uploaded file under storage/uploads/{folder} (UPLOAD_PATH) with a random name, and returns its
+// Uploads are the files that the clients of the API sent, under storage/uploads (UPLOAD_PATH): app.Uploads().
+type Uploads struct{ folder string }
+
+// storedPath is the path of a stored file, as Store gives it.
+var storedPath = regexp.MustCompile(`^uploads/([a-z][a-z0-9_]*/[a-z2-7]{26}(?:\.[a-z0-9]+)?)$`)
+
+// Locate gives where the file of a path that Store gave is on the disk, to send it: false for any other path, so that
+// no text of a client reaches another file. The file may be missing.
+//
+// Check first that the client may read it, and send Content-Disposition: attachment with a file that is no image.
+func (u *Uploads) Locate(stored string) (string, bool) {
+	match := storedPath.FindStringSubmatch(stored)
+	if match == nil {
+		return "", false
+	}
+
+	return filepath.Join(u.folder, match[1]), true
+}
+
+// Delete deletes the file of a path that Store gave, and tells whether there was one.
+func (u *Uploads) Delete(stored string) (bool, error) {
+	file, isStored := u.Locate(stored)
+	if !isStored {
+		return false, nil
+	}
+
+	err := os.Remove(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+
+	return err == nil, err
+}
+
+// Store keeps an uploaded file in a folder of the uploads with a random name, and returns its
 // path from the storage folder: uploads/avatars/9f2c1ab3e4d5f607.png. The client file name is never used: the
 // extension comes from the content when it tells the type, such as a GIF named photo.png that is kept as .gif, and
 // otherwise from the extension of the client file name when it is a safe one. A copy that fails leaves no file.
-func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) {
-	dir, err := a.uploadFolder(folder)
+func (u *Uploads) Store(file *multipart.FileHeader, folder string) (string, error) {
+	dir, err := u.create(folder)
 
 	if err != nil {
 		return "", err
@@ -61,13 +96,13 @@ func (a *App) Upload(file *multipart.FileHeader, folder string) (string, error) 
 	return path.Join("uploads", folder, name), nil
 }
 
-// uploadFolder is the folder of the uploads named folder, created when missing.
-func (a *App) uploadFolder(folder string) (string, error) {
+// create creates a folder of the uploads when it is missing, and gives where it is.
+func (u *Uploads) create(folder string) (string, error) {
 	if !noun.IsSnake(folder) {
 		return "", fmt.Errorf("orbel: %q is not a valid folder name", folder)
 	}
 
-	dir := filepath.Join(a.config.UploadPath, folder)
+	dir := filepath.Join(u.folder, folder)
 
 	return dir, os.MkdirAll(dir, 0o750)
 }

@@ -83,7 +83,7 @@ jobs:
       - name: MySQL
         run: go test -count=1 -race ./...
         env:
-          DATABASE_URL: mysql://orbel:orbel@127.0.0.1:3306/orbel
+          DATABASE_URL: mysql://root:orbel@127.0.0.1:3306/orbel
 
   lint:
     name: Lint

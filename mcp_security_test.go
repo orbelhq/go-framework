@@ -19,7 +19,8 @@ func TestTheMCPEndpointOnlyTakesJSONFromItsOwnOrigin(t *testing.T) {
 	want(t, client.Post("/mcp", ping, "Origin", "https://evil.example"), status(http.StatusForbidden),
 		body("detail", "MCP messages from another origin are refused."))
 	want(t, client.Post("/mcp", ping, "Origin", "null"), status(http.StatusForbidden))
-	want(t, client.Post("/mcp", ping, "Origin", "http://localhost"), status(http.StatusOK), body("result", orbel.JSON{}))
+	want(t, client.Post("/mcp", ping, "Origin", "http://localhost"), status(http.StatusOK),
+		body("result.resultType", "complete"))
 	want(t, client.Post("/mcp", ping, "Content-Type", "application/json; charset=utf-8"), status(http.StatusOK))
 }
 
@@ -88,9 +89,12 @@ func TestTheToolsOfACacheThatFailsAnswer500(t *testing.T) {
 func TestMCPHasNoVersionAndTakesASlashAtTheEnd(t *testing.T) {
 	client := orbeltest.New(t, tags)
 
-	want(t, client.Post("/mcp", ping, "Accept-Version", "1"), status(http.StatusOK), body("result", orbel.JSON{}))
-	want(t, client.Post("/mcp/", ping), status(http.StatusOK), body("result", orbel.JSON{}))
-	want(t, client.Post("/mcp/", ping, "Accept-Version", "1"), status(http.StatusOK), body("result", orbel.JSON{}))
+	want(t, client.Post("/mcp", ping, "Accept-Version", "1"), status(http.StatusOK),
+		body("result.resultType", "complete"))
+	want(t, client.Post("/mcp/", ping), status(http.StatusOK),
+		body("result.resultType", "complete"))
+	want(t, client.Post("/mcp/", ping, "Accept-Version", "1"), status(http.StatusOK),
+		body("result.resultType", "complete"))
 }
 
 func TestAnAgentThatMayCallNoToolGetsAnEmptyList(t *testing.T) {

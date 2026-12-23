@@ -143,12 +143,12 @@ func (b *responseBuffer) Write(content []byte) (int, error) { return b.body.Writ
 // result is the response as the result of a tool: its body as text, an error from 400, and its JSON object as
 // structured content.
 func (b *responseBuffer) result() mcp.Result {
-	result := mcp.Text(b.body.String(), b.status >= http.StatusBadRequest)
+	result := mcp.Result{Text: b.body.String(), IsError: b.status >= http.StatusBadRequest}
 
 	var structured map[string]any
 
 	if json.Unmarshal(b.body.Bytes(), &structured) == nil {
-		result.StructuredContent = structured
+		result.Structured = structured
 	}
 
 	return result

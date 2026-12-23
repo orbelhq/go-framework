@@ -7,6 +7,8 @@ import (
 	"mime/multipart"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -54,9 +56,9 @@ func writeNotes(writer *multipart.Writer, content []byte) error {
 
 func TestAnUploadReportsWhatTheDiskRefuses(t *testing.T) {
 	file, removeTemporary := stored(t, []byte("notes"))
-	_, underAFile := built(t, empty, uploadsIn(emptyFile(t))).Upload(file, "notes")
+	_, underAFile := built(t, empty, uploadsIn(emptyFile(t))).Uploads().Store(file, "notes")
 	removeTemporary()
-	_, withoutTemporary := built(t, empty).Upload(file, "notes")
+	_, withoutTemporary := built(t, empty).Uploads().Store(file, "notes")
 
 	if underAFile == nil || !errors.Is(withoutTemporary, fs.ErrNotExist) {
 		t.Errorf("Upload() = %v under a file, %v without its temporary file", underAFile, withoutTemporary)
@@ -73,4 +75,52 @@ func emptyFile(t *testing.T) string {
 	}
 
 	return file
+}
+
+func TestAStoredFileIsLocatedByItsPathAndDeletedOnce(t *testing.T) {
+	file, removeTemporary := stored(t, []byte("notes"))
+	defer removeTemporary()
+
+	uploads := built(t, empty).Uploads()
+	path, storeErr := uploads.Store(file, "notes")
+	located, isStored := uploads.Locate(path)
+	content, readErr := fs.ReadFile(os.DirFS(filepath.Dir(located)), filepath.Base(located))
+	first, firstErr := uploads.Delete(path)
+	second, secondErr := uploads.Delete(path)
+	got := []any{errors.Join(storeErr, readErr, firstErr, secondErr), isStored, string(content), first, second}
+
+	if !reflect.DeepEqual(got, []any{nil, true, "notes", true, false}) {
+		t.Errorf("error, located, content, first and second Delete = %v", got)
+	}
+}
+
+func TestAnyOtherPathIsThatOfNoFile(t *testing.T) {
+	uploads, name := built(t, empty).Uploads(), strings.Repeat("a", 26)
+
+	for _, path := range []string{
+		"", "notes/" + name + ".txt", "uploads/" + name + ".txt", "uploads/../" + name + ".txt", "uploads/notes/..",
+		"uploads/notes/.env", "/uploads/notes/" + name + ".txt", "uploads/notes/" + name + ".txt\n",
+		"uploads/notes/" + name + ".tar.gz", "uploads/notes/" + name + "/a.txt", "uploads/notes/../" + name + ".txt",
+	} {
+		_, isStored := uploads.Locate(path)
+		isDeleted, err := uploads.Delete(path)
+
+		if isStored || isDeleted || err != nil {
+			t.Errorf("%q = %v, deleted %v, %v, want no file", path, isStored, isDeleted, err)
+		}
+	}
+}
+
+func TestAFileThatCannotBeDeletedIsAnError(t *testing.T) {
+	folder := t.TempDir()
+	path := "notes/" + strings.Repeat("a", 26)
+
+	// A folder that is not empty, in the place of the file.
+	if err := os.MkdirAll(filepath.Join(folder, path, "kept"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if isDeleted, err := built(t, empty, uploadsIn(folder)).Uploads().Delete("uploads/" + path); isDeleted || err == nil {
+		t.Errorf("Delete = %v, %v, want an error", isDeleted, err)
+	}
 }

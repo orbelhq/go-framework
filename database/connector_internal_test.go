@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"sync/atomic"
 	"testing"
 )
 
@@ -34,6 +35,14 @@ func (c fakeConnector) Connect(context.Context) (driver.Conn, error) {
 		return fakeConnection{}, nil
 	}
 
+	if c == "locked" && lockedAttempts.Add(-1) >= 0 {
+		return nil, lockedError{}
+	}
+
+	if c == "locked" {
+		return fakeConnection{}, nil
+	}
+
 	return nil, errDown
 }
 
@@ -43,6 +52,33 @@ func (fakeConnector) Driver() driver.Driver { return fakeDriver{} }
 type fakeConnection struct{ driver.Conn }
 
 func (fakeConnection) Close() error { return nil }
+
+// lockedAttempts is how many times the locked source still refuses.
+var lockedAttempts atomic.Int32
+
+// lockedError is the SQLITE_BUSY of a new file that other processes open too.
+type lockedError struct{}
+
+func (lockedError) Error() string { return "database is locked" }
+func (lockedError) Code() int     { return 5 }
+
+func TestANewFileThatOthersOpenTooIsAskedForAgain(t *testing.T) {
+	lockedAttempts.Store(3)
+
+	db, err := connect(t.Context(), "fake", "locked")
+	if err != nil {
+		t.Fatalf("connect = %v, want no error", err)
+	}
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	lockedAttempts.Store(3)
+	db.SetMaxIdleConns(0)
+
+	if err := errors.Join(firstAnswer(ended, db), db.Close()); err == nil {
+		t.Error("a call that ended still waits for the file")
+	}
+}
 
 func TestAServerThatIsUpOpensItsConnection(t *testing.T) {
 	if err := connectTo(t, "up"); err != nil {

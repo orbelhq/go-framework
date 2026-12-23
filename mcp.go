@@ -86,14 +86,15 @@ func (a *App) answerMCP(w http.ResponseWriter, r *http.Request, tools routeTools
 		return err
 	}
 
-	response := mcp.Server{Version: Version, Tools: tools}.Respond(r.Context(), content)
+	response := mcp.Server{Name: a.config.Name, Version: a.config.Version, Tools: tools}.
+		Respond(r.Context(), content, r.Header)
 	if response == nil {
 		w.WriteHeader(http.StatusAccepted)
 
 		return nil
 	}
 
-	a.writeJSON(w, r, response)
+	a.write(w, r, document{status: response.Status, media: "application/json", value: response})
 
 	return nil
 }

@@ -77,9 +77,22 @@ JSON files are no longer a storage: SQLite is the default, in `storage/database.
 - `Config.WriteLocker` is gone: the database holds the row while a write checks it, whichever instance writes.
 - `database.Open` returns a `*database.DB`, a `*sql.DB` with its `Dialect`.
 
+### Sessions and uploads
+
+| Before | Now |
+| --- | --- |
+| `app.Sessions().Start(ctx, data)` | `app.Sessions().Start(ctx, strconv.Itoa(user.ID), data)`, whose account `EndAll` ends everywhere |
+| `cfg.SessionStore = store` | `app.SessionStore(store)`, in the function given to `orbel.New` |
+| `Delete(ctx, key) error` and `Take` of a store | `Delete(ctx, key) (bool, error)`, true when the key was there |
+| `app.Upload(file, "avatars")` | `app.Uploads().Store(file, "avatars")` |
+
+The sessions of 1.x are not read: each client signs in again once. `orbel.NewDatabaseSessions(app)` is a store in the
+database, with the migration that it documents.
+
 ### Commands and tests
 
-- `orbeltest.New(t, routes.API)` gives each test a SQLite database of its own, with its migrations applied. A function
+- `orbeltest.New(t, routes.API)` gives each test an empty database with the migrations applied, on the engine of
+  `DATABASE_URL`. On PostgreSQL and MySQL, create `app_test` beside `app` once, and call no `t.Parallel()`. A function
   after it changes the configuration: `func(cfg *orbel.Config) { cfg.SessionCookie = true }`.
 - `cache.Remember(ctx, c, cache.Entry{Key: "users", TTL: time.Hour}, countUsers)` takes the key and the time in one value.
 - A middleware of `app.Use` no longer runs again for each tool call of `POST /mcp`. Guard a part of the API with a group,

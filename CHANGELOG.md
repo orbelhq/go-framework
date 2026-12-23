@@ -27,6 +27,14 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   `Retry-After`, where it answered `500`. A connection that broke before the answer also gives `503`, without
   `Retry-After`: the change may be made already.
 - `orbel routes --json` tells whether a route is a tool, `tool`, and gives the JSON Schema of what it takes, `input`.
+- `Sessions.EndAll(ctx, account)` ends every session of an account, for example when its password changes.
+  **Breaking:** a session names its account, `sessions.Start(ctx, strconv.Itoa(user.ID), data)`, and lasts 400 days at
+  most. `Session.Account()` gives it.
+- `orbel.NewDatabaseSessions(app)` keeps the sessions in the database, for several instances of the API.
+- `App.Uploads()`, the files that the clients sent: `Store`, `Locate`, which gives the file of a stored path, to send
+  it, and `Delete`. **Breaking:** it replaces `App.Upload`.
+- `/mcp` and `orbel mcp` speak the version 2026-07-28 of the Model Context Protocol, and still those before it. On
+  `/mcp`, an error of the protocol has the HTTP status of the specification, no longer always `200`.
 - `CACHE_PATH`, `UPLOAD_PATH`, `APP_NAME` and `APP_VERSION` in `.env`.
 - `orbel make resource` takes the types `email`, `url`, `uuid`, `date` and `datetime`, and writes the migration of the
   table with the domain.
@@ -49,6 +57,11 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
   `Rules`.
 - **Breaking:** `orbel make` and `orbel version` answer `{"files": [...], "next": "..."}` with `--json`; the version of a
   route without one, and the date of a migration that is pending, are `null`. `Migration.AppliedAt` is a `*string`.
+- **Breaking:** `app.SessionStore(store)`, in the declaration of the API, replaces `Config.SessionStore`. The `Delete`
+  of a store tells whether the key was there, so `SessionTaker` is gone.
+- `orbeltest` tests on the engine of `DATABASE_URL`, read from the environment or `.env`: on PostgreSQL and MySQL, in
+  `app_test` beside `app`, which the project creates once.
+- The server of `/mcp` has the name and the version of the API, `APP_NAME` and `APP_VERSION`, no longer those of Orbel.
 - `MaxBody` also holds for a form with files, whose `413` gives its limit in bytes.
 - The limits of the code are 5 paths, 12 statements, 20 lines, 2 levels of nesting and 3 parameters, constructors
   included: they were 3, 8, 20, 1 and 2 or 4.
@@ -63,6 +76,7 @@ Orbel. [UPGRADE.md](UPGRADE.md) gives the replacement of each name, setting and 
 
 ### Fixed
 
+- Several processes that open a new SQLite file together no longer fail with `database is locked`.
 - A field with two tags, such as `query` and `json`, is always read from the path first, then the query, then the body.
 - `Accept-Version` never changes the path of a route that exists as it was sent.
 

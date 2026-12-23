@@ -45,7 +45,7 @@ func TestATokenIsRotatedOnceInTheCache(t *testing.T) {
 	}
 }
 
-func TestATokenIsRotatedOnceInAStoreWithoutTake(t *testing.T) {
+func TestATokenIsRotatedOnceInAStoreOfItsOwn(t *testing.T) {
 	_, sessions := storedSessions(t)
 
 	for range 5 {
@@ -86,7 +86,7 @@ func wantOneRotation(t *testing.T, sessions *orbel.Sessions) {
 func startedSession(t *testing.T, sessions *orbel.Sessions) *orbel.Session {
 	t.Helper()
 
-	session, err := sessions.Start(t.Context(), "Ada")
+	session, err := sessions.Start(t.Context(), "7", "Ada")
 	if err != nil {
 		t.Fatal(err)
 	}
