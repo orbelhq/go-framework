@@ -26,6 +26,7 @@ type App struct {
 	storage  *store.Storage
 	cache    *cache.Cache
 	sessions *Sessions
+	keys     *idempotencyKeys
 
 	middlewares []Middleware
 	routes      []*Route
@@ -84,14 +85,15 @@ func New(cfg Config, declare func(app *App)) (*App, error) {
 
 // assemble is the API of a checked configuration, before its declaration.
 func assemble(cfg Config, db *database.DB) *App {
-	files := cache.New(cfg.CachePath)
+	files, storage := cache.New(cfg.CachePath), store.New(db)
 
 	return &App{
-		config: cfg, db: db, storage: store.New(db), cache: files,
+		config: cfg, db: db, storage: storage, cache: files,
 		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*Route{},
 		sessions: &Sessions{
 			store: cachedSessions{files}, lifetime: min(cfg.SessionLifetime, longestSession), cookies: cfg.SessionCookie,
 		},
+		keys: &idempotencyKeys{storage: storage, dialect: db.Dialect, lifetime: cfg.IdempotencyLifetime},
 	}
 }
 

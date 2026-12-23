@@ -146,7 +146,7 @@ func (route *Route) prepare() error {
 	segments, err := readPath(route.Path)
 	route.segments = segments
 
-	return cmp.Or(err, route.input.check(route), route.output.err, route.checkPrecondition())
+	return cmp.Or(err, route.input.check(route), route.output.err, route.checkPrecondition(), route.checkIdempotency())
 }
 
 // checkPrecondition refuses a precondition that no request could meet.

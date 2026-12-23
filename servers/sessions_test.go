@@ -18,9 +18,9 @@ const createSessions = `CREATE TABLE sessions (
 CREATE INDEX sessions_expires_at ON sessions (expires_at);
 `
 
-// inProject runs the test in a project whose migration creates the sessions. DATABASE_URL names the database orbel, and
+// inProject runs the test in a project with this migration. DATABASE_URL names the database orbel, and
 // the one of its tests is orbel_test, which it creates the first time.
-func inProject(t *testing.T) {
+func inProject(t *testing.T, migration string) {
 	t.Helper()
 
 	if _, err := server(t).ExecContext(t.Context(), "CREATE DATABASE orbel_test"); err != nil {
@@ -32,7 +32,7 @@ func inProject(t *testing.T) {
 	if err := errors.Join(
 		os.WriteFile("go.mod", nil, 0o600),
 		os.MkdirAll("database/migrations", 0o750),
-		os.WriteFile(filepath.Join("database", "migrations", "0001_sessions.sql"), []byte(createSessions), 0o600),
+		os.WriteFile(filepath.Join("database", "migrations", "0001_tables.sql"), []byte(migration), 0o600),
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func withSessions(app *orbel.App) {
 }
 
 func TestTheSessionsOfAnAccountAreInTheDatabaseOfTheTests(t *testing.T) {
-	inProject(t)
+	inProject(t, createSessions)
 
 	sessions := orbeltest.New(t, withSessions).App().Sessions()
 
@@ -67,7 +67,7 @@ func TestTheSessionsOfAnAccountAreInTheDatabaseOfTheTests(t *testing.T) {
 }
 
 func TestATestFindsNoRowOfAnotherOne(t *testing.T) {
-	inProject(t)
+	inProject(t, createSessions)
 
 	session, err := orbeltest.New(t, withSessions).App().Sessions().Start(t.Context(), "7", "Ada")
 	if err != nil {

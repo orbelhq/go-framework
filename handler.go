@@ -3,6 +3,7 @@ package orbel
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -130,11 +131,15 @@ func (a *App) handle(route *Route) http.HandlerFunc {
 	}
 }
 
-// answer checks the session, then the page and the input of the request, calls the handler and writes its reply.
+// answer checks the session, then the page and the input of the request, calls the handler and writes its answer.
 func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error {
 	request, err := a.requestOf(r, route)
 	if err != nil {
 		return err
+	}
+
+	if route.isIdempotent {
+		return a.answerOnce(w, request)
 	}
 
 	in, err := route.read(w, r)
@@ -142,14 +147,24 @@ func (a *App) answer(w http.ResponseWriter, r *http.Request, route *Route) error
 		return err
 	}
 
-	answer, err := route.handler(request, in)
-	if err != nil {
-		return err
+	shown, err := a.run(request, in)
+	if err == nil {
+		shown.write(w, r)
 	}
 
-	answer.isResource = a.showsResource(r, route, answer)
+	return err
+}
 
-	return writeReply(w, r, answer)
+// run calls the handler with its checked input.
+func (a *App) run(r *Request, in reflect.Value) (*representation, error) {
+	answer, err := r.route.handler(r, in)
+	if err != nil {
+		return nil, err
+	}
+
+	answer.isResource = a.showsResource(r.Request, r.route, answer)
+
+	return answer.representation()
 }
 
 // showsResource tells whether an answer shows what a GET of the resource does, so that its ETag is the one of the next

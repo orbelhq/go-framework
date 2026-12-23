@@ -142,16 +142,25 @@ func (route *Route) queryParameters() []JSON {
 	return parameters
 }
 
-// sentHeaders are the headers that the route reads: If-Match when it checks one.
+// sentHeaders are the headers that the route reads: If-Match when it checks one, and the key of an Idempotent route.
 func (route *Route) sentHeaders() []JSON {
-	if route.precondition == unchecked {
-		return nil
+	var headers []JSON
+
+	if route.precondition != unchecked {
+		headers = append(headers, JSON{
+			"name": "If-Match", "in": "header", "required": route.precondition == required, "schema": JSON{"type": "string"},
+			"description": "The ETag of the version that the client read: 412 when it is no longer the current one.",
+		})
 	}
 
-	return []JSON{{
-		"name": "If-Match", "in": "header", "required": route.precondition == required, "schema": JSON{"type": "string"},
-		"description": "The ETag of the version that the client read: 412 when it is no longer the current one.",
-	}}
+	if route.isIdempotent {
+		headers = append(headers, JSON{
+			"name": "Idempotency-Key", "in": "header", "required": true, "schema": JSON{"type": "string"},
+			"description": "A new UUID for each operation, and the same one to try it again: the answer is then the first one.",
+		})
+	}
+
+	return headers
 }
 
 // answeredHeaders are the headers of the success: those of Orbel, and those that the route describes.
@@ -232,12 +241,13 @@ func (route *Route) responses() JSON {
 // problems tells which problems the route itself makes possible, by status.
 func (route *Route) problems() map[string]bool {
 	return map[string]bool{
-		"400": len(route.input.body.rules) > 0 || route.output.isPaginated,
+		"400": route.isIdempotent || len(route.input.body.rules) > 0 || route.output.isPaginated,
 		"401": route.guards.requiresSession,
 		"404": len(parametersOf(route.segments)) > 0,
+		"409": route.isIdempotent,
 		"412": route.precondition != unchecked,
 		"428": route.precondition == required,
-		"422": len(route.input.body.rules)+len(route.input.query.rules) > 0,
+		"422": route.isIdempotent || len(route.input.body.rules)+len(route.input.query.rules) > 0,
 	}
 }
 

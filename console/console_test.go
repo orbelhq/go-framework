@@ -55,6 +55,15 @@ func TestOpenAPIPrintsOrWritesTheDocument(t *testing.T) {
 	command("openapi --output=../openapi.json").fails(t, 1, "../openapi.json")
 }
 
+func TestCachePruneDeletesWhatHasExpired(t *testing.T) {
+	emptyFolder(t)
+	command("cache prune --json").passes(t, `^{"pruned":true}`+"\n$")
+	command("cache prune").passes(t, "^Expired entries deleted.\n$")
+	file(t, "storage/broken", "")
+	t.Setenv("CACHE_PATH", "storage/broken")
+	command("cache prune").fails(t, 1, "not a directory")
+}
+
 func TestCacheClearEmptiesTheCache(t *testing.T) {
 	emptyFolder(t)
 	command("cache clear --json").passes(t, `^{"cleared":true}`+"\n$")

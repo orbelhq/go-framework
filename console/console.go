@@ -254,6 +254,23 @@ func runCacheClear(ctx context.Context, c *cli) (result, error) {
 	return cleared{Cleared: true}, nil
 }
 
+// pruned is the result of orbel cache prune.
+type pruned struct {
+	Pruned bool `json:"pruned"`
+}
+
+func (pruned) text() string {
+	return lines("Expired entries deleted.")
+}
+
+func runCachePrune(ctx context.Context, c *cli) (result, error) {
+	if err := c.app.Prune(ctx); err != nil {
+		return nil, err
+	}
+
+	return pruned{Pruned: true}, nil
+}
+
 func runServe(ctx context.Context, c *cli) (result, error) {
 	return nil, c.app.Run(ctx)
 }
