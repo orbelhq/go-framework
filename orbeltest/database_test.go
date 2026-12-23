@@ -92,7 +92,7 @@ var testDatabases = []struct {
 	{
 		"postgres://ada@db:5432/shop?sslmode=disable", "postgres://ada@db:5432/shop_test?sslmode=disable",
 		[]string{
-			"SELECT pg_advisory_lock(hashtext('orbel.tests'))", "SELECT current_database(), current_schema()",
+			"SELECT pg_advisory_lock(hashtext($1))", "SELECT current_database(), current_schema()",
 			`DROP SCHEMA "tables" CASCADE; CREATE SCHEMA "tables"`, "SELECT current_database(), current_schema()",
 			`DROP SCHEMA "tables" CASCADE; CREATE SCHEMA "tables"`,
 		},
@@ -100,7 +100,7 @@ var testDatabases = []struct {
 	{
 		"mysql://ada@db/shop", "mysql://ada@db/shop_test",
 		[]string{
-			"DO GET_LOCK(CONCAT('orbel.tests.', SHA1(DATABASE())), -1)", "SELECT DATABASE(), DATABASE()",
+			"DO GET_LOCK(CONCAT('orbel.tests.', SHA1(?)), -1)", "USE `shop_test`", "SELECT DATABASE(), DATABASE()",
 			"DROP DATABASE `tables`; CREATE DATABASE `tables`; USE `tables`", "SELECT DATABASE(), DATABASE()",
 			"DROP DATABASE `tables`; CREATE DATABASE `tables`; USE `tables`",
 		},
@@ -133,8 +133,10 @@ func TestADatabaseThatCannotBeRenewedFailsTheTest(t *testing.T) {
 		"postgres://ada@other/shop":  "the name of a database that they erase ends with _test, and shop does not",
 		"postgres://ada@select/shop": "refused",
 		"mysql://ada@do/shop":        "refused",
+		"mysql://ada@use/shop":       "refused",
 		"mysql://ada@select/shop":    "refused",
 		"mysql://ada@drop/shop":      "refused",
+		"mysql://ada@db:port/shop":   "orbel: DATABASE_URL is not a URL",
 		"oracle://ada@db/shop":       `orbel: DATABASE_URL starts with`,
 	} {
 		t.Setenv("DATABASE_URL", address)
