@@ -31,6 +31,7 @@ type Route struct {
 	handler         handler
 	function        any
 	output          reflect.Type
+	success         reflect.Type
 	summary         string
 	rules           validation.Rules
 	maxBody         int64

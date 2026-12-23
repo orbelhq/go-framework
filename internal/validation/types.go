@@ -97,6 +97,7 @@ func kindFor(input reflect.Type, field reflect.StructField, rule Kind) Kind {
 	}
 
 	panicOnUnreadable(input, field, kind)
+	panicOnNestedRules(input, field)
 	panicOnWrongRule(input, field, kind, rule)
 
 	return kind
@@ -117,6 +118,37 @@ func panicOnUnreadable(input reflect.Type, field reflect.StructField, kind Kind)
 	if kind == Any {
 		panic(fmt.Sprintf("validation: %s.%s is a %s, which an input cannot hold", input.Name(), field.Name, field.Type))
 	}
+}
+
+// panicOnNestedRules panics on a list or a map of structs whose fields have rules, which nothing would check: only the
+// fields of the input itself have rules.
+func panicOnNestedRules(input reflect.Type, field reflect.StructField) {
+	element := elementTypeOf(valueTypeOf(field.Type))
+	if element.Kind() != reflect.Struct {
+		return
+	}
+
+	nested := reflect.VisibleFields(element)
+	if index := slices.IndexFunc(nested, hasRules); index >= 0 {
+		panic(fmt.Sprintf("validation: %s.%s has rules on %s, which are not checked in a list or a map: check them "+
+			"in the handler", input.Name(), field.Name, nested[index].Name))
+	}
+}
+
+// hasRules tells whether the field has a validate tag.
+func hasRules(field reflect.StructField) bool {
+	_, found := field.Tag.Lookup("validate")
+
+	return found
+}
+
+// elementTypeOf is the type of the elements of a list or a map, through the pointers and the lists of lists.
+func elementTypeOf(t reflect.Type) reflect.Type {
+	for slices.Contains([]reflect.Kind{reflect.Pointer, reflect.Slice, reflect.Map}, t.Kind()) && t != fileType {
+		t = t.Elem()
+	}
+
+	return t
 }
 
 // panicOnWrongRule panics on a kind rule that is not the kind of the type of the field.

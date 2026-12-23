@@ -44,6 +44,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The OpenAPI document gives the status that a route answers: `204` for `None`, `200` for a value and `201` for a `POST`
+  that returns `Created`. It said `201` for every `POST` and `204` for every `DELETE`.
+- An input with `validate` tags inside a list or a map of structs stops the API when it starts: nothing checked them, and
+  a wrong value reached the handler.
 - An API no longer opens a connection per request under load until PostgreSQL or MySQL refuses them: the pool that
   `New` opens for any `DATABASE_URL` had no limit. `database.Open` alone keeps the pool of `database/sql`.
 - `New` stops with an error when the database does not answer within 10 seconds, where it could wait without end.

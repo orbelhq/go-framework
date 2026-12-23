@@ -114,3 +114,27 @@ func TestADateTimeIsADateTimeInTheDocument(t *testing.T) {
 		t.Errorf("the document has no %s\n%s", want, encoded)
 	}
 }
+
+func TestTheDocumentGivesTheStatusThatEachRouteAnswers(t *testing.T) {
+	document := documentOf(t, built(t, func(cfg orbel.Config) (*orbel.App, error) {
+		app, err := orbel.New(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		app.Version(1, statuses)
+
+		return app, nil
+	}))
+
+	holdsAll(t, document, `"responses":{"200":`, `"responses":{"201":`, `"responses":{"204":`)
+}
+
+// statuses are a POST that answers a value, one that creates a resource and one that answers nothing.
+func statuses(r *orbel.Router, _ *orbel.App) {
+	orbel.Post(r, "/sign-in", func(_ *orbel.Request, _ orbel.None) (string, error) { return "token", nil })
+	orbel.Post(r, "/users", func(_ *orbel.Request, _ orbel.None) (*orbel.Response, error) {
+		return orbel.Created("/v1/users/1", nil), nil
+	})
+	orbel.Post(r, "/ping", func(_ *orbel.Request, _ orbel.None) (orbel.None, error) { return orbel.None{}, nil })
+}
