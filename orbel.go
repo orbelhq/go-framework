@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"net/http"
 	"slices"
 	"time"
 
@@ -31,20 +30,20 @@ type App struct {
 
 	middlewares []Middleware
 	routes      []*Route
-	tree        *node
-	versions    map[int]*version
-	tools       map[string]*Route
-	seeds       []Seed
-	problems    []ProblemRule
-	checks      []Check
-	throttles   int
+	// tree is filled as the routes are declared, then read by the server.
+	tree      *node
+	versions  map[int]*version
+	tools     map[string]*Route
+	seeds     []Seed
+	problems  []ProblemRule
+	checks    []Check
+	throttles int
 
-	// errs are the mistakes of the declaration, which stop the start; the API is built once it ended.
+	// errs are the mistakes of the declaration, which stop the start. Once the API is built, nothing is declared any more,
+	// and server answers the requests.
 	errs    []error
 	isBuilt bool
-	entries map[string]http.HandlerFunc
-	handler http.Handler
-	access  http.Handler
+	server  *server
 }
 
 // Seed inserts rows for development: a function of database/seeds.
@@ -118,12 +117,10 @@ func assemble(cfg Config, db *database.DB) *App {
 	}
 }
 
-// build ends the declaration: it returns its mistakes, or wraps the routes in the middlewares.
+// build ends the declaration: it returns its mistakes, or makes the server of what was declared.
 func (a *App) build() error {
 	a.isBuilt = true
-	a.entries = a.builtins()
-	a.handler = wrap(http.HandlerFunc(a.serveRoutes), a.middlewares)
-	a.access = accessLog{logger: a.config.Logger, level: a.config.AccessLogLevel.Level(), next: a.dispatch}
+	a.server = newServer(a)
 
 	return errors.Join(append(a.errs, a.checkKeys())...)
 }

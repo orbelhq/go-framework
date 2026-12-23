@@ -202,7 +202,7 @@ func (t routeTools) Call(ctx context.Context, name string, arguments map[string]
 	request := t.requestOf(ctx, route, arguments)
 
 	parts, isPath := splitPath(request.URL.EscapedPath())
-	if end := t.app.tree.find(parts); !isPath || end == nil || end.route(route.Method) != route {
+	if end := t.app.server.tree.find(parts); !isPath || end == nil || end.route(route.Method) != route {
 		return mcp.Result{Text: "Send a valid value for each parameter of the path.", IsError: true}, nil
 	}
 

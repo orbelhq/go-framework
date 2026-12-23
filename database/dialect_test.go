@@ -88,3 +88,20 @@ func TestEachDialectWritesItsOwnSQL(t *testing.T) {
 		t.Errorf("name, placeholder, quote, id parameter, returns id, commits DDL, lock = %v, want %v", got, want)
 	}
 }
+
+func TestEachDialectInsertsARowThatMayBeThereInItsOwnWords(t *testing.T) {
+	for dialect, want := range map[database.Dialect][]string{
+		database.SQLite:   {"ON CONFLICT (id) DO NOTHING", "ON CONFLICT (id) DO UPDATE SET a = ?, b = 1"},
+		database.Postgres: {"ON CONFLICT (id) DO NOTHING", "ON CONFLICT (id) DO UPDATE SET a = $1, b = 1"},
+		database.MySQL:    {"ON DUPLICATE KEY UPDATE id = id", "ON DUPLICATE KEY UPDATE a = ?, b = 1"},
+	} {
+		got := []string{
+			database.OnConflict(dialect, "id"),
+			database.OnConflict(dialect, "id", "a = "+dialect.Placeholder(1), "b = 1"),
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %q, want %q", dialect.Name(), got, want)
+		}
+	}
+}
