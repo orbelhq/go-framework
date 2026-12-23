@@ -88,6 +88,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
   records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
   A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
+- `/docs` without a route names `orbel make resource`: it sent to `routes/v1.go`, which a new project does not have.
 
 ## [1.1.1] - 2026-12-23
 

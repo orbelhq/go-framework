@@ -34,6 +34,7 @@ it with the [orbel command](https://github.com/orbelhq/cli):
 ```bash
 git clone --branch=1.x https://github.com/orbelhq/go my-api
 cd my-api
+rm -rf .git && git init
 cp .env.example .env
 orbel serve
 ```
@@ -44,10 +45,10 @@ Your API answers on http://localhost:8000.
 
 ## A Quick Example
 
-A route is one line in the file of its domain, `routes/users.go`:
+A route is one line in the file of its domain, `internal/users/interfaces/routes.go`:
 
 ```go
-orbel.Post(r, "/users", user.Create).Summary("Create a user")
+orbel.Post(r, "/users", h.Create).Summary("Create a user")
 ```
 
 Its handler takes the struct of its input, validated before the call:
@@ -82,7 +83,7 @@ change it has not seen.
 
 | Feature | What you get |
 | --- | --- |
-| [Routing](https://orbelhq.com/go/1.x/routing) and [versions](https://orbelhq.com/go/1.x/versioning) | One routes file per version, served under its own prefix, and deprecated versions |
+| [Routing](https://orbelhq.com/go/1.x/routing) and [versions](https://orbelhq.com/go/1.x/versioning) | One list of domains per version, served under its own prefix, and deprecated versions |
 | [Validation](https://orbelhq.com/go/1.x/validation) | Rules in the `validate` tags of the input, [uploaded files](https://orbelhq.com/go/1.x/uploads) included |
 | [Database](https://orbelhq.com/go/1.x/database) | JSON files to start, then SQLite, PostgreSQL or MySQL from `.env`, with the same code |
 | [Sessions](https://orbelhq.com/go/1.x/sessions), [rate limiting](https://orbelhq.com/go/1.x/rate-limiting), [CORS](https://orbelhq.com/go/1.x/cors) | Bearer tokens stored as hashes, a limit per client, standard `net/http` middleware |
