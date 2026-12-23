@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"strings"
@@ -26,7 +27,7 @@ const (
 // otherwise.
 func readInput(w http.ResponseWriter, r *http.Request, route *Route) (map[string]any, error) {
 	if isReadMethod(r.Method) {
-		return validation.Cast(r.URL.Query(), route.rules), nil
+		return readQuery(r, route.rules), nil
 	}
 
 	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -35,6 +36,14 @@ func readInput(w http.ResponseWriter, r *http.Request, route *Route) (map[string
 	}
 
 	return readJSON(w, r, media, route)
+}
+
+// readQuery reads the query string. An empty text is not sent, unlike in a body: ?name= filters nothing.
+func readQuery(r *http.Request, rules validation.Rules) map[string]any {
+	sent := validation.Cast(r.URL.Query(), rules)
+	maps.DeleteFunc(sent, func(_ string, value any) bool { return value == "" })
+
+	return sent
 }
 
 // isForm tells whether the body is a multipart form that the route reads: one that takes files.

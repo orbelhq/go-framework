@@ -12,6 +12,6 @@ type CreateParams struct {
 // UpdateParams is the body of PATCH /v{{.Version}}/{{.Path}}/1: only the fields sent change.
 type UpdateParams struct {
 {{- range .Fields}}
-	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},{{.Omit}}"{{with .Tag}} validate:"{{.}}"{{end}}`
+	{{.Go}} {{.UpdateType}} `json:"{{.JSON}},{{.Omit}}"{{with .UpdateTag}} validate:"{{.}}"{{end}}`
 {{- end}}
 }
