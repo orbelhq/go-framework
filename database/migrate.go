@@ -105,32 +105,25 @@ func (m migrator) runPending(ctx context.Context) ([]string, error) {
 	return applied, errors.Join(err, m.keys.restore(context.WithoutCancel(ctx), m.conn))
 }
 
-// applyAll applies the files in order, stops at the first that fails, and returns the names of those it applied.
+// applyAll applies the files in order, stops at the first that fails, and returns the names of those it applied. A
+// file that another run applied meanwhile is left out, and is no error.
 func (m migrator) applyAll(ctx context.Context, names []string) ([]string, error) {
-	var err error
-
 	applied := []string{}
 
-	for i := 0; i < len(names) && err == nil; i++ {
-		applied, err = m.applyTo(ctx, applied, names[i])
+	for _, name := range names {
+		err := m.apply(ctx, name)
+		if errors.Is(err, errAppliedByAnotherRun) {
+			continue
+		}
+
+		if err != nil {
+			return applied, err
+		}
+
+		applied = append(applied, name)
 	}
 
-	return applied, err
-}
-
-// applyTo applies the file and adds its name to those applied. A file that another run applied meanwhile is left
-// out, and is no error.
-func (m migrator) applyTo(ctx context.Context, applied []string, name string) ([]string, error) {
-	err := m.apply(ctx, name)
-	if errors.Is(err, errAppliedByAnotherRun) {
-		return applied, nil
-	}
-
-	if err != nil {
-		return applied, err
-	}
-
-	return append(applied, name), nil
+	return applied, nil
 }
 
 // migrationFiles are the names of the .sql files of dir, in name order; none when dir does not exist.

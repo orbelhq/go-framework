@@ -55,15 +55,14 @@ func (t *Timeouts) each() []timeout {
 
 // readTimeouts reads the settings of the timeouts.
 func (c *Config) readTimeouts(env config.Env) error {
-	var err error
+	settings := c.Timeouts.each()
+	mistakes := make([]error, len(settings))
 
-	for _, setting := range c.Timeouts.each() {
-		if *setting.value, err = readLifetime(env, setting.name, setting.fallback); err != nil {
-			return err
-		}
+	for i, setting := range settings {
+		*setting.value, mistakes[i] = readLifetime(env, setting.name, setting.fallback)
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 // withDefaults gives each timeout that is 0 its default.
@@ -77,13 +76,16 @@ func (t Timeouts) withDefaults() Timeouts {
 
 // check refuses a negative timeout, which net/http reads as none.
 func (t Timeouts) check() error {
+	var mistakes []error
+
 	for _, setting := range t.each() {
 		if *setting.value < 0 {
-			return fmt.Errorf("orbel: the timeout %s must not be negative: %s", setting.name, *setting.value)
+			mistakes = append(mistakes,
+				fmt.Errorf("orbel: the timeout %s must not be negative: %s", setting.name, *setting.value))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 // listenAddress joins HOST and PORT, a port number from 0 to 65535.

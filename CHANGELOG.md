@@ -12,6 +12,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `LoadConfig` and `New` return every mistake of the configuration in one error, a line each: they stopped at the first.
 - `orbel check` no longer counts what only declares: the lines of the `orbel.Routes{...}` that a function returns, unless a
   function literal is in it, and the parameters of a constructor that returns `T{...}` with each of them in a field. One
   that returns `&T{...}`, or that takes a pointer, a function, an interface or a channel, receives dependencies, and keeps

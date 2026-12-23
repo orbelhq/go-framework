@@ -2,6 +2,7 @@ package orbel
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -85,8 +86,8 @@ func (c Config) LogValue() slog.Value {
 }
 
 // LoadConfig reads the configuration from the .env file at path, which may be missing, and from the environment,
-// which wins over the file, then gives each missing setting its default. It returns the error of the first setting
-// that is wrong.
+// which wins over the file, then gives each missing setting its default. It returns the mistakes of all the settings
+// in one error.
 func LoadConfig(path string) (Config, error) {
 	env, err := config.Load(path)
 	if err != nil {
@@ -106,35 +107,21 @@ func LoadConfig(path string) (Config, error) {
 // readConfig reads the settings of the environment, without their defaults.
 func readConfig(env config.Env) (Config, error) {
 	address, err := listenAddress(env.Get("HOST", "127.0.0.1"), env.Get("PORT", "8000"))
-	if err != nil {
-		return Config{}, err
-	}
-
 	cfg := Config{
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
 		Address: address, DatabaseURL: env.Get("DATABASE_URL", defaultDatabase),
 		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
 		Hosts: listEntries(env.Get("APP_HOSTS", "")),
 	}
-	err = cfg.readChecked(env)
 
-	return cfg, err
+	return cfg, errors.Join(err, cfg.readChecked(env))
 }
 
-// readChecked reads the settings that can be wrong, and stops at the first that is: APP_DEBUG, the levels
-// of the log, TRUSTED_PROXIES, the database, the sessions and the timeouts.
+// readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
+// of the log, TRUSTED_PROXIES, the database, the sessions, the lifetimes and the timeouts.
 func (c *Config) readChecked(env config.Env) error {
-	steps := []func(env config.Env) error{
-		c.readDebug, c.readLogger, c.readProxies, c.readPool, c.readSessions, c.readTimeouts,
-	}
-
-	var err error
-
-	for i := 0; i < len(steps) && err == nil; i++ {
-		err = steps[i](env)
-	}
-
-	return err
+	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readPool(env), c.readSessions(env),
+		c.readLifetimes(env), c.readTimeouts(env))
 }
 
 // debugEnvironments are the values of APP_ENV where APP_DEBUG counts: a server with another one, even misspelled,
@@ -155,7 +142,7 @@ func (c *Config) readLogger(env config.Env) error {
 	line, lineErr := parseLevel("ACCESS_LOG_LEVEL", env.Get("ACCESS_LOG_LEVEL", "debug"))
 	c.Logger, c.AccessLogLevel = logger, line
 
-	return cmp.Or(err, lineErr)
+	return errors.Join(err, lineErr)
 }
 
 // readProxies reads TRUSTED_PROXIES.
@@ -167,29 +154,22 @@ func (c *Config) readProxies(env config.Env) error {
 	return err
 }
 
-// readSessions reads SESSION_COOKIE and SESSION_LIFETIME.
+// readSessions reads SESSION_COOKIE.
 func (c *Config) readSessions(env config.Env) error {
-	cookie, err := env.Bool("SESSION_COOKIE", false)
-	if err != nil {
-		return err
-	}
+	var err error
 
-	c.SessionCookie = cookie
+	c.SessionCookie, err = env.Bool("SESSION_COOKIE", false)
 
-	return c.readLifetimes(env)
+	return err
 }
 
 // readLifetimes reads SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
 func (c *Config) readLifetimes(env config.Env) error {
-	var err error
+	session, sessionErr := readLifetime(env, "SESSION_LIFETIME", defaultSessionLifetime)
+	idempotency, idempotencyErr := readLifetime(env, "IDEMPOTENCY_LIFETIME", defaultIdempotencyLifetime)
+	c.SessionLifetime, c.IdempotencyLifetime = session, idempotency
 
-	if c.SessionLifetime, err = readLifetime(env, "SESSION_LIFETIME", defaultSessionLifetime); err != nil {
-		return err
-	}
-
-	c.IdempotencyLifetime, err = readLifetime(env, "IDEMPOTENCY_LIFETIME", defaultIdempotencyLifetime)
-
-	return err
+	return errors.Join(sessionErr, idempotencyErr)
 }
 
 // readLifetime reads a number of seconds, from 1 second to about 292 years.
@@ -223,30 +203,36 @@ func (c Config) withDefaults() Config {
 	c.Version = cmp.Or(c.Version, "1.0.0")
 	c.Environment = cmp.Or(c.Environment, production)
 	c.Address = cmp.Or(c.Address, "127.0.0.1:8000")
-	c.DatabaseURL = cmp.Or(c.DatabaseURL, defaultDatabase)
-	c.DatabaseMaxConnections = cmp.Or(c.DatabaseMaxConnections, defaultMaxConnections)
+	c.Hosts = canonicalHosts(c.Hosts)
+	c.TrustedProxies = slices.Clone(c.TrustedProxies)
+	c.Timeouts = c.Timeouts.withDefaults()
 
-	return c.withRuntimeDefaults()
+	return c.withStorageDefaults().withLogDefaults()
 }
 
-// withRuntimeDefaults gives the paths, the sessions and the logger their defaults.
-func (c Config) withRuntimeDefaults() Config {
+// withStorageDefaults gives the database, the files and how long the API keeps things their defaults.
+func (c Config) withStorageDefaults() Config {
+	c.DatabaseURL = cmp.Or(c.DatabaseURL, defaultDatabase)
+	c.DatabaseMaxConnections = cmp.Or(c.DatabaseMaxConnections, defaultMaxConnections)
 	c.CachePath = cmp.Or(c.CachePath, "storage/cache")
 	c.UploadPath = cmp.Or(c.UploadPath, "storage/uploads")
 	c.SessionLifetime = cmp.Or(c.SessionLifetime, defaultSessionLifetime)
 	c.IdempotencyLifetime = cmp.Or(c.IdempotencyLifetime, defaultIdempotencyLifetime)
-	c.Timeouts = c.Timeouts.withDefaults()
-	c.TrustedProxies = slices.Clone(c.TrustedProxies)
-	c.Hosts = canonicalHosts(c.Hosts)
+
+	return c
+}
+
+// withLogDefaults gives the logs their defaults.
+func (c Config) withLogDefaults() Config {
 	c.Logger = withRequestIDs(cmp.Or(c.Logger, slog.New(slog.NewTextHandler(os.Stderr, nil))))
 	c.AccessLogLevel = cmp.Or[slog.Leveler](c.AccessLogLevel, slog.LevelDebug)
 
 	return c
 }
 
-// check tells what in the configuration, its defaults given, cannot work.
+// check returns all that, in the configuration, its defaults given, cannot work.
 func (c Config) check() error {
-	return cmp.Or(checkLifetime("SessionLifetime", c.SessionLifetime),
+	return errors.Join(checkLifetime("SessionLifetime", c.SessionLifetime),
 		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(), c.Timeouts.check())
 }
 

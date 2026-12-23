@@ -100,17 +100,21 @@ func (checkedAll) text() string {
 	return ""
 }
 
+// runCheck runs every step, and stops at a line that it cannot write; it exits with 1 when a step failed.
 func runCheck(ctx context.Context, c *cli) (result, error) {
 	all := checkedAll{Passed: true}
-	steps := checkSteps(ctx)
 
-	var err error
-
-	for i := 0; i < len(steps) && err == nil; i++ {
-		err = c.runStep(&all, steps[i])
+	for _, step := range checkSteps(ctx) {
+		if err := c.runStep(&all, step); err != nil {
+			return nil, err
+		}
 	}
 
-	return all.outcome(err)
+	if !all.Passed {
+		return all, exitCode(1)
+	}
+
+	return all, nil
 }
 
 // runStep runs the step, adds it to all and shows it.
@@ -131,19 +135,6 @@ func (c *cli) show(done checked) error {
 	_, err := io.WriteString(c.out, done.text())
 
 	return err
-}
-
-// outcome is the result of orbel check: err when a line could not be written, exit code 1 when a step failed.
-func (all checkedAll) outcome(err error) (result, error) {
-	if err != nil {
-		return nil, err
-	}
-
-	if !all.Passed {
-		return all, exitCode(1)
-	}
-
-	return all, nil
 }
 
 // check runs the step.
