@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `/docs` without a route names `orbel make resource`: it sent to `routes/v1.go`, which a new project does not have.
+
 ## [2.0.0] - 2026-12-23
 
 An application is written another way, simpler, and the same one in every language of Orbel. [UPGRADE.md](UPGRADE.md)
@@ -151,7 +155,7 @@ on their releases.
 - A field with two tags, such as `query` and `json`, is always read from the path first, then the query, then the body.
 - `Accept-Version` never changes the path of a route that exists as it was sent.
 
-## [1.2.0] - not released yet
+## [1.2.0] - 2026-12-23
 
 ### Added
 
@@ -161,6 +165,20 @@ on their releases.
   that many connections open to its database. A request waits for a free one until it ends, which may be when its
   client leaves; the number times the processes must stay under the `max_connections` of the server. Each connection
   is renewed after 30 minutes, or after 5 minutes unused.
+- Package `failure`, the errors of a business rule, which know nothing of HTTP: `failure.Refused("The user is already
+  deactivated.")` returned by a model answers `409` with that message as the detail, and `failure.NotFound("No user
+  has this email.")` answers `404`. Wrapped with `%w`, they answer the same, and the wrapping text never reaches the
+  client, nor that of a tool call of `POST /mcp`. A `*problem.Error` in the chain wins; any other error stays a `500`.
+- The OpenAPI document lists `409` on every route that writes: a business rule or a stored row can refuse it.
+- `Storage.Transaction(ctx, work)` runs `work` in one transaction: every call of a table, of `Exists` and of `Unique`
+  made with the `ctx` it receives is part of it, which commits when `work` returns nil and rolls back on an error or a
+  panic. `Table.Lock(ctx, id)` reads a model and keeps it until the transaction ends, so that a rule such as "the
+  stock never goes below zero" holds under concurrent requests: `SELECT ... FOR UPDATE` on PostgreSQL and MySQL; on
+  SQLite and on JSON tables, the transaction holds the database or the storage from its start. `Storage.SQLTx(ctx)`
+  gives the `*sql.Tx` for raw SQL in the same transaction. A JSON transaction writes each changed file at its commit,
+  all of them or none when one would pass 8 MiB. Inside `work`, use its `ctx` only: a call with another one waits for
+  the end of the transaction, and never returns on JSON storage. After a call that failed, `work` returns its error:
+  PostgreSQL refuses the rest of the transaction.
 
 ### Changed
 
@@ -177,6 +195,11 @@ on their releases.
 - `orbel check` keeps the storage of a domain in its `infrastructure` layer (rule `layers`): the three other layers
   never import `database/sql` or `database`, nor build a table with `store.NewTable`, and `domain` never imports
   `store`. Tests are free, and the façade is not checked.
+- `orbel check` refuses the `problem` package in the `application`, `domain` and `infrastructure` layers of a domain
+  (rule `layers`): HTTP errors belong to its interface layer. A 1.1 project that returns `problem.New` from those
+  layers fails the check; return `failure.Refused("…")` in place of a `409` and `failure.NotFound("…")` in place of a
+  `404`, which answer the same. For another status, return a plain or a `failure` error, and build the
+  `problem.New(status, …)` in the handler of `interfaces`.
 - SQLite enforces the foreign keys of a database opened by `database.Open`, as PostgreSQL and MySQL do: deleting a row
   that another row needs answers `409`. `sqlite:shop.sqlite?_pragma=foreign_keys(0)` turns them off.
 - `database.Migrate` runs on one connection of the database. On SQLite with the foreign keys on, they are off while the
@@ -186,9 +209,16 @@ on their releases.
   file, and is rolled back. The check counts those rows: it misses a file that repairs one row and breaks another, a
   `REFERENCES` left to a dropped table that has no child row, and a row that another connection repairs while a file
   runs. The keys are on again when the run ends, or the connection is closed.
-
 - `orbel make migration` writes in the new file how each database writes the `id` column of a table, and that MySQL
   ignores a `REFERENCES` written on a column.
+- A SQLite transaction takes the write lock as it begins (`_txlock=immediate`, unless `DATABASE_URL` sets
+  `_txlock`): one that read, then wrote, failed at once on the lock of another writer.
+- `Seeder.Table` inserts its rows in one transaction: all of them, or none when one fails, and a JSON table is written
+  once, where 1.1 wrote its file for each row and kept the rows before the one that failed.
+- `Seeder.Table` checks each field of a row whose `validate` tag holds `unique=<table>` before it inserts the row, as
+  the rule checks a request: a value that another row holds is `ErrConflict`, which names the column and the value.
+  A seed run twice now fails on JSON storage as it does on a SQL table with a `UNIQUE` constraint, and leaves the
+  table as it was; 1.1 inserted the same values again on JSON storage.
 
 ### Fixed
 
@@ -208,6 +238,7 @@ on their releases.
   `GET_LOCK`, from the moment it reads which files are pending until its last file; on PostgreSQL and SQLite, it
   records a file before running it, in the same transaction, and the other run waits on that row, then skips the file.
   A file that deletes its own row from `migrations` fails on PostgreSQL and SQLite, as one that drops the table did.
+- `/docs` without a route names `orbel make resource`: it sent to `routes/v1.go`, which a new project does not have.
 
 ## [1.1.1] - 2026-12-23
 
@@ -1016,8 +1047,9 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.0.0...2.x
 [2.0.0]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0
+[1.2.0]: https://github.com/orbelhq/go-framework/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/orbelhq/go-framework/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/orbelhq/go-framework/compare/v0.12.0...v1.0.0
