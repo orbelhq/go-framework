@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `orbel check` takes `users.RoutesV2(app)` in `bootstrap/routes.go`: outside its domain, the name `RoutesV2`
+  or `ResponseV2` follows the rule of `Routes` or `Response`.
+
 ## [2.0.0-rc.2] - 2026-12-23
 
 ### Changed

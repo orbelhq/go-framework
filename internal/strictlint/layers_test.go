@@ -81,6 +81,23 @@ func TestTheStartOfTheAPIListsTheRoutesOnly(t *testing.T) {
 	}})
 }
 
+func TestALaterVersionOfTheAPIFollowsTheSameRoles(t *testing.T) {
+	expectRoles(t, map[string][]string{
+		"bootstrap/routes.go": {
+			importing("bootstrap", "var all = []any{users.RoutesV2, users.RoutesV10, users.ModuleV2}", "shop/internal/users"),
+		},
+		"bootstrap/app.go": {
+			importing("bootstrap", "var all = []any{users.RoutesV0, users.RoutesV2Beta}", "shop/internal/users"),
+			"7:17: users.RoutesV0 is refused in the start of the API: list the routes or the module (roles)",
+			"7:33: users.RoutesV2Beta is refused in the start of the API: list the routes or the module (roles)",
+		},
+		"internal/orders/payments.go": {
+			importing("orders", "var used = users.ResponseV2", "shop/internal/users"),
+			"7:12: users.ResponseV2 is the entry of another domain: call its service instead (roles)",
+		},
+	})
+}
+
 func TestAMiddlewareOfTheProjectUsesNoStorageAndNoDomain(t *testing.T) {
 	expectRoles(t, map[string][]string{"bootstrap/middleware/audit.go": {
 		importing("middleware", "var all = users.NewHandler", "database/sql", "net/http", "shop/internal/users"),

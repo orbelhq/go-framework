@@ -102,12 +102,20 @@ func (at place) reach(to place) string {
 // checkEntries reports each use of the entry of another domain: a domain calls the service of another one.
 func (w *walker) checkEntries(file *ast.File) {
 	w.checkSelectors(file, func(name string) string {
-		if slices.Contains(entryNames, name) || name == "Module" {
+		if name = unversioned(name); slices.Contains(entryNames, name) || name == "Module" {
 			return "the entry of another domain: call its service instead"
 		}
 
 		return ""
 	})
+}
+
+// versionSuffix ends the name of what a later version of the API adds to a domain: RoutesV2, ResponseV2.
+var versionSuffix = regexp.MustCompile(`V[1-9][0-9]*$`)
+
+// unversioned is the name of a part of a domain, whatever the version of the API that it serves: Routes of RoutesV2.
+func unversioned(name string) string {
+	return versionSuffix.ReplaceAllString(name, "")
 }
 
 // bootstrapPath is the folder that starts the API, and that of its technical middlewares.
@@ -127,7 +135,7 @@ func (w *walker) checkBootstrap(file *ast.File) {
 	}
 
 	w.checkSelectors(file, func(name string) string {
-		if name == "Routes" || name == "Module" {
+		if name = unversioned(name); name == "Routes" || name == "Module" {
 			return ""
 		}
 
