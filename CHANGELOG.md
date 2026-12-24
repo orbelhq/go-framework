@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-24
+
 ### Added
 
 - `DATABASE_READ_URL` (`Config.DatabaseReadURL`), optional, names a replica of the database.
