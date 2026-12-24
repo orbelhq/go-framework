@@ -15,7 +15,7 @@ import (
 //go:embed templates/*.tmpl
 var templateFiles embed.FS
 
-// templates are those of a domain, named model.go.tmpl, handler.go.tmpl...
+// templates are those of a domain, named model.go.tmpl, handler.go.tmpl..., and that of a seed.
 var templates = template.Must(template.ParseFS(templateFiles, "templates/*.tmpl"))
 
 // resource is a resource to write: its names, its fields and the version that serves it.
@@ -53,7 +53,7 @@ func (r resource) files() ([]change, error) {
 	files := make([]change, len(paths))
 
 	for i, role := range slices.Concat(roles, []string{"model", "test"}) {
-		files[i] = change{file: paths[i], code: r.render(role)}
+		files[i] = change{file: paths[i], code: render(role, r)}
 	}
 
 	return formatted(files)
@@ -70,12 +70,12 @@ func (r resource) paths() []string {
 	return append(paths, path.Join(r.folder(), r.File+".go"), r.testFile())
 }
 
-// render is the code of the template of a role filled with the resource. The templates are those of this package, tried
-// by its tests: they fill.
-func (r resource) render(role string) []byte {
+// render is the code of a template filled with a resource or a seed. The templates are those of this package, tried by
+// its tests: they fill.
+func render(name string, written any) []byte {
 	var code bytes.Buffer
 
-	_ = templates.ExecuteTemplate(&code, role+".go.tmpl", r)
+	_ = templates.ExecuteTemplate(&code, name+".go.tmpl", written)
 
 	return code.Bytes()
 }

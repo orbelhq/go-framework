@@ -127,7 +127,7 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
 
 `make lint` also checks what the core gives a project: `scripts/rules.sh` runs the rules of `orbel check` on the code of
 `console/testdata/bypasses/`, which a project would hide, and `scripts/generated.sh` makes a project with
-`make resource` and `make api`, then lints and tests the code they write.
+`make resource`, `make api` and `make seed`, then lints and tests the code they write.
 
 ## Extension points
 

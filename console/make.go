@@ -16,12 +16,12 @@ type changed struct {
 	Next  string   `json:"next"`
 }
 
-// text tells the files created from the only one that a command updates, that of the routes.
+// text tells the files created from those of bootstrap/, which a command updates.
 func (c changed) text() string {
 	text := make([]string, 0, len(c.Files)+1)
 
 	for _, file := range c.Files {
-		if file == apiFile {
+		if file == apiFile || file == appFile {
 			text = append(text, "Updated: "+file)
 		} else {
 			text = append(text, "Created: "+file)
@@ -39,7 +39,7 @@ func (c changed) text() string {
 const migrateNext = "Create its table: orbel migrate"
 
 func runMakeResource(_ context.Context, c *cli) (result, error) {
-	names, nameErr := namesOf(c.argument(0, ""))
+	names, nameErr := namesOf(c.argument(""))
 	fields, fieldsErr := parseFields(c.args[min(1, len(c.args)):])
 
 	if err := cmp.Or(nameErr, fieldsErr); err != nil {
@@ -139,7 +139,7 @@ func (m madeAPI) text() string {
 // rules of the body, routed by its version. A domain that exists already is left as it is, and a path that no code can
 // serve is named with its reason: the command then exits with 1.
 func runMakeAPI(_ context.Context, c *cli) (result, error) {
-	file := c.argument(0, "openapi.json")
+	file := c.argument("openapi.json")
 
 	document, err := c.project.readDocument(file)
 	if err != nil {

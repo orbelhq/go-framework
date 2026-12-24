@@ -60,7 +60,7 @@ type Seed func(ctx context.Context, seeder *store.Seeder) error
 //
 //	func API(app *orbel.App) {
 //		app.Use(app.Throttle(60, time.Minute))
-//		app.Seeds(seeds.All)
+//		app.Seeds(seeds.Users, seeds.Products)
 //		app.Version(1, users.Routes(app), products.Routes(app))
 //	}
 func New(cfg Config, declare func(app *App)) (*App, error) {
@@ -200,7 +200,7 @@ func (a *App) Problems(rules ...ProblemRule) {
 	}
 }
 
-// Seeds adds the seeds that orbel db seed runs, in their order.
+// Seeds adds the seeds that orbel db seed runs, in their order: orbel make seed adds each one.
 func (a *App) Seeds(seeds ...Seed) {
 	a.mustDeclare("Seeds")
 	a.seeds = append(a.seeds, seeds...)
