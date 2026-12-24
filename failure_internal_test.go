@@ -3,6 +3,7 @@ package orbel
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -58,8 +59,9 @@ func left(t *testing.T) *http.Request {
 
 func TestAClientThatLeftIsNoErrorOfTheServer(t *testing.T) {
 	for err, line := range map[error]string{
-		context.Canceled:            "level=DEBUG msg=\"request cancelled\" error=\"context canceled\"",
-		&panicError{value: "a bug"}: "level=ERROR msg=\"internal error\"",
+		context.Canceled: "level=DEBUG msg=\"request cancelled\" error=\"context canceled\"",
+		errors.New("Error 1062 (23000): Duplicate entry 'ada' for key 'x'"): "Duplicate entry [hidden] for key",
+		&panicError{value: "a bug"}:                                         "level=ERROR msg=\"internal error\"",
 	} {
 		var log bytes.Buffer
 

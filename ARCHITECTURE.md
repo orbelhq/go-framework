@@ -99,10 +99,10 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | --- | --- |
 | `orbel` | The modules that share the request and the route, a file or a few each. Splitting them would take a cycle or exported internals, as `net/http` keeps its server, its mux and its cookies in one package |
 | ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
-| ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `proxy.go` |
+| ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `failure_log.go`, `proxy.go` |
 | ↳ Routing | The routes, their tree, the versions, the OpenAPI document and `/docs` (`docs/` holds the page): `route.go`, `path.go`, `tree.go`, `version.go`, `openapi.go`, `jsonschema.go`, `docs.go` |
 | ↳ Session | Bearer sessions, with the store that keeps them: `session.go`, `session_*.go` |
-| ↳ Throttle, Cors | The rate limit by client IP, and CORS: `throttle.go`, `cors.go` |
+| ↳ Throttle, Cors | The rate limit by client IP, and CORS: `throttle.go`, `throttle_store.go`, `cors.go` |
 | ↳ Idempotency | The answers of a request sent twice: `idempotency.go`, `idempotency_store.go` |
 | ↳ Config | The configuration of the app, read once from `.env` (`LoadConfig`): `config.go`, over the package `config` |
 | ↳ Log | One line per request, and the `request_id` of each record: `accesslog.go`, `requestid.go` |

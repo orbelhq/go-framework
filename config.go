@@ -63,7 +63,8 @@ type Config struct {
 	// AccessLogLevel is the level of the line that each request writes in the log (ACCESS_LOG_LEVEL), debug by default,
 	// which the log of a server leaves out.
 	AccessLogLevel slog.Leveler
-	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
+	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process. App.RateCounter
+	// replaces it.
 	RateCounter RateCounter
 	// Variables are those that LoadConfig read, for the settings of the project: Variables.Get("PAYMENTS_URL", "").
 	Variables config.Env

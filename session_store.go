@@ -47,12 +47,13 @@ func (c cachedSessions) Delete(ctx context.Context, key string) (bool, error) {
 // An expired session opens nothing, but its row stays until DeleteExpired.
 type DatabaseSessions struct {
 	storage *store.Storage
+	db      *database.DB
 	dialect database.Dialect
 }
 
 // NewDatabaseSessions returns the sessions of the database of the API, to give to app.SessionStore.
 func NewDatabaseSessions(app *App) *DatabaseSessions {
-	return &DatabaseSessions{storage: app.storage, dialect: app.db.Dialect}
+	return &DatabaseSessions{storage: app.storage, db: app.db, dialect: app.db.Dialect}
 }
 
 // Get reads the value of a key into target, and tells whether there is one that has not expired.
@@ -115,7 +116,26 @@ func (d *DatabaseSessions) Delete(ctx context.Context, key string) (bool, error)
 
 // DeleteExpired deletes the rows of the sessions whose time is over: do it now and then, on one instance or on each.
 func (d *DatabaseSessions) DeleteExpired(ctx context.Context) error {
-	return d.run(ctx, "DELETE FROM sessions WHERE expires_at <= "+d.dialect.Placeholder(1), time.Now().Unix())
+	return deleteExpired(ctx, d.db, "DELETE FROM sessions WHERE expires_at <= "+d.dialect.Placeholder(1))
+}
+
+// deleteExpired runs the statement that deletes the rows of a table expired by now, in a transaction of its own. READ
+// COMMITTED locks only the rows that it deletes: by default, MySQL also locks what is around them, and the requests
+// that write a row would wait for the end of a large purge.
+func deleteExpired(ctx context.Context, db *database.DB, statement string) error {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+
+	// Once committed, the rollback does nothing.
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, statement, time.Now().Unix()); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 // run runs a statement for its effect.

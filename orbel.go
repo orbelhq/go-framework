@@ -114,7 +114,7 @@ func assemble(cfg Config, db *database.DB) *App {
 		sessions: &Sessions{
 			store: cachedSessions{files}, lifetime: min(cfg.SessionLifetime, longestSession), cookies: cfg.SessionCookie,
 		},
-		keys: &idempotencyKeys{storage: storage, dialect: db.Dialect, lifetime: cfg.IdempotencyLifetime},
+		keys: &idempotencyKeys{storage: storage, db: db, dialect: db.Dialect, lifetime: cfg.IdempotencyLifetime},
 	}
 }
 
