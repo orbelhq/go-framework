@@ -5,6 +5,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `app.RateCounter(orbel.NewDatabaseCounter(app))` counts the requests of every `Throttle` in the database, for several
+  instances of the API. Its documentation gives the migration of its table. The server does not start, and `GET /ready`
+  answers `503`, while the counter given to `app.RateCounter` fails.
+
+### Changed
+
+- The values of the data that PostgreSQL and MySQL quote in their errors, in English, are hidden in the log, such as the
+  email that another row has.
+- A page past the end of a list is no longer read from the database.
+
+### Fixed
+
+- On MySQL, the requests that write a session or an idempotency key no longer wait while the expired ones are deleted.
+
 ## [2.5.0] - 2026-12-24
 
 ### Added

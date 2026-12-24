@@ -83,7 +83,7 @@ func isAbandoned(r *http.Request, err error) bool {
 
 // abandon ends a request that nobody waits for: it is no error of the server, and is logged at the debug level.
 func (a *App) abandon(w http.ResponseWriter, r *http.Request, err error) {
-	a.config.Logger.LogAttrs(r.Context(), slog.LevelDebug, "request cancelled", slog.Any("error", err),
+	a.config.Logger.LogAttrs(r.Context(), slog.LevelDebug, "request cancelled", slog.Any("error", loggable(err)),
 		slog.String("method", r.Method), slog.String("path", r.URL.Path))
 	w.WriteHeader(statusClientClosedRequest)
 }
@@ -282,18 +282,4 @@ func refusalOf(err error) *problem.Error {
 	}
 
 	return nil
-}
-
-// logInternal logs the error behind a 500 or more, which the client never reads outside debug, with the stack of a
-// panic.
-func (a *App) logInternal(r *http.Request, err error) {
-	attrs := []slog.Attr{
-		slog.Any("error", err), slog.String("method", r.Method), slog.String("path", r.URL.Path),
-	}
-
-	if panicked, ok := errors.AsType[*panicError](err); ok {
-		attrs = append(attrs, slog.String("stack", string(panicked.stack)))
-	}
-
-	a.config.Logger.LogAttrs(r.Context(), slog.LevelError, "internal error", attrs...)
 }
