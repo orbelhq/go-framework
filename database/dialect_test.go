@@ -54,9 +54,10 @@ var outages = []struct {
 	{database.SQLite, sqliteError(5), true, false}, {database.SQLite, sqliteError(517), true, false},
 	{database.SQLite, sqliteError(2067), false, false}, {database.SQLite, postgresError("40P01"), false, false},
 	{database.Postgres, postgresError("40P01"), true, false}, {database.Postgres, postgresError("57P01"), false, true},
-	{database.Postgres, postgresError("42P01"), false, false},
+	{database.Postgres, postgresError("42P01"), false, false}, {database.Postgres, postgresError("57014"), true, false},
 	{database.MySQL, errors.New("Error 1213 (40001): Deadlock found when trying to get lock"), true, false},
 	{database.MySQL, errors.New("save the order: Error 1205 (HY000): Lock wait timeout exceeded"), true, false},
+	{database.MySQL, errors.New("Error 3024 (HY000): Query execution was interrupted"), true, false},
 	{database.MySQL, errors.New("invalid connection"), false, true},
 	{database.MySQL, errors.New("Error 1146 (42S02): Table 'shop.nope' doesn't exist"), false, false},
 }

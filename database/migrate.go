@@ -57,6 +57,10 @@ type session interface {
 // finds it applied. A file that drops the migrations table, or deletes its own row there, fails on PostgreSQL and
 // SQLite.
 //
+// On PostgreSQL and MySQL, a file waits 5 seconds for a table that a long transaction holds, then fails, so that the
+// queries of the API do not wait behind it. Run it again, on MySQL once what the file had already changed is undone, or
+// start the file with SET LOCAL lock_timeout, on MySQL SET SESSION lock_wait_timeout, to wait longer.
+//
 // On SQLite with the foreign keys on, they are off while the files run, so that a file can rebuild a table as SQLite
 // documents it; ON DELETE and ON UPDATE actions do not run either, so a file deletes or changes the child rows
 // itself. A file after which more rows have no parent row than before it fails; finding them scans the database
@@ -198,6 +202,10 @@ func (m migrator) applyFile(ctx context.Context, file file) error {
 func (m migrator) run(ctx context.Context, tx *sql.Tx, file file) error {
 	if !m.dialect.CommitsDDL() {
 		return m.claimThenRun(ctx, tx, file)
+	}
+
+	if _, err := tx.ExecContext(ctx, boundMySQL); err != nil {
+		return err
 	}
 
 	if err := m.runFile(ctx, tx, file); err != nil {

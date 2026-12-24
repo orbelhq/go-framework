@@ -211,9 +211,13 @@ func (k *idempotencyKeys) store(ctx context.Context, current attempt, answer *re
 	return err
 }
 
-// release gives the key back at once, even when the client left. Without its database, the end of the lease does.
+// release gives the key back at once, even when the client left. Without its database, or after a second of a frozen
+// one, the end of the lease does.
 func (k *idempotencyKeys) release(ctx context.Context, current attempt) {
-	_, _ = k.run(context.WithoutCancel(ctx), "DELETE FROM idempotency_keys WHERE id = ? AND owner = ?",
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer stop()
+
+	_, _ = k.run(ctx, "DELETE FROM idempotency_keys WHERE id = ? AND owner = ?",
 		current.id, current.owner)
 }
 

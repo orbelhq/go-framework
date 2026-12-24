@@ -1,9 +1,13 @@
 package orbel_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -71,4 +75,38 @@ func TestAStandardHandlerThatCannotRunStopsTheStart(t *testing.T) {
 
 	holdsAll(t, got, "orbel: get /a needs a handler and one of the methods GET, POST, PUT, PATCH, DELETE",
 		"orbel: GET /b needs a handler", "orbel: GET /{c: ")
+}
+
+// capped answers 413 when the body is over the cap, and the number of bytes it read otherwise.
+func capped(w http.ResponseWriter, r *http.Request) {
+	content, err := io.ReadAll(r.Body)
+
+	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+
+		return
+	}
+
+	_, _ = io.WriteString(w, strconv.Itoa(len(content)))
+}
+
+func TestARawHandlerCapsItsBodyAtAMegabyteByDefault(t *testing.T) {
+	client := orbeltest.New(t, func(app *orbel.App) {
+		app.Handle(http.MethodPost, "/hook", http.HandlerFunc(capped))
+		app.Handle(http.MethodPost, "/big", http.HandlerFunc(capped)).MaxBody(4 << 20)
+		app.Version(1, orbel.Routes{orbel.Get("/a", ok).Summary("Answer")})
+	})
+
+	small := bytes.Repeat([]byte("x"), 200<<10)
+	huge := bytes.Repeat([]byte("x"), 2<<20)
+
+	want(t, client.Send(rawPost(t, "/hook", small)), status(http.StatusOK))
+	want(t, client.Send(rawPost(t, "/hook", huge)), status(http.StatusRequestEntityTooLarge))
+	want(t, client.Send(rawPost(t, "/big", huge)), status(http.StatusOK))
+}
+
+func rawPost(t *testing.T, path string, body []byte) *http.Request {
+	t.Helper()
+
+	return httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, bytes.NewReader(body))
 }

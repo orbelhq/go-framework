@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/orbelhq/go-framework/v2/cache"
+	"github.com/orbelhq/go-framework/v2/config"
 	"github.com/orbelhq/go-framework/v2/database"
 	"github.com/orbelhq/go-framework/v2/store"
 )
@@ -146,7 +147,30 @@ const connectTimeout = 10 * time.Second
 const (
 	connectionLifetime = 30 * time.Minute
 	connectionIdleTime = 5 * time.Minute
+	// defaultDatabaseTimeout is the DatabaseTimeout of LoadConfig, under the default Timeouts.Write.
+	defaultDatabaseTimeout = 30 * time.Second
 )
+
+// readDatabaseTimeout reads DATABASE_TIMEOUT, a number of seconds, 0 for no limit.
+func (c *Config) readDatabaseTimeout(env config.Env) error {
+	if env.Get("DATABASE_TIMEOUT", "") == "0" {
+		return nil
+	}
+
+	timeout, err := readLifetime(env, "DATABASE_TIMEOUT", defaultDatabaseTimeout)
+	c.DatabaseTimeout = timeout
+
+	return err
+}
+
+// checkDatabaseTimeout refuses a negative timeout, which would set no limit.
+func checkDatabaseTimeout(timeout time.Duration) error {
+	if timeout < 0 {
+		return fmt.Errorf("orbel: DatabaseTimeout must not be negative: %s", timeout)
+	}
+
+	return nil
+}
 
 // openDatabase opens the database of the configuration, and stops when it does not answer within connectTimeout. Its
 // pool keeps at most DatabaseMaxConnections connections open, all of them ready for the next request, and renews each
@@ -155,7 +179,7 @@ func openDatabase(cfg Config) (*database.DB, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
 
-	db, err := database.Open(ctx, cfg.DatabaseURL)
+	db, err := database.Open(ctx, cfg.DatabaseURL, database.StatementTimeout(cfg.DatabaseTimeout))
 	if err != nil {
 		return nil, err
 	}

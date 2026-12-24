@@ -14,6 +14,7 @@ import (
 	"github.com/orbelhq/go-framework/v2/domain"
 	"github.com/orbelhq/go-framework/v2/internal/validation"
 	"github.com/orbelhq/go-framework/v2/problem"
+	"github.com/orbelhq/go-framework/v2/store"
 )
 
 // panicError is a panic of a handler: its value reaches the client in debug, its stack only the log.
@@ -46,7 +47,8 @@ func (a *App) recoverPanic(w http.ResponseWriter, r *http.Request) {
 // a 500: it is logged, and its message only reaches the client in debug. Once the client left, only a panic is an error
 // of the server: see abandon.
 func (a *App) writeError(w http.ResponseWriter, r *http.Request, err error) {
-	known := complete(cmp.Or(problemOf(err), a.ruled(err), a.outageOf(err), a.internal(err)), w.Header())
+	known := complete(cmp.Or(problemOf(err), a.ruled(err), overdueOf(r, err), a.outageOf(err), a.internal(err)),
+		w.Header())
 
 	if known.Status >= http.StatusInternalServerError {
 		if isAbandoned(r, err) {
@@ -244,6 +246,10 @@ func problemOf(err error) *problem.Error {
 
 	if missing, ok := errors.AsType[*domain.NotFoundError](err); ok {
 		return problem.New(http.StatusNotFound, missing.Error())
+	}
+
+	if unsorted, ok := errors.AsType[*store.UnknownSortError](err); ok {
+		return invalidInput(validation.Errors{"sort": {unsorted.Error()}})
 	}
 
 	return refusalOf(err)

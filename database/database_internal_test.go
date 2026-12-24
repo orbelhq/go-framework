@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The pragmas that a SQLite source has unless its URL sets them.
@@ -58,5 +59,36 @@ func TestTheMySQLSourceKeepsThePassword(t *testing.T) {
 
 	if got := source(address, MySQL, false); !strings.HasPrefix(got, "ada:pa55@tcp(db:3306)/shop?") {
 		t.Errorf("source = %q, want the password after the user", got)
+	}
+}
+
+func TestTheConnectionLimitIsTheStatementOfEachDialect(t *testing.T) {
+	limits(t, "postgres://db/shop", "SELECT set_config('statement_timeout', '1500', false) "+
+		"WHERE current_setting('statement_timeout') = '0'")
+	limits(t, "postgres://db/shop?statement_timeout=0", "")
+	limits(t, "mysql://db/shop",
+		"SET SESSION innodb_lock_wait_timeout = 2 /*!50708 , SESSION max_execution_time = 1500 */")
+	limits(t, "mysql://db/shop?innodb_lock_wait_timeout=3", "SET SESSION innodb_lock_wait_timeout = "+
+		"@@SESSION.innodb_lock_wait_timeout /*!50708 , SESSION max_execution_time = 1500 */")
+	limits(t, "sqlite:shop.sqlite", "")
+}
+
+// limits fails the test unless a statement timeout of 1.5 seconds is this statement on the database of the URL, and
+// none is no statement.
+func limits(t *testing.T, databaseURL, want string) {
+	t.Helper()
+
+	address, dialect, err := parseURL(databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	given := address.Query()
+	if got := connectionLimit(dialect, given, 1500*time.Millisecond); got != want {
+		t.Errorf("the limit on %s = %q, want %q", databaseURL, got, want)
+	}
+
+	if got := connectionLimit(dialect, given, 0); got != "" {
+		t.Errorf("no limit on %s = %q, want no statement", databaseURL, got)
 	}
 }

@@ -250,5 +250,10 @@ func (c hookedConn) Prepare(query string) (driver.Stmt, error) {
 		return nil, err
 	}
 
+	// SQLite stands in for the other databases, whose settings it does not know.
+	if strings.HasPrefix(query, "SET ") {
+		query = "SELECT 1"
+	}
+
 	return c.Conn.Prepare(query)
 }

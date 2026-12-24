@@ -85,13 +85,24 @@ func TestAnUnknownFieldIsRefused(t *testing.T) {
 	}{3}
 
 	_, filterErr := table.Paginate(t.Context(), page, filter)
-	_, _, sortErr := table.First(t.Context(), nil, store.SortBy("age"))
 	_, createErr := table.Create(t.Context(), filter)
 	_, updateErr := table.Update(t.Context(), 1, filter)
 
-	for _, err := range []error{filterErr, sortErr, createErr, updateErr} {
+	for _, err := range []error{filterErr, createErr, updateErr} {
 		expect(t, `store: User has no field "age"`, err)
 	}
+}
+
+func TestAnUnknownSortFieldIsAFaultOfTheRequest(t *testing.T) {
+	table, _ := users(t)
+
+	_, _, err := table.First(t.Context(), nil, store.SortBy("-age"))
+
+	if _, ok := errors.AsType[*store.UnknownSortError](err); !ok {
+		t.Fatalf("sort by an unknown field = %v, want an UnknownSortError", err)
+	}
+
+	expect(t, `store: User has no field "age" to sort by`, err)
 }
 
 func TestFirstIsTheFirstModelOfTheOrder(t *testing.T) {

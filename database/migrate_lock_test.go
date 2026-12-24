@@ -41,6 +41,49 @@ func TestOnMySQLTheLockIsReleasedWhenAFileFails(t *testing.T) {
 	}
 }
 
+// The statements that bound the wait of a migration for a table.
+const (
+	waitForRun    = "SET LOCAL lock_timeout = 0; SET LOCAL statement_timeout = 0"
+	boundPostgres = "SET LOCAL lock_timeout = '5s'"
+	boundMySQL    = "SET SESSION lock_wait_timeout = 5"
+	unboundMySQL  = "SET SESSION lock_wait_timeout = DEFAULT"
+)
+
+func TestAFileWaitsForATable5SecondsAtMost(t *testing.T) {
+	postgresClaim := strings.Replace(insertMigration, "(?, ?)", "($1, $2)", 1)
+
+	inOrder(t, database.Postgres, waitForRun, postgresClaim, boundPostgres, "CREATE TABLE a (id INTEGER)")
+	inOrder(t, database.MySQL, takeLock, boundMySQL, "CREATE TABLE a (id INTEGER)", unboundMySQL, releaseLock)
+}
+
+// inOrder fails the test unless Migrate, with the dialect and one file, sends the statements in this order.
+func inOrder(t *testing.T, dialect database.Dialect, statements ...string) {
+	t.Helper()
+
+	sent, dir := []string{}, t.TempDir()
+	write(t, filepath.Join(dir, "0001_a.sql"), "CREATE TABLE a (id INTEGER)")
+
+	db := hooked(t, onMySQL(func(query string) { sent = append(sent, query) }))
+	_, err := database.Migrate(t.Context(), as(db, dialect), dir)
+	sent = slices.DeleteFunc(sent, func(query string) bool { return !slices.Contains(statements, query) })
+
+	if err != nil || !slices.Equal(sent, statements) {
+		t.Errorf("Migrate on %s = %v, sent %q, want %q", dialect.Name(), err, sent, statements)
+	}
+}
+
+func TestAFileThatCannotBoundItsWaitDoesNotRun(t *testing.T) {
+	for statement, dialect := range map[string]database.Dialect{
+		waitForRun: database.Postgres, boundPostgres: database.Postgres, boundMySQL: database.MySQL,
+	} {
+		db := hooked(t, giving(statement, ""))
+		if applied, err := database.Migrate(t.Context(), as(db, dialect), twoFiles(t)); len(applied) != 0 ||
+			!errors.Is(err, errRefused) {
+			t.Errorf("Migrate, %q refused = %v, %v, want nothing applied", statement, applied, err)
+		}
+	}
+}
+
 func TestOnMySQLARunStopsWhenItDoesNotGetTheLock(t *testing.T) {
 	t.Run("not given", lockRefused("SELECT 0", "[] cannot take the lock of the migrations of the database"))
 	t.Run("failed", lockRefused("", "[] refused"))
