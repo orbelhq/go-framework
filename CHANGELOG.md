@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-24
+
 ### Added
 
 - `orbel ready`: asks `/ready` of the API of this machine, for the `HEALTHCHECK` of an image without a shell.
