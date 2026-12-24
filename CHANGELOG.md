@@ -5,6 +5,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `orbel db reset` erases the whole database, on SQLite, PostgreSQL and MySQL, then applies the migrations again:
+  `orbel db seed` fills it afresh. It runs with `APP_ENV=local`, `development` or `testing` only, and `production` is the
+  default. `database.Erase` does it in code, and `Config.IsDevelopment` tells whether `APP_ENV` is one of the three.
+
+### Changed
+
+- The seeds are declared in `bootstrap/app.go`, with what every domain shares, rather than among the routes. A project
+  that calls `app.Seeds(...)` in `bootstrap/routes.go` still works.
+
 ## [2.3.0] - 2026-12-24
 
 ### Added

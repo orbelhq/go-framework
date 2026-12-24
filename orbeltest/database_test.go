@@ -57,21 +57,28 @@ func (f fakeServer) ExecContext(_ context.Context, statement string, _ []driver.
 }
 
 func (f fakeServer) QueryContext(_ context.Context, statement string, _ []driver.NamedValue) (driver.Rows, error) {
-	name := "shop_test"
-	if strings.Contains(f.source, "@other") {
-		name = "shop"
-	}
-
-	return &fakeRow{name: name}, f.refuses(statement)
+	return &fakeRow{text: f.answer(statement)}, f.refuses(statement)
 }
 
-// fakeRow is the row that names the database.
+// answer is the name of the database, or the script that erases it.
+func (f fakeServer) answer(statement string) string {
+	switch {
+	case !strings.HasSuffix(statement, "DATABASE()") && !strings.HasSuffix(statement, "current_database()"):
+		return "DROP everything"
+	case strings.Contains(f.source, "@other"):
+		return "shop"
+	default:
+		return "shop_test"
+	}
+}
+
+// fakeRow is the only row of an answer.
 type fakeRow struct {
-	name   string
+	text   string
 	isRead bool
 }
 
-func (*fakeRow) Columns() []string { return []string{"name", "place"} }
+func (*fakeRow) Columns() []string { return []string{"text"} }
 func (*fakeRow) Close() error      { return nil }
 
 func (r *fakeRow) Next(values []driver.Value) error {
@@ -79,10 +86,17 @@ func (r *fakeRow) Next(values []driver.Value) error {
 		return io.EOF
 	}
 
-	values[0], values[1], r.isRead = r.name, "tables", true
+	values[0], r.isRead = r.text, true
 
 	return nil
 }
+
+// The questions whose answer is the script that erases the database.
+const (
+	erasePostgres = "SELECT format('DROP SCHEMA %1$I CASCADE; CREATE SCHEMA %1$I', current_schema())"
+	eraseMySQL    = "SELECT REPLACE('DROP DATABASE `?`; CREATE DATABASE `?`; USE `?`', '?', " +
+		"REPLACE(DATABASE(), '`', '``'))"
+)
 
 // testDatabases are the settings of a project, and the database of its tests with the statements that renew it.
 var testDatabases = []struct {
@@ -92,17 +106,15 @@ var testDatabases = []struct {
 	{
 		"postgres://ada@db:5432/shop?sslmode=disable", "postgres://ada@db:5432/shop_test?sslmode=disable",
 		[]string{
-			"SELECT pg_advisory_lock(hashtext($1))", "SELECT current_database(), current_schema()",
-			`DROP SCHEMA "tables" CASCADE; CREATE SCHEMA "tables"`, "SELECT current_database(), current_schema()",
-			`DROP SCHEMA "tables" CASCADE; CREATE SCHEMA "tables"`,
+			"SELECT pg_advisory_lock(hashtext($1))", "SELECT current_database()", erasePostgres, "DROP everything",
+			"SELECT current_database()", erasePostgres, "DROP everything",
 		},
 	},
 	{
 		"mysql://ada@db/shop", "mysql://ada@db/shop_test",
 		[]string{
-			"DO GET_LOCK(CONCAT('orbel.tests.', SHA1(?)), -1)", "USE `shop_test`", "SELECT DATABASE(), DATABASE()",
-			"DROP DATABASE `tables`; CREATE DATABASE `tables`; USE `tables`", "SELECT DATABASE(), DATABASE()",
-			"DROP DATABASE `tables`; CREATE DATABASE `tables`; USE `tables`",
+			"DO GET_LOCK(CONCAT('orbel.tests.', SHA1(?)), -1)", "USE `shop_test`", "SELECT DATABASE()",
+			eraseMySQL, "DROP everything", "SELECT DATABASE()", eraseMySQL, "DROP everything",
 		},
 	},
 }

@@ -56,12 +56,12 @@ type Seed func(ctx context.Context, seeder *store.Seeder) error
 //	cfg, err := orbel.LoadConfig(".env")
 //	app, err := orbel.New(cfg, bootstrap.API)
 //
-// with, in bootstrap/routes.go:
+// with, in bootstrap/app.go:
 //
 //	func API(app *orbel.App) {
 //		app.Use(app.Throttle(60, time.Minute))
+//		app.Seeds(seeds.All)
 //		app.Version(1, users.Routes(app), products.Routes(app))
-//		app.Seeds(seeds.Users, seeds.Products)
 //	}
 func New(cfg Config, declare func(app *App)) (*App, error) {
 	cfg = cfg.withDefaults()
