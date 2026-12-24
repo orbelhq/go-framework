@@ -68,11 +68,25 @@ func (s *Storage) Transaction(ctx context.Context, work func(ctx context.Context
 	}
 
 	// Once committed, the rollback does nothing.
-	defer func() { _ = tx.Rollback() }()
+	defer func() { _ = ended(ctx, tx.Rollback) }()
 
 	if err := work(context.WithValue(ctx, transactionKey{s}, tx)); err != nil {
 		return err
 	}
 
-	return tx.Commit()
+	return ended(ctx, tx.Commit)
+}
+
+// ended runs the end of a transaction, its commit or its rollback, and waits for it until ctx ends: the driver of MySQL
+// ignores the context there, and a frozen server would hold the request. The end goes on alone: the change may be made.
+func ended(ctx context.Context, end func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- end() }()
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

@@ -13,6 +13,18 @@ const (
 	releaseLock = "DO RELEASE_LOCK(CONCAT('orbel.migrations.', SHA1(DATABASE())))"
 )
 
+// The statements that bound how long a migration waits for a table, 5 seconds: a CREATE, ALTER or DROP that waits
+// behind a long transaction makes every later query on the table wait behind it. A file that must wait longer starts
+// with its own SET LOCAL lock_timeout on PostgreSQL, SET SESSION lock_wait_timeout on MySQL.
+const (
+	// waitForRun lets a run wait on PostgreSQL, whatever the limits of the connection, for the run that applies the same
+	// file; a file runs as long as it needs.
+	waitForRun    = "SET LOCAL lock_timeout = 0; SET LOCAL statement_timeout = 0"
+	boundPostgres = "SET LOCAL lock_timeout = '5s'"
+	boundMySQL    = "SET SESSION lock_wait_timeout = 5"
+	unboundMySQL  = "SET SESSION lock_wait_timeout = DEFAULT"
+)
+
 // errNotLocked tells that MySQL did not give the lock of the migrations.
 var errNotLocked = errors.New("cannot take the lock of the migrations of the database")
 
@@ -51,14 +63,19 @@ func take(ctx context.Context, conn *sql.Conn) error {
 	return err
 }
 
-// unlock releases the lock of the migrations on MySQL. A lock is for the session of MySQL: a connection that cannot
-// release it is closed rather than given back to the pool, which releases it.
+// unlock releases the lock of the migrations on MySQL, and gives the session its wait for a table back. A lock is for
+// the session of MySQL: a connection that cannot release it is closed rather than given back to the pool, which
+// releases it.
 func unlock(ctx context.Context, conn *sql.Conn, dialect Dialect) error {
 	if !dialect.CommitsDDL() {
 		return nil
 	}
 
-	_, err := conn.ExecContext(ctx, releaseLock)
+	_, err := conn.ExecContext(ctx, unboundMySQL)
+	if err == nil {
+		_, err = conn.ExecContext(ctx, releaseLock)
+	}
+
 	if err != nil {
 		discard(conn)
 	}

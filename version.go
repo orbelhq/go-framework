@@ -62,18 +62,23 @@ var rawMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.
 //	app.Handle("GET", "/debug/pprof/{profile}", onlyAdmins(http.HandlerFunc(pprof.Index)))
 //
 // It runs inside the middlewares of app.Use, with the request id and the timeouts of the API, and reads a parameter of
-// its path with r.PathValue. The rest is its own: it guards itself, limits the body that it reads, with
-// http.MaxBytesReader, and is in no OpenAPI document. An answer longer than Timeouts.Write is cut.
-func (a *App) Handle(method, path string, handler http.Handler) {
+// its path with r.PathValue. The body it reads is capped at 1 MiB, enough for a webhook and none for a GET of metrics;
+// raise it with MaxBody: app.Handle("POST", "/hooks", h).MaxBody(10 << 20). A read past the cap gives
+// *http.MaxBytesError, for the handler to answer 413. The rest is its own: it guards itself, and is in no OpenAPI
+// document. An answer longer than Timeouts.Write is cut, but its context goes on: give a query a deadline of its own.
+func (a *App) Handle(method, path string, handler http.Handler) RawRoute {
 	a.mustDeclare("Handle")
 
 	if handler == nil || !slices.Contains(rawMethods, method) {
 		a.refuse("%s %s needs a handler and one of the methods %s", method, path, strings.Join(rawMethods, ", "))
 
-		return
+		return RawRoute{&Route{}}
 	}
 
-	a.add(&Route{Method: method, Path: path, name: rawName(handler), raw: handler})
+	route := &Route{Method: method, Path: path, name: rawName(handler), raw: handler}
+	a.add(route)
+
+	return RawRoute{route}
 }
 
 // rawName is the name of a function, or the type of another handler.

@@ -5,6 +5,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `orbel ready`: asks `/ready` of the API of this machine, for the `HEALTHCHECK` of an image without a shell.
+- `app.Handle(...).MaxBody(10 << 20)`: a standard handler reads a body of up to this number of bytes.
+
+### Changed
+
+- `DATABASE_TIMEOUT` (`Config.DatabaseTimeout`), 30 seconds by default, 0 for none: PostgreSQL stops a statement that runs
+  for longer, MySQL a `SELECT` or the wait for a row, and the request answers `503`. A limit that `DATABASE_URL` sets wins,
+  and a migration has none.
+- The context of a request ends 2 seconds before `WRITE_TIMEOUT`, or at half of it when it is under 4 seconds: the client
+  gets a `503` where its connection was cut. A handler of `app.Handle` keeps its context.
+- On PostgreSQL and MySQL, a migration waits 5 seconds for a table that a transaction holds, then fails. A file that must
+  wait longer begins with `SET LOCAL lock_timeout`, on MySQL `SET SESSION lock_wait_timeout`. On MySQL, keep one `CREATE`,
+  `ALTER` or `DROP` per file: those before the one that failed stay.
+- A handler of `app.Handle` reads a body of 1 MiB at most, unless it sets `MaxBody`.
+
+### Fixed
+
+- `?sort=` on an unknown field answers `422`, and no longer `500`.
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

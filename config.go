@@ -44,6 +44,9 @@ type Config struct {
 	// (DATABASE_MAX_CONNECTIONS), 25 by default when 0. A request waits for a free one until it ends, which may be
 	// when its client leaves: this number times the processes must stay under the max_connections of the server.
 	DatabaseMaxConnections int
+	// DatabaseTimeout is the database.StatementTimeout of each connection (DATABASE_TIMEOUT, in seconds): LoadConfig
+	// sets 30 seconds, and 0 sets no limit. A limit that DATABASE_URL sets wins. A migration has none.
+	DatabaseTimeout time.Duration
 	// SessionLifetime is how long a session lasts (SESSION_LIFETIME, in seconds), 2 hours by default.
 	SessionLifetime time.Duration
 	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
@@ -140,8 +143,8 @@ func isPort(port string) bool {
 // readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
 // of the log, TRUSTED_PROXIES, the database, the sessions, the lifetimes and the timeouts.
 func (c *Config) readChecked(env config.Env) error {
-	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readPool(env), c.readSessions(env),
-		c.readLifetimes(env), c.readTimeouts(env))
+	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readPool(env),
+		c.readDatabaseTimeout(env), c.readSessions(env), c.readLifetimes(env), c.readTimeouts(env))
 }
 
 // developments are the values of APP_ENV of a developer: a server with another one, even misspelled, is in production.
@@ -168,15 +171,6 @@ func (c *Config) readLogger(env config.Env) error {
 	c.Logger, c.AccessLogLevel = logger, line
 
 	return errors.Join(err, lineErr)
-}
-
-// readProxies reads TRUSTED_PROXIES.
-func (c *Config) readProxies(env config.Env) error {
-	var err error
-
-	c.TrustedProxies, err = trustedProxies(env.Get("TRUSTED_PROXIES", ""))
-
-	return err
 }
 
 // readSessions reads SESSION_COOKIE.
@@ -256,7 +250,8 @@ func (c Config) withLogDefaults() Config {
 // check returns all that, in the configuration, its defaults given, cannot work.
 func (c Config) check() error {
 	return errors.Join(checkLifetime("SessionLifetime", c.SessionLifetime),
-		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(), c.Timeouts.check())
+		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(),
+		checkDatabaseTimeout(c.DatabaseTimeout), c.Timeouts.check())
 }
 
 func checkLifetime(name string, lifetime time.Duration) error {

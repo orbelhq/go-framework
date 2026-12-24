@@ -24,9 +24,10 @@ func TestLoadConfig(t *testing.T) {
 	cfg := loaded(t)
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.CachePath,
 		cfg.UploadPath, cfg.DatabaseURL, cfg.SessionLifetime, cfg.SessionCookie,
-		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections}
+		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections, cfg.DatabaseTimeout}
 	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/cache",
-		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, false, true, []netip.Prefix(nil), 25}
+		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, false, true, []netip.Prefix(nil), 25,
+		30 * time.Second}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
@@ -104,7 +105,7 @@ func TestEveryMistakeOfTheConfigurationIsReportedAtOnce(t *testing.T) {
 
 	names := []string{
 		"PORT", "APP_DEBUG", "LOG_LEVEL", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
-		"SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
+		"DATABASE_TIMEOUT", "SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
 	}
 	for _, name := range names {
 		t.Setenv(name, "wrong")

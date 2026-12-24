@@ -9,7 +9,15 @@ import (
 
 // claimThenRun records the file, runs it, then makes sure that its row is still there.
 func (m migrator) claimThenRun(ctx context.Context, tx *sql.Tx, file file) error {
+	if err := m.onPostgres(ctx, tx, waitForRun); err != nil {
+		return err
+	}
+
 	if err := m.claim(ctx, tx, file.name); err != nil {
+		return err
+	}
+
+	if err := m.onPostgres(ctx, tx, boundPostgres); err != nil {
 		return err
 	}
 
@@ -18,6 +26,17 @@ func (m migrator) claimThenRun(ctx context.Context, tx *sql.Tx, file file) error
 	}
 
 	return m.kept(ctx, tx, file.name)
+}
+
+// onPostgres runs a statement on PostgreSQL alone.
+func (m migrator) onPostgres(ctx context.Context, tx *sql.Tx, statement string) error {
+	if m.dialect != Postgres {
+		return nil
+	}
+
+	_, err := tx.ExecContext(ctx, statement)
+
+	return err
 }
 
 // errAppliedByAnotherRun tells that another run applied the file since this one read which files were pending.

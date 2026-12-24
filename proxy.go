@@ -6,7 +6,18 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+
+	"github.com/orbelhq/go-framework/v2/config"
 )
+
+// readProxies reads TRUSTED_PROXIES.
+func (c *Config) readProxies(env config.Env) error {
+	var err error
+
+	c.TrustedProxies, err = trustedProxies(env.Get("TRUSTED_PROXIES", ""))
+
+	return err
+}
 
 // trustedProxies reads TRUSTED_PROXIES, the addresses or ranges of the proxies in front of the API:
 // TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10. Empty, X-Forwarded-For is never read.

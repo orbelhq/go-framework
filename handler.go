@@ -34,13 +34,19 @@ type server struct {
 	entries map[string]http.HandlerFunc
 	// handler is the routes inside the middlewares of App.Use.
 	handler http.Handler
+	// bounded is handler under the deadline of a request.
+	bounded http.Handler
 	tree    *node
+	// hasRaw tells whether a route is one of App.Handle.
+	hasRaw bool
 }
 
 // newServer is the server of an API whose declaration ended.
 func newServer(app *App) *server {
 	s := &server{app: app, entries: app.builtins(), tree: app.tree}
 	s.handler = wrap(http.HandlerFunc(s.serveRoutes), app.middlewares)
+	s.bounded = app.bounded(s.handler)
+	s.hasRaw = slices.ContainsFunc(app.routes, func(route *Route) bool { return route.raw != nil })
 	s.access = accessLog{logger: app.config.Logger, level: app.config.AccessLogLevel.Level(), next: s.dispatch}
 
 	return s
@@ -91,7 +97,8 @@ func (s *server) dispatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.handler.ServeHTTP(w, s.canonical(r))
+	r = s.canonical(r)
+	s.handlerOf(r).ServeHTTP(w, r)
 }
 
 // barePath is the path of the request, whose slash at the end counts for nothing.
@@ -177,7 +184,7 @@ func (route *Route) serve(w http.ResponseWriter, r *http.Request) {
 // handle is the handler of the route, inside its middlewares.
 func (a *App) handle(route *Route) http.Handler {
 	if route.raw != nil {
-		return route.raw
+		return limitedRaw(route)
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

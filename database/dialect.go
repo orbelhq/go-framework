@@ -3,10 +3,14 @@ package database
 import (
 	"cmp"
 	"errors"
+	"fmt"
+	"math"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
@@ -29,8 +33,8 @@ type Dialect interface {
 	LockRow() string
 	// IsConflict tells whether a write failed on what other rows hold: a unique value, or a foreign key.
 	IsConflict(err error) bool
-	// IsBusy tells whether the database gave up a statement that changed nothing: a deadlock, or a lock that another
-	// transaction holds for too long.
+	// IsBusy tells whether the database gave up a statement that changed nothing: a deadlock, a lock that another
+	// transaction holds for too long, or its statement timeout.
 	IsBusy(err error) bool
 	// IsLost tells whether the connection broke before the answer, so that a write may be made or not.
 	IsLost(err error) bool
@@ -48,6 +52,48 @@ var (
 	Postgres Dialect = postgres{}
 	MySQL    Dialect = mysql{}
 )
+
+// connectionLimit is the statement that gives a new connection its statement timeout, empty without one.
+func connectionLimit(dialect Dialect, given url.Values, timeout time.Duration) string {
+	switch {
+	case timeout <= 0:
+		return ""
+	case dialect == Postgres:
+		return postgresLimit(given, timeout)
+	case dialect == MySQL:
+		return mysqlLimit(given, timeout)
+	default:
+		return ""
+	}
+}
+
+// postgresLimit sets the limit unless the URL, the role or the database gives one; 0 in the URL is a choice too.
+func postgresLimit(given url.Values, timeout time.Duration) string {
+	if given.Has("statement_timeout") {
+		return ""
+	}
+
+	return fmt.Sprintf("SELECT set_config('statement_timeout', '%d', false) "+
+		"WHERE current_setting('statement_timeout') = '0'", max(timeout.Milliseconds(), 1))
+}
+
+// mysqlLimit sets the two limits of MySQL; one that the URL gives keeps its value. MariaDB, which has no
+// max_execution_time, skips the comment.
+func mysqlLimit(given url.Values, timeout time.Duration) string {
+	wait, run := "innodb_lock_wait_timeout", "max_execution_time"
+	values := map[string]string{
+		wait: strconv.FormatInt(int64(math.Ceil(timeout.Seconds())), 10),
+		run:  strconv.FormatInt(max(timeout.Milliseconds(), 1), 10),
+	}
+
+	for name := range values {
+		if given.Has(name) {
+			values[name] = "@@SESSION." + name
+		}
+	}
+
+	return fmt.Sprintf("SET SESSION %s = %s /*!50708 , SESSION %s = %s */", wait, values[wait], run, values[run])
+}
 
 // OnConflict is the end of an INSERT whose row may be there already, with the same value in a unique column: the
 // assignments change that row, and without any, it stays as it is. The column and the assignments are SQL, written as
@@ -119,8 +165,9 @@ type stateError interface {
 var (
 	// postgresConflicts are the states restrict_violation, foreign_key_violation and unique_violation.
 	postgresConflicts = []string{"23001", "23503", "23505"}
-	// postgresBusy are the states serialization_failure, deadlock_detected and lock_not_available.
-	postgresBusy = []string{"40001", "40P01", "55P03"}
+	// postgresBusy are the states serialization_failure, deadlock_detected, lock_not_available and query_canceled, which
+	// statement_timeout gives.
+	postgresBusy = []string{"40001", "40P01", "55P03", "57014"}
 	// postgresLost are the states admin_shutdown and crash_shutdown.
 	postgresLost = []string{"57P01", "57P02"}
 )
@@ -156,8 +203,8 @@ type mysql struct{}
 var (
 	// mysqlConflict is a unique value, or a foreign key.
 	mysqlConflict = regexp.MustCompile(`(^|: )Error (1062|1216|1217|1451|1452) \(`)
-	// mysqlBusy is a lock that another transaction holds for too long, or a deadlock.
-	mysqlBusy = regexp.MustCompile(`(^|: )Error (1205|1213) \(`)
+	// mysqlBusy is a lock that another transaction holds for too long, a deadlock, or a SELECT past max_execution_time.
+	mysqlBusy = regexp.MustCompile(`(^|: )Error (1205|1213|3024) \(`)
 	// mysqlLost is a server that stops, or a connection that broke.
 	mysqlLost = regexp.MustCompile(`(^|: )(Error 1053 \(|invalid connection$)`)
 )

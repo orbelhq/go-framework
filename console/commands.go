@@ -37,8 +37,7 @@ func allCommands() []command {
 // projectCommands run, check and describe the project.
 func projectCommands() []command {
 	return []command{
-		{name: "about", description: "Show the versions and settings of the project", run: runAbout,
-			needsApp: true},
+		{name: "about", description: "Show the versions and settings of the project", run: runAbout, needsApp: true},
 		{name: "check", description: "Run style, vet, lint, strict rules and tests; the work is done when this passes",
 			run: runCheck, tool: true},
 		{name: "down", description: "Stop and remove the Docker services of the project (docker compose down)",
@@ -48,6 +47,8 @@ func projectCommands() []command {
 			run: runLogs},
 		{name: "mcp", description: "Start the development MCP server on stdio, for the AI agents of the project",
 			run: runMCP},
+		{name: "ready", description: "Probe GET /ready for the health check of a container: exit 0 when the API " +
+			"answers 200 (HOST, PORT)", run: runReady},
 		{name: "routes", description: "List the routes by version, with their rules and handler", run: runRoutes,
 			tool: true, needsApp: true},
 		{name: "serve", description: "Serve the API on http://127.0.0.1:8000 (HOST, PORT)", run: runServe,

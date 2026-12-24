@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/orbelhq/go-framework/v2/database"
 )
@@ -100,4 +101,17 @@ func applied(status []database.Migration) []bool {
 	}
 
 	return done
+}
+
+func TestAMigrationGivesUpOnATableThatALongTransactionHolds(t *testing.T) {
+	db := serverDB(t)
+	execute(t, begin(t, db), "INSERT INTO products (name) VALUES ('Jazz')")
+
+	dir := migrations(t, map[string]string{"0001_add_note.sql": "ALTER TABLE products ADD COLUMN note INTEGER"})
+	start := time.Now()
+	applied, err := database.Migrate(t.Context(), db, dir)
+
+	if waited := time.Since(start); !db.IsBusy(err) || len(applied) != 0 || waited.Round(time.Second) != 5*time.Second {
+		t.Errorf("Migrate = %v, %v after %s, want a busy database after 5s", applied, err, waited)
+	}
 }

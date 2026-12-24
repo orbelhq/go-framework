@@ -32,6 +32,7 @@ net/http → App.ServeHTTP → server (handler.go): X-Request-Id, in each record
      GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. Accept-Version: 1              → /users becomes /v1/users, and /v1/users/ is /v1/users (version.go): the
                                        middlewares read the path that the router matches
+                                       and the context ends shortly before Timeouts.Write (request.go)
   4. middlewares of app.Use         → CORS (cors.go), Throttle (throttle.go), first one outermost
      POST /mcp                      → the routes marked MCP() as tools (mcp.go): application/json only (415), no
                                        foreign Origin (403); a tool call runs the session, the middlewares of its
@@ -141,7 +142,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
   request, a message of `POST /mcp` included: guard a part of the API with a group, whose middlewares also run for a
   tool call.
 - **A standard handler**: `app.Handle(method, path, handler)` (version.go) puts it in the tree of the routes, inside the
-  middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document.
+  middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document. Its body is
+  limited to 1 MiB, or to its `MaxBody`, and its context has no deadline (`handlerOf`, request.go).
 - **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with `needsApp` when it
   reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags besides `--json`, and a test
   in `console/console_test.go`. Its run returns a result (a struct with json tags and a `text()`) and an error, never

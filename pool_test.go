@@ -227,3 +227,25 @@ func (silentConnector) Connect(ctx context.Context) (driver.Conn, error) {
 func (silentConnector) Driver() driver.Driver {
 	return silentDriver{}
 }
+
+func TestNewRefusesANegativeDatabaseTimeout(t *testing.T) {
+	broken := brokenConfig{"", func(cfg *orbel.Config) { cfg.DatabaseTimeout = -time.Second },
+		"orbel: DatabaseTimeout must not be negative: -1s"}
+
+	t.Run("-1s", broken.refused)
+}
+
+func TestDatabaseTimeoutIsSecondsOfZeroOrMore(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("DATABASE_TIMEOUT", "0")
+
+	if cfg := loaded(t); cfg.DatabaseTimeout != 0 {
+		t.Errorf("DATABASE_TIMEOUT=0 = %s, want no limit", cfg.DatabaseTimeout)
+	}
+
+	t.Setenv("DATABASE_TIMEOUT", "-1")
+
+	if _, err := orbel.LoadConfig(".env"); err == nil || !strings.Contains(err.Error(), "DATABASE_TIMEOUT") {
+		t.Errorf("DATABASE_TIMEOUT=-1 = %v, want a mistake", err)
+	}
+}
