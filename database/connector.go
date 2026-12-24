@@ -28,11 +28,11 @@ func (db *DB) IsBusy(err error) bool {
 const connectWait = 10 * time.Second
 
 // connector opens the connections of a driver, and marks the error of one that could not be opened: each driver has its
-// own, which would otherwise look like the failure of a call to another service. It runs limit on each new connection,
+// own, which would otherwise look like the failure of a call to another service. It runs setup on each new connection,
 // so that the statement timeout holds for every one the pool opens.
 type connector struct {
 	driver.Connector
-	limit string
+	setup []string
 }
 
 func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -44,30 +44,32 @@ func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 		return nil, &unreachableError{err}
 	}
 
-	if err := limitConn(ctx, conn, c.limit); err != nil {
-		return nil, &unreachableError{errors.Join(err, conn.Close())}
+	for _, statement := range c.setup {
+		if err := setUp(ctx, conn, statement); err != nil {
+			return nil, &unreachableError{errors.Join(err, conn.Close())}
+		}
 	}
 
 	return conn, nil
 }
 
-// limitConn runs the limit statement on a new connection. A connection that cannot run it is closed rather than handed
-// to a request without its statement timeout. An empty limit, and a driver that cannot run a statement on its raw
+// setUp runs a statement of the setup on a new connection. A connection that cannot run it is closed rather than handed
+// to a request without its statement timeout. An empty statement, and a driver that cannot run a statement on its raw
 // connection, leave the connection as it is.
-func limitConn(ctx context.Context, conn driver.Conn, limit string) error {
+func setUp(ctx context.Context, conn driver.Conn, statement string) error {
 	execer, ok := conn.(driver.ExecerContext)
-	if limit == "" || !ok {
+	if statement == "" || !ok {
 		return nil
 	}
 
-	_, err := execer.ExecContext(ctx, limit, nil)
+	_, err := execer.ExecContext(ctx, statement, nil)
 
 	return err
 }
 
-// openPool is the pool of a driver, with the errors of its connections marked, each run with limit as it opens.
-// SQLite, a file, has no connector, and ignores the limit.
-func openPool(name, source, limit string) (*sql.DB, error) {
+// openPool is the pool of a driver, with the errors of its connections marked, each run with setup as it opens.
+// SQLite, a file, has no connector, and ignores the setup.
+func openPool(name, source string, setup ...string) (*sql.DB, error) {
 	db, err := sql.Open(name, source)
 	if err != nil {
 		return nil, err
@@ -80,5 +82,5 @@ func openPool(name, source, limit string) (*sql.DB, error) {
 
 	connections, err := opener.OpenConnector(source)
 
-	return sql.OpenDB(connector{Connector: connections, limit: limit}), errors.Join(err, db.Close())
+	return sql.OpenDB(connector{Connector: connections, setup: setup}), errors.Join(err, db.Close())
 }

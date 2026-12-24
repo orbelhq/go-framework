@@ -87,7 +87,7 @@ func routes(app *orbel.App) {
 | --- | --- |
 | [Routing](https://orbelhq.com/go/2.x/routing) and [versions](https://orbelhq.com/go/2.x/versioning) | One line per domain in each version, groups with their guards, and deprecated versions |
 | [Validation](https://orbelhq.com/go/2.x/validation) | Rules in the `validate` tags of the input, [uploaded files](https://orbelhq.com/go/2.x/uploads) included |
-| [Database](https://orbelhq.com/go/2.x/database) | SQLite to start, PostgreSQL or MySQL with `DATABASE_URL`, with the same code |
+| [Database](https://orbelhq.com/go/2.x/database) | SQLite to start, PostgreSQL or MySQL with `DATABASE_URL`, with the same code; reads in a replica for a project that sets `DATABASE_READ_URL` |
 | [Requests sent twice](https://orbelhq.com/go/2.x/idempotency) | `.Idempotent()`, experimental: one write per `Idempotency-Key`, whose answer is kept in the same transaction |
 | [Sessions](https://orbelhq.com/go/2.x/sessions), [rate limiting](https://orbelhq.com/go/2.x/rate-limiting), [CORS](https://orbelhq.com/go/2.x/cors) | Bearer tokens stored as hashes, a limit per client, standard `net/http` middleware |
 | [Cache](https://orbelhq.com/go/2.x/cache) | JSON entries in `storage/cache`, shared by every process of the API |

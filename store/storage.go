@@ -11,11 +11,14 @@ import (
 // Storage holds the tables of the API: app.Storage().
 type Storage struct {
 	db *database.DB
+	// replica reads the copy of the database; main is the storage that a replica comes from, nil for the main one.
+	replica *Storage
+	main    *Storage
 }
 
-// New returns the storage of a database, as database.Open gives it.
+// New returns the storage of a database, as database.Open gives it, which is its own replica.
 func New(db *database.DB) *Storage {
-	return &Storage{db: db}
+	return NewWithReplica(db, db)
 }
 
 // Connection runs SQL: the database, or a transaction of it.
@@ -28,18 +31,28 @@ type Connection interface {
 // Connection is where a query of the project runs: the transaction that the context carries, or the database. Give the
 // values as arguments, never in the text of the query.
 func (s *Storage) Connection(ctx context.Context) Connection {
+	var connection Connection = s.db.DB
 	if tx := s.transactionOf(ctx); tx != nil {
-		return tx
+		connection = tx
 	}
 
-	return s.db.DB
+	if s.main != nil {
+		return readOnly{connection}
+	}
+
+	return connection
 }
 
 // transactionKey is the key of the transaction of a storage in a context.
 type transactionKey struct{ storage *Storage }
 
-// transactionOf is the transaction that the context carries, nil without one.
+// transactionOf is the transaction that the context carries, nil without one. A replica joins that of the main
+// database, whose changes it would miss.
 func (s *Storage) transactionOf(ctx context.Context) *sql.Tx {
+	if s.main != nil {
+		return s.main.transactionOf(ctx)
+	}
+
 	tx, _ := ctx.Value(transactionKey{s}).(*sql.Tx)
 
 	return tx
@@ -58,6 +71,10 @@ func (s *Storage) transactionOf(ctx context.Context) *sql.Tx {
 //		return err
 //	})
 func (s *Storage) Transaction(ctx context.Context, work func(ctx context.Context) error) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+
 	if s.transactionOf(ctx) != nil {
 		return work(ctx)
 	}

@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `DATABASE_READ_URL` (`Config.DatabaseReadURL`), optional, names a replica of the database.
+  `store.NewTable[Report](app.Storage().Replica())` reads it, for a list or a report that may miss the last changes.
+  Nothing goes there by itself, the replica refuses a write, and it reads in the transaction of the request when there is
+  one. Without the setting, the same code reads `DATABASE_URL`. A replica that is down answers `503` on the routes that
+  read it, and leaves `GET /ready` at `200`.
+
 ## [2.6.0] - 2026-12-24
 
 ### Added

@@ -40,6 +40,9 @@ type Config struct {
 	// DatabaseURL is the database (DATABASE_URL), sqlite:storage/database.sqlite by default: sqlite:path,
 	// postgres://... or mysql://....
 	DatabaseURL string
+	// DatabaseReadURL is a replica of the database (DATABASE_READ_URL), none by default: a server of the same kind,
+	// PostgreSQL or MySQL, that Storage().Replica() reads. It has the two settings below too.
+	DatabaseReadURL string
 	// DatabaseMaxConnections is the most connections that each process of the API keeps open to the database
 	// (DATABASE_MAX_CONNECTIONS), 25 by default when 0. A request waits for a free one until it ends, which may be
 	// when its client leaves: this number times the processes must stay under the max_connections of the server.
@@ -70,14 +73,18 @@ type Config struct {
 	Variables config.Env
 }
 
-// String is the configuration for a person or a log, without the address of the database, which holds its password, nor
-// the variables. A JSON encoder still writes every field: never send a Config to a client.
+// String is the configuration for a person or a log, without the addresses of the databases, which hold their password,
+// nor the variables. A JSON encoder still writes every field: never send a Config to a client.
 func (c Config) String() string {
 	type fields Config
 
 	shown := fields(c)
 	if shown.DatabaseURL != "" {
 		shown.DatabaseURL = "[hidden]"
+	}
+
+	if shown.DatabaseReadURL != "" {
+		shown.DatabaseReadURL = "[hidden]"
 	}
 
 	return fmt.Sprintf("%+v", shown)
@@ -118,8 +125,8 @@ func readConfig(env config.Env) (Config, error) {
 	cfg := Config{
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
 		Address: address, DatabaseURL: env.Get("DATABASE_URL", defaultDatabase),
-		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
-		Hosts: listEntries(env.Get("APP_HOSTS", "")), Variables: env,
+		DatabaseReadURL: env.Get("DATABASE_READ_URL", ""), CachePath: env.Get("CACHE_PATH", ""),
+		UploadPath: env.Get("UPLOAD_PATH", ""), Hosts: listEntries(env.Get("APP_HOSTS", "")), Variables: env,
 	}
 
 	return cfg, errors.Join(err, cfg.readChecked(env))
@@ -265,32 +272,3 @@ func checkLifetime(name string, lifetime time.Duration) error {
 
 // defaultDatabase is the database without DATABASE_URL.
 const defaultDatabase = "sqlite:storage/database.sqlite"
-
-// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
-const defaultMaxConnections = 25
-
-// readPool reads DATABASE_MAX_CONNECTIONS, a number of 1 or more.
-func (c *Config) readPool(env config.Env) error {
-	most, err := env.Int("DATABASE_MAX_CONNECTIONS", defaultMaxConnections)
-	if err != nil {
-		return err
-	}
-
-	// The 0 of a Config written by hand is its default: in the environment, it is a mistake.
-	if most < 1 {
-		return fmt.Errorf("orbel: DATABASE_MAX_CONNECTIONS is a number of 1 or more, not %d", most)
-	}
-
-	c.DatabaseMaxConnections = most
-
-	return nil
-}
-
-// checkPool tells whether the pool can hold a connection.
-func (c Config) checkPool() error {
-	if c.DatabaseMaxConnections < 1 {
-		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
-	}
-
-	return nil
-}
