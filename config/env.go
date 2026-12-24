@@ -15,9 +15,24 @@ import (
 	"strings"
 )
 
-// Env holds the variables of the .env file. A variable of the process environment wins over the file.
+// Env holds the variables of the .env file. A variable of the process environment wins over the file. Empty, it has
+// those of the process alone.
 type Env struct {
 	file map[string]string
+}
+
+// String hides the variables of the file from a log: some are secret.
+func (e Env) String() string {
+	if len(e.file) == 0 {
+		return "{}"
+	}
+
+	return "[hidden]"
+}
+
+// GoString is the text of %#v, the same as String.
+func (e Env) GoString() string {
+	return e.String()
 }
 
 // booleans are the values of a boolean variable, in lower case.
