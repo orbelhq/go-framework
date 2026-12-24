@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-24
+
 ### Added
 
 - `orbel db reset` erases the whole database, on SQLite, PostgreSQL and MySQL, then applies the migrations again:
@@ -19,6 +21,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - The seeds are declared in `bootstrap/app.go`, with what every domain shares, rather than among the routes. A project
   that calls `app.Seeds(...)` in `bootstrap/routes.go` still works.
+
+### Fixed
+
+- `orbel.Version` is the version of the release: it still said 2.1.0 in 2.2.0 and 2.3.0.
 
 ## [2.3.0] - 2026-12-24
 
