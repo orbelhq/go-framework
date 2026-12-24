@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-24
+
 ### Added
 
 - `app.RateCounter(orbel.NewDatabaseCounter(app))` counts the requests of every `Throttle` in the database, for several
