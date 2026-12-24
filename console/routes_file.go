@@ -8,7 +8,7 @@ import (
 	"strconv"
 )
 
-// apiFile is the only file of routes of a project: its middlewares, the domains of each version, and the seeds.
+// apiFile is the only file of routes of a project: the domains of each version.
 const apiFile = "bootstrap/routes.go"
 
 // readRoutes reads and parses bootstrap/routes.go.

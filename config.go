@@ -142,14 +142,19 @@ func (c *Config) readChecked(env config.Env) error {
 		c.readLifetimes(env), c.readTimeouts(env))
 }
 
-// debugEnvironments are the values of APP_ENV where APP_DEBUG counts: a server with another one, even misspelled,
-// never debugs.
-var debugEnvironments = []string{"local", "development", "testing"}
+// developments are the values of APP_ENV of a developer: a server with another one, even misspelled, is in production.
+var developments = []string{"local", "development", "testing"}
+
+// IsDevelopment tells whether APP_ENV is local, development or testing: there alone APP_DEBUG counts, and orbel db
+// reset may erase the database.
+func (c Config) IsDevelopment() bool {
+	return slices.Contains(developments, c.Environment)
+}
 
 // readDebug reads APP_DEBUG, which any other environment than those of a developer ignores.
 func (c *Config) readDebug(env config.Env) error {
 	debug, err := env.Bool("APP_DEBUG", false)
-	c.Debug = debug && slices.Contains(debugEnvironments, c.Environment)
+	c.Debug = debug && c.IsDevelopment()
 
 	return err
 }

@@ -72,13 +72,12 @@ with every failing field, and an unknown id answers `404`, all as RFC 9457 probl
 `ETag`: sent back in `If-Match` on a `PATCH` or a `DELETE` whose route says `.Precondition()`, it answers `412` when
 someone changed the resource in between, so that no client overwrites a change it has not seen.
 
-`bootstrap/app.go` declares what every domain shares, such as the limit of each client, and `bootstrap/routes.go` lists
-the domains of each version:
+`bootstrap/app.go` declares what every domain shares, such as the limit of each client and the seeds of the database, and
+`bootstrap/routes.go` lists the domains of each version:
 
 ```go
 func routes(app *orbel.App) {
 	app.Version(1, users.Routes(app))
-	app.Seeds(seeds.Users)
 }
 ```
 

@@ -53,7 +53,7 @@ type seeded struct {
 
 func (s seeded) text() string {
 	if len(s.Seeded) == 0 {
-		return lines("Nothing to seed: add a seed with app.Seeds(...) in bootstrap/routes.go.")
+		return lines("Nothing to seed: add a seed with app.Seeds(...) in bootstrap/app.go.")
 	}
 
 	var counts []string

@@ -84,6 +84,9 @@ func storageCommands() []command {
 			needsApp: true},
 		{name: "cache prune", description: "Delete the expired entries of the cache and idempotency keys, for cron",
 			run: runCachePrune, needsApp: true},
+		{name: "db reset", description: "Erase the whole database, then apply the migrations again; refused out of " +
+			"APP_ENV=local, development or testing",
+			run: runReset},
 		{name: "db seed", description: "Fill the tables with the rows of the seeds of app.Seeds(...)", run: runSeed,
 			needsApp: true},
 		{name: "make migration", description: "Create the next migration of database/migrations: make migration " +
