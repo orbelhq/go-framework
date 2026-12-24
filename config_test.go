@@ -35,15 +35,17 @@ func TestLoadConfig(t *testing.T) {
 
 func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())
-	writeEnv(t, "APP_NAME=Library\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
+	writeEnv(t, "APP_NAME=Library\nPAYMENTS_URL=https://pay.test\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
 		"SHUTDOWN_TIMEOUT=25\nTRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
 	t.Setenv("PORT", "9001")
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Timeouts.Shutdown, cfg.Hosts, cfg.TrustedProxies}
+	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Timeouts.Shutdown, cfg.Hosts, cfg.TrustedProxies,
+		cfg.Variables.Get("PAYMENTS_URL", "")}
 	want := []any{"Library", "127.0.0.1:9001", "sqlite:db.sqlite", 25 * time.Second,
 		[]string{"api.example.com", "192.0.2.1"},
-		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
+		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")},
+		"https://pay.test"}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)

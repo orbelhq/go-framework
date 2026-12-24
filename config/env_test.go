@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/orbelhq/go-framework/v2/config"
@@ -37,6 +38,24 @@ func TestTheEnvironmentWinsOverTheFile(t *testing.T) {
 
 	if want := []string{"Shop API", "8080", "fallback"}; !slices.Equal(got, want) {
 		t.Errorf("APP_NAME, PORT, EMPTY = %q, want %q", got, want)
+	}
+}
+
+func TestAnEmptyEnvReadsTheProcess(t *testing.T) {
+	t.Setenv("PAYMENTS_URL", "http://127.0.0.1:9000")
+
+	if got := (config.Env{}).Get("PAYMENTS_URL", ""); got != "http://127.0.0.1:9000" {
+		t.Errorf("PAYMENTS_URL = %q", got)
+	}
+}
+
+func TestTheTextOfAnEnvHidesItsVariables(t *testing.T) {
+	holder := struct{ Variables config.Env }{loadFile(t, "PAYMENTS_KEY=secret")}
+
+	for _, format := range []string{"%v", "%+v", "%#v"} {
+		if text := fmt.Sprintf(format, holder); strings.Contains(text, "secret") || !strings.Contains(text, "[hidden]") {
+			t.Errorf("%s writes %s", format, text)
+		}
 	}
 }
 

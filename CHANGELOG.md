@@ -10,6 +10,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `orbel db reset` erases the whole database, on SQLite, PostgreSQL and MySQL, then applies the migrations again:
   `orbel db seed` fills it afresh. It runs with `APP_ENV=local`, `development` or `testing` only, and `production` is the
   default. `database.Erase` does it in code, and `Config.IsDevelopment` tells whether `APP_ENV` is one of the three.
+- `Config.Variables` holds the variables that `LoadConfig` read, where a project finds its own settings, such as the
+  address of a payment service: `app.Config().Variables.Get("PAYMENTS_URL", "")`. A test sets one with `t.Setenv`. A
+  text of the `Config`, or of a `config.Env`, never shows them.
 
 ### Changed
 

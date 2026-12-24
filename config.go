@@ -62,10 +62,12 @@ type Config struct {
 	AccessLogLevel slog.Leveler
 	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
 	RateCounter RateCounter
+	// Variables are those that LoadConfig read, for the settings of the project: Variables.Get("PAYMENTS_URL", "").
+	Variables config.Env
 }
 
-// String is the configuration for a person or a log, without the address of the database, which holds its password. A
-// JSON encoder still writes every field: never send a Config to a client.
+// String is the configuration for a person or a log, without the address of the database, which holds its password, nor
+// the variables. A JSON encoder still writes every field: never send a Config to a client.
 func (c Config) String() string {
 	type fields Config
 
@@ -113,7 +115,7 @@ func readConfig(env config.Env) (Config, error) {
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
 		Address: address, DatabaseURL: env.Get("DATABASE_URL", defaultDatabase),
 		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
-		Hosts: listEntries(env.Get("APP_HOSTS", "")),
+		Hosts: listEntries(env.Get("APP_HOSTS", "")), Variables: env,
 	}
 
 	return cfg, errors.Join(err, cfg.readChecked(env))
@@ -211,11 +213,9 @@ func isLifetime(seconds int) bool {
 	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
 
-// production is the APP_ENV of a production server, the default.
-const production = "production"
-
-// The lifetimes without SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
+// The values without APP_ENV, SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
 const (
+	production                 = "production"
 	defaultSessionLifetime     = 2 * time.Hour
 	defaultIdempotencyLifetime = 24 * time.Hour
 )
