@@ -80,7 +80,7 @@ func chosen(options []Option) settings {
 }
 
 func open(ctx context.Context, databaseURL string, statements bool, options []Option) (*DB, error) {
-	address, dialect, err := parseURL(databaseURL)
+	address, dialect, err := parseURL("DATABASE_URL", databaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -113,22 +113,20 @@ func sqlitePath(address *url.URL) string {
 	return strings.TrimPrefix(address.Opaque+address.Path, "//")
 }
 
-// errNotURL leaves out the error of net/url, which quotes the URL and its password.
-var errNotURL = errors.New("orbel: DATABASE_URL is not a URL: check its port, " +
-	"and percent-encode the special characters of its password, such as %25 for %")
-
-// parseURL reads DATABASE_URL and the dialect of its scheme.
-func parseURL(databaseURL string) (*url.URL, Dialect, error) {
+// parseURL reads the URL that a setting gives, and the dialect of its scheme. Its error leaves out that of net/url,
+// which quotes the URL and its password.
+func parseURL(setting, databaseURL string) (*url.URL, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
-		return nil, nil, errNotURL
+		return nil, nil, fmt.Errorf("orbel: %s is not a URL: check its port, "+
+			"and percent-encode the special characters of its password, such as %%25 for %%", setting)
 	}
 
 	dialect, ok := schemes[address.Scheme]
 	if !ok {
 		const known = "sqlite:, postgres:// or mysql://"
 
-		return nil, nil, fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
+		return nil, nil, fmt.Errorf("orbel: %s starts with %s, not %q", setting, known, address.Scheme+":")
 	}
 
 	return address, dialect, nil
@@ -136,7 +134,7 @@ func parseURL(databaseURL string) (*url.URL, Dialect, error) {
 
 // DialectOf is the dialect of a DATABASE_URL, read without connecting to the database.
 func DialectOf(databaseURL string) (Dialect, error) {
-	_, dialect, err := parseURL(databaseURL)
+	_, dialect, err := parseURL("DATABASE_URL", databaseURL)
 
 	return dialect, err
 }

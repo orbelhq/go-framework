@@ -78,7 +78,7 @@ func TestTheConnectionLimitIsTheStatementOfEachDialect(t *testing.T) {
 func limits(t *testing.T, databaseURL, want string) {
 	t.Helper()
 
-	address, dialect, err := parseURL(databaseURL)
+	address, dialect, err := parseURL("DATABASE_URL", databaseURL)
 	if err != nil {
 		t.Fatal(err)
 	}

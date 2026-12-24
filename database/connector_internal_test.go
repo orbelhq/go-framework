@@ -154,7 +154,7 @@ func TestAConnectionToAFrozenServerIsGivenUpAfter10Seconds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 
-		_, err := connector{Connector: frozenConnector{}, limit: ""}.Connect(t.Context())
+		_, err := connector{Connector: frozenConnector{}, setup: nil}.Connect(t.Context())
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != connectWait {
 			t.Errorf("a frozen server = %v after %s, want it given up after %s", err, time.Since(start), connectWait)
 		}

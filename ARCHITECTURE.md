@@ -98,7 +98,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | Package | What it does |
 | --- | --- |
 | `orbel` | The modules that share the request and the route, a file or a few each. Splitting them would take a cycle or exported internals, as `net/http` keeps its server, its mux and its cookies in one package |
-| ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
+| ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `orbel_pool.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
 | ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `failure_log.go`, `proxy.go` |
 | ↳ Routing | The routes, their tree, the versions, the OpenAPI document and `/docs` (`docs/` holds the page): `route.go`, `path.go`, `tree.go`, `version.go`, `openapi.go`, `jsonschema.go`, `docs.go` |
 | ↳ Session | Bearer sessions, with the store that keeps them: `session.go`, `session_*.go` |
@@ -110,8 +110,8 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | ↳ Mcp | `POST /mcp`, the routes as tools: `mcp.go`, `mcp_call.go`, over `internal/mcp` |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
-| `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
-| `database` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
+| `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values; `replica.go`, the same storage read in a replica, which refuses the writes |
+| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |

@@ -177,8 +177,8 @@ func TestConfigGivesACopyOfTheTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestTheTextOfAConfigHidesTheDatabaseURL(t *testing.T) {
-	cfg := orbel.Config{Name: "Shop", DatabaseURL: "sqlite:private.sqlite"}
+func TestTheTextOfAConfigHidesTheURLsOfTheDatabases(t *testing.T) {
+	cfg := orbel.Config{Name: "Shop", DatabaseURL: "sqlite:private.sqlite", DatabaseReadURL: "mysql://private"}
 
 	var logs strings.Builder
 

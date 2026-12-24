@@ -22,7 +22,8 @@ func (stoppedError) SQLState() string { return "57P01" }
 
 func TestALostConnectionNeverAsksToSendTheChangeAgain(t *testing.T) {
 	config := Config{Logger: slog.New(slog.DiscardHandler)}
-	app := assemble(config.withDefaults(), &database.DB{DB: nil, Dialect: database.Postgres})
+	db := &database.DB{DB: nil, Dialect: database.Postgres}
+	app := assemble(config.withDefaults(), db, db)
 	recorder := httptest.NewRecorder()
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/users", nil)
@@ -36,7 +37,8 @@ func TestALostConnectionNeverAsksToSendTheChangeAgain(t *testing.T) {
 
 func TestAnUnknownSortFieldIsAnswered422(t *testing.T) {
 	config := Config{Logger: slog.New(slog.DiscardHandler)}
-	app := assemble(config.withDefaults(), &database.DB{DB: nil, Dialect: database.SQLite})
+	db := &database.DB{DB: nil, Dialect: database.SQLite}
+	app := assemble(config.withDefaults(), db, db)
 	recorder := httptest.NewRecorder()
 
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/users", nil)
