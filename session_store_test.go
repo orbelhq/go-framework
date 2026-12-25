@@ -93,3 +93,34 @@ func TestADatabaseWithoutTheTableOfTheSessionsIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// manyExpired are the rows of two whole batches of 10,000, and of a part of one.
+const manyExpired = "INSERT INTO sessions (id, content, expires_at) WITH RECURSIVE n (i) AS " +
+	"(SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20005) SELECT i, '1', 1 FROM n"
+
+func TestEveryExpiredValueIsDeletedBatchAfterBatch(t *testing.T) {
+	app, store := inDatabase(t)
+	_, insertErr := app.DB().ExecContext(t.Context(), manyExpired)
+	err := errors.Join(insertErr, store.Set(t.Context(), "new", 2, time.Minute), store.DeleteExpired(t.Context()))
+
+	var left int
+
+	countErr := app.DB().QueryRowContext(t.Context(), "SELECT COUNT(*) FROM sessions").Scan(&left)
+	if left != 1 {
+		t.Errorf("DeleteExpired = %v, %v, and leaves %d rows, want the only one that lasts", err, countErr, left)
+	}
+}
+
+func TestADeletionThatFailsSaysIt(t *testing.T) {
+	app, store := inDatabase(t)
+
+	if _, err := app.DB().ExecContext(t.Context(), "DROP TABLE sessions"); err != nil {
+		t.Fatal(err)
+	}
+
+	withoutTable := store.DeleteExpired(t.Context())
+
+	if err := errors.Join(app.Close(), store.DeleteExpired(t.Context())); withoutTable == nil || err == nil {
+		t.Errorf("DeleteExpired = %v without its table, then %v without its database, want errors", withoutTable, err)
+	}
+}

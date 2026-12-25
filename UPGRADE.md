@@ -25,6 +25,19 @@ Nothing to change in 2.x: this code keeps working until 3.0. Written this way, i
   `database.OnConflict` writes becomes a part of it. Do not implement it in a project; receiving one and calling its
   methods stays as it is.
 
+## From 2.7 to 2.8
+
+Code that calls `Raw` on a `*sql.Conn` of PostgreSQL or MySQL, for the `COPY` of pgx for example, asks the connection of
+the driver to `database.DriverConn`. The core now holds that connection inside its own:
+
+```go
+// Before
+connection := driverConn.(*stdlib.Conn)
+
+// After
+connection := database.DriverConn(driverConn).(*stdlib.Conn)
+```
+
 ## From 2.4 to 2.5
 
 Ordinary calls compile as they are. Look at three limits that a project may meet:

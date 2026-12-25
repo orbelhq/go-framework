@@ -39,17 +39,39 @@ func (a *App) check(ctx context.Context) error {
 	return nil
 }
 
-// ready is the 503 of an API whose database, or what it needs besides, does not answer.
-func (a *App) ready(ctx context.Context) error {
-	if err := a.db.PingContext(ctx); err != nil {
-		return problem.New(http.StatusServiceUnavailable, "The storage does not answer.").WithCause(err)
+// readiness is what GET /ready answers: Database is read_only after a switchover that the pool has yet to follow. The
+// API stays ready, for its reads, while its writes answer 503.
+type readiness struct {
+	Status   string `json:"status"`
+	Database string `json:"database"`
+}
+
+// ready is the readiness of the API, or the 503 of one whose database, or what it needs besides, does not answer.
+func (a *App) ready(ctx context.Context) (readiness, error) {
+	onlyReads, err := a.db.OnlyReads(ctx)
+	if err != nil {
+		return readiness{}, problem.New(http.StatusServiceUnavailable, "The storage does not answer.").WithCause(err)
+	}
+
+	state := readiness{Status: "ok", Database: databaseState(onlyReads)}
+	if a.onlyReads.Swap(onlyReads) != onlyReads {
+		a.config.Logger.WarnContext(ctx, "the database changed its state", "database", state.Database)
 	}
 
 	if err := a.check(ctx); err != nil {
-		return problem.New(http.StatusServiceUnavailable, "What the API needs does not answer.").WithCause(err)
+		return readiness{}, problem.New(http.StatusServiceUnavailable, "What the API needs does not answer.").WithCause(err)
 	}
 
-	return nil
+	return state, nil
+}
+
+// databaseState names whether the database takes writes.
+func databaseState(onlyReads bool) string {
+	if onlyReads {
+		return "read_only"
+	}
+
+	return "read_write"
 }
 
 // probes are the entry points of a load balancer or an orchestrator, which calls them by the address of the API.
@@ -73,12 +95,14 @@ func (a *App) serveReady(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 	defer cancel()
 
-	if err := a.ready(ctx); err != nil {
-		w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cache-Control", "no-store")
+
+	state, err := a.ready(ctx)
+	if err != nil {
 		a.writeError(w, r, err)
 
 		return
 	}
 
-	a.serveHealth(w, r)
+	a.writeJSON(w, r, map[string]any{"data": state})
 }

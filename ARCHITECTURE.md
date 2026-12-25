@@ -23,8 +23,9 @@ net/http → App.ServeHTTP → server (handler.go): X-Request-Id, in each record
                                        request too (requestid.go), with the trace_id of a valid traceparent, one log line per
                                        request at the debug level (accesslog.go),
                                        default headers (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
-  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not,
-                                       nor what the project checks
+  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready adds "database": "read_write" or
+                                       "read_only", and answers 503 while the database does not, nor what the project
+                                       checks
                                        (probes.go); the entry points are one table by path; another method gets a 405
                                        at step 5, unless a route of the project takes it
   2. the Host of the request        → 421 unless it is this computer or one of APP_HOSTS (hosts.go): always in debug,
@@ -102,7 +103,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `failure_log.go`, `proxy.go` |
 | ↳ Routing | The routes, their tree, the versions, the OpenAPI document and `/docs` (`docs/` holds the page): `route.go`, `path.go`, `tree.go`, `version.go`, `openapi.go`, `jsonschema.go`, `docs.go` |
 | ↳ Session | Bearer sessions, with the store that keeps them: `session.go`, `session_*.go` |
-| ↳ Throttle, Cors | The rate limit by client IP, and CORS: `throttle.go`, `throttle_store.go`, `cors.go` |
+| ↳ Throttle, Cors | The rate limit and the connections by client IP, and CORS: `throttle.go`, `throttle_store.go`, `throttle_connections.go`, `cors.go` |
 | ↳ Idempotency | The answers of a request sent twice: `idempotency.go`, `idempotency_store.go` |
 | ↳ Config | The configuration of the app, read once from `.env` (`LoadConfig`): `config.go`, over the package `config` |
 | ↳ Log | One line per request, and the `request_id` of each record: `accesslog.go`, `requestid.go` |
@@ -111,7 +112,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
 | `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values; `replica.go`, the same storage read in a replica, which refuses the writes |
-| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
+| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |

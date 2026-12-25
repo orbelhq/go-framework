@@ -154,7 +154,7 @@ func TestAConnectionToAFrozenServerIsGivenUpAfter10Seconds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 
-		_, err := connector{Connector: frozenConnector{}, setup: nil}.Connect(t.Context())
+		_, err := connector{servers: &servers{}, Connector: frozenConnector{}, setup: nil}.Connect(t.Context())
 		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != connectWait {
 			t.Errorf("a frozen server = %v after %s, want it given up after %s", err, time.Since(start), connectWait)
 		}
@@ -177,7 +177,7 @@ func TestAServerThatIsDownIsBusy(t *testing.T) {
 func connectTo(t *testing.T, source string) error {
 	t.Helper()
 
-	db, err := openPool("fake", source, "")
+	db, err := openPool("fake", source, connector{servers: &servers{}})
 	if err != nil {
 		t.Fatal(err)
 	}

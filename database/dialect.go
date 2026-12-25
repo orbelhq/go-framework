@@ -187,7 +187,12 @@ func (postgres) IDParameter(placeholder string) string { return "CAST(" + placeh
 
 func (postgres) IsConflict(err error) bool { return hasState(err, postgresConflicts) }
 func (postgres) IsBusy(err error) bool     { return hasState(err, postgresBusy) }
-func (postgres) IsLost(err error) bool     { return hasState(err, postgresLost) }
+
+// IsLost knows a statement of a closed connection by its message, which has no state: the core does not import the
+// driver.
+func (postgres) IsLost(err error) bool {
+	return hasState(err, postgresLost) || strings.HasSuffix(err.Error(), "conn closed")
+}
 
 // hasState tells whether a PostgreSQL error has one of the states.
 func hasState(err error, states []string) bool {

@@ -82,7 +82,7 @@ func (d *DatabaseCounter) addition() string {
 
 // DeleteExpired deletes the rows of the windows that ended.
 func (d *DatabaseCounter) DeleteExpired(ctx context.Context) error {
-	return deleteExpired(ctx, d.db, "DELETE FROM counters WHERE expires_at <= "+d.db.Dialect.Placeholder(1))
+	return deleteExpired(ctx, d.db, "counters")
 }
 
 // boundedCounter counts the requests of one Throttle in the database, under the names that a memory counter gives to

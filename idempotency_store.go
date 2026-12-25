@@ -148,7 +148,7 @@ func (k *idempotencyKeys) check() error {
 
 // deleteExpired deletes the keys whose answer is no longer kept.
 func (k *idempotencyKeys) deleteExpired(ctx context.Context) error {
-	return deleteExpired(ctx, k.db, k.statement("DELETE FROM idempotency_keys WHERE expires_at <= ?"))
+	return deleteExpired(ctx, k.db, "idempotency_keys")
 }
 
 // row reads the row of a key, nil without one that has not expired.

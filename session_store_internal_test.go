@@ -21,3 +21,15 @@ func TestEachDatabaseReplacesASessionInItsOwnWords(t *testing.T) {
 		}
 	}
 }
+
+func TestTheDeletionOfABatchIsTheOneOfTheDialect(t *testing.T) {
+	for dialect, want := range map[database.Dialect]string{
+		database.MySQL: "DELETE FROM sessions WHERE expires_at <= ? LIMIT 10000",
+		database.Postgres: "DELETE FROM sessions WHERE id IN " +
+			"(SELECT id FROM sessions WHERE expires_at <= $1 LIMIT 10000)",
+	} {
+		if got := expiredDeletion(dialect, "sessions"); got != want {
+			t.Errorf("expiredDeletion(%s) = %s, want %s", dialect.Name(), got, want)
+		}
+	}
+}

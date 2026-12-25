@@ -209,6 +209,7 @@ func (a *App) httpServer(address string) apiServer {
 		ReadHeaderTimeout: timeouts.ReadHeader, ReadTimeout: timeouts.Read,
 		WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
 		BaseContext: func(net.Listener) context.Context { return requests },
+		ConnState:   a.limitConnections(),
 	}
 
 	return apiServer{
