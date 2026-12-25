@@ -32,7 +32,7 @@ test:
 	go test -race ./...
 
 platform:
-	@GOARCH=386 go build ./store 2>&1 | grep -q 'strconv.IntSize - 64' \
+	@GOOS=linux GOARCH=386 go build ./store 2>&1 | grep -q 'strconv.IntSize - 64' \
 		|| { echo "The build must stop on a 32-bit platform"; exit 1; }
 
 cover:
