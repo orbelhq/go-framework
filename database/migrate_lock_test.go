@@ -1,48 +1,93 @@
 package database_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/orbelhq/go-framework/v3/database"
 )
 
-// The statements of the lock of the migrations on MySQL.
-const (
-	takeLock    = "SELECT GET_LOCK(CONCAT('orbel.migrations.', SHA1(DATABASE())), -1)"
-	releaseLock = "DO RELEASE_LOCK(CONCAT('orbel.migrations.', SHA1(DATABASE())))"
-)
+// takeLock takes the lock of the migrations on MySQL.
+const takeLock = "SELECT GET_LOCK(CONCAT('orbel.migrations.', SHA1(DATABASE())), 0)"
 
-func TestOnMySQLARunHoldsTheLockWhileItReadsAndAppliesTheFiles(t *testing.T) {
+func TestOnMySQLARunTakesTheLockBeforeItReadsTheFiles(t *testing.T) {
 	sent := []string{}
 	db := hooked(t, onMySQL(func(query string) { sent = append(sent, query) }))
 
 	applied, err := database.Migrate(t.Context(), as(db, database.MySQL), twoFiles(t))
-	got := []string{fmt.Sprint(applied, " ", err), sent[0], sent[1], sent[len(sent)-1]}
+	got := []string{fmt.Sprint(applied, " ", err), sent[0], sent[1]}
 	if want := []string{
-		"[0001_create_orders.sql 0002_create_deliveries.sql] <nil>", takeLock, createMigrations, releaseLock,
+		"[0001_create_orders.sql 0002_create_deliveries.sql] <nil>", takeLock, createMigrations,
 	}; !slices.Equal(got, want) {
-		t.Errorf("Migrate, then the first two statements and the last = %q, want %q", got, want)
+		t.Errorf("Migrate, then its first two statements = %q, want %q", got, want)
 	}
 }
 
-func TestOnMySQLTheLockIsReleasedWhenAFileFails(t *testing.T) {
-	var last string
-	db := hooked(t, onMySQL(func(query string) { last = query }))
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, "0001_broken.sql"), "INSERT INTO nowhere VALUES (1);")
+func TestTheSessionOfARunEndsWithItsLockAndItsLimits(t *testing.T) {
+	broken := t.TempDir()
+	write(t, filepath.Join(broken, "0001_broken.sql"), "INSERT INTO nowhere VALUES (1);")
 
-	if _, err := database.Migrate(t.Context(), as(db, database.MySQL), dir); err == nil || last != releaseLock {
-		t.Errorf("Migrate = %v, last statement %q, want the file failed, then the lock released", err, last)
+	for _, dialect := range []database.Dialect{database.MySQL, database.Postgres} {
+		db := hooked(t, onMySQL(func(string) {}))
+		_, err := database.Migrate(t.Context(), as(db, dialect), twoFiles(t))
+		_, brokenErr := database.Migrate(t.Context(), as(db, dialect), broken)
+
+		if kept := db.Stats().OpenConnections; err != nil || brokenErr == nil || kept != 0 {
+			t.Errorf("Migrate on %s = %v, then %v, %d connections kept, want none", dialect.Name(), err, brokenErr, kept)
+		}
+	}
+}
+
+// The statements that bound the wait of a migration for a table.
+const (
+	waitForRun    = "SET LOCAL lock_timeout = 0; SET LOCAL statement_timeout = 0"
+	boundPostgres = "SET LOCAL lock_timeout = '5s'"
+	boundMySQL    = "SET SESSION lock_wait_timeout = 5 /*M!100100 , SESSION max_statement_time = 0 */"
+)
+
+func TestAFileWaitsForATable5SecondsAtMost(t *testing.T) {
+	postgresClaim := strings.Replace(insertMigration, "(?, ?)", "($1, $2)", 1)
+
+	inOrder(t, database.Postgres, waitForRun, postgresClaim, boundPostgres, "CREATE TABLE a (id INTEGER)")
+	inOrder(t, database.MySQL, takeLock, boundMySQL, "CREATE TABLE a (id INTEGER)")
+}
+
+// inOrder fails the test unless Migrate, with the dialect and one file, sends the statements in this order.
+func inOrder(t *testing.T, dialect database.Dialect, statements ...string) {
+	t.Helper()
+
+	sent, dir := []string{}, t.TempDir()
+	write(t, filepath.Join(dir, "0001_a.sql"), "CREATE TABLE a (id INTEGER)")
+
+	db := hooked(t, onMySQL(func(query string) { sent = append(sent, query) }))
+	_, err := database.Migrate(t.Context(), as(db, dialect), dir)
+	sent = slices.DeleteFunc(sent, func(query string) bool { return !slices.Contains(statements, query) })
+
+	if err != nil || !slices.Equal(sent, statements) {
+		t.Errorf("Migrate on %s = %v, sent %q, want %q", dialect.Name(), err, sent, statements)
+	}
+}
+
+func TestAFileThatCannotBoundItsWaitDoesNotRun(t *testing.T) {
+	for statement, dialect := range map[string]database.Dialect{
+		waitForRun: database.Postgres, boundPostgres: database.Postgres, boundMySQL: database.MySQL,
+	} {
+		db := hooked(t, giving(statement, ""))
+		if applied, err := database.Migrate(t.Context(), as(db, dialect), twoFiles(t)); len(applied) != 0 ||
+			!errors.Is(err, errRefused) {
+			t.Errorf("Migrate, %q refused = %v, %v, want nothing applied", statement, applied, err)
+		}
 	}
 }
 
 func TestOnMySQLARunStopsWhenItDoesNotGetTheLock(t *testing.T) {
-	t.Run("not given", lockRefused("SELECT 0", "[] cannot take the lock of the migrations of the database"))
+	t.Run("not given", lockRefused("SELECT NULL", "[] cannot take the lock of the migrations of the database"))
 	t.Run("failed", lockRefused("", "[] refused"))
 }
 
@@ -56,12 +101,22 @@ func lockRefused(given, want string) func(*testing.T) {
 	}
 }
 
-func TestOnMySQLAConnectionThatCannotReleaseTheLockIsClosed(t *testing.T) {
-	db := hooked(t, giving(releaseLock, ""))
-	if _, err := database.Migrate(t.Context(), as(db, database.MySQL), twoFiles(t)); !errors.Is(err, errRefused) ||
-		db.Stats().OpenConnections != 0 {
-		t.Errorf("Migrate = %v, %d connections kept, want the release refused and its connection closed", err,
-			db.Stats().OpenConnections)
+func TestOnMySQLARunAsksForTheLockUntilItIsFree(t *testing.T) {
+	db := as(hooked(t, freeAfter(takeLock, 2)), database.MySQL)
+
+	if applied, err := database.Migrate(t.Context(), db, twoFiles(t)); len(applied) != 2 || err != nil {
+		t.Errorf("Migrate once the lock is free = %v, %v, want both files", applied, err)
+	}
+}
+
+func TestTheWaitForTheLockEndsWithTheContext(t *testing.T) {
+	ctx, stop := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer stop()
+
+	db := hooked(t, giving(takeLock, "SELECT 0"))
+	if applied, err := database.Migrate(ctx, as(db, database.MySQL), twoFiles(t)); len(applied) != 0 ||
+		!errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Migrate while another run holds the lock = %v, %v, want the end of the context", applied, err)
 	}
 }
 
@@ -113,12 +168,12 @@ func onMySQL(sent func(query string)) func(query string) (string, error) {
 	return func(query string) (string, error) {
 		sent(query)
 
-		return strings.NewReplacer(takeLock, "SELECT 1", releaseLock, "SELECT 1").Replace(query), nil
+		return strings.NewReplacer(takeLock, "SELECT 1", takePostgres, "SELECT 1", unboundAlone,
+			"SELECT 1", boundAlone, "SELECT 1").Replace(query), nil
 	}
 }
 
-// giving answers the lock statement with the query given, refuses it when that is empty, and grants the other lock
-// statement.
+// giving answers the statement with the query given, refuses it when that is empty, and grants the lock to the others.
 func giving(statement, given string) func(query string) (string, error) {
 	granted := onMySQL(func(string) {})
 
@@ -132,6 +187,19 @@ func giving(statement, given string) func(query string) (string, error) {
 		}
 
 		return given, nil
+	}
+}
+
+// freeAfter refuses the lock that many times, then grants it.
+func freeAfter(statement string, refusals int) func(query string) (string, error) {
+	return func(query string) (string, error) {
+		if query == statement && refusals > 0 {
+			refusals--
+
+			return "SELECT 0", nil
+		}
+
+		return giving("", "")(query)
 	}
 }
 

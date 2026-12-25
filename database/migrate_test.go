@@ -19,7 +19,7 @@ import (
 
 func TestOnPostgreSQLTheMigrationIsRecordedWithNumberedPlaceholders(t *testing.T) {
 	// SQLite reads $1 and $2 too: it stands in for PostgreSQL.
-	db, dir := open(t), t.TempDir()
+	db, dir := hooked(t, refusingNothing), t.TempDir()
 	write(t, filepath.Join(dir, "0001_create_users.sql"), "CREATE TABLE users (id INTEGER PRIMARY KEY);")
 
 	if applied, err := database.Migrate(t.Context(), as(db, database.Postgres), dir); err != nil || len(applied) != 1 {

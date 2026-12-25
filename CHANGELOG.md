@@ -15,6 +15,131 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Breaking:** `app.Endpoints()` gives an `orbel.Description` of each route, with its `Method`, its whole `Path` and its
   `Version`; `Route.Describe` and `Route.Version` are gone.
 
+## [2.9.0] - 2026-12-25
+
+### Added
+
+- On PostgreSQL, a migration whose first line is `-- orbel:no-transaction` runs out of a transaction, with one statement,
+  such as `CREATE INDEX CONCURRENTLY`, which waits as long as it needs. Any other statement there gives up after 5 seconds
+  behind a transaction that holds its table, as in the other files. MySQL and SQLite ignore that line.
+- MariaDB, from 11.4, with the `mysql://` of `DATABASE_URL`: the migrations take their lock there, `DATABASE_TIMEOUT`
+  stops a statement, and a row that another transaction changed meanwhile answers `503` with `Retry-After`.
+- `RawRoute.Deadline`: `app.Handle("POST", "/hooks", hook).Deadline()` ends the context of a standard handler 2 seconds
+  before `WRITE_TIMEOUT`, as for the other routes. Without it, nothing changes.
+- `LOG_FORMAT=json` writes each line of the log as a JSON object, with its time in UTC. `text` stays the default.
+- `App.ReplicaDB` gives the replica of `DATABASE_READ_URL`, for the metrics of its pool.
+
+### Changed
+
+- The log has a warning when the replica does not answer as the API starts; the API starts anyway. The text of an error of
+  the replica begins with `the replica of DATABASE_READ_URL: `.
+- On PostgreSQL and MySQL, `database.Migrate` closes the connection that it used, in place of giving it back to the pool.
+
+## [2.8.0] - 2026-12-25
+
+### Added
+
+- `MAX_CONNECTIONS_PER_CLIENT` (`Config.MaxConnectionsPerClient`), optional, is the most connections that a client
+  keeps open. Behind a proxy, name it in `TRUSTED_PROXIES` first: it has no limit.
+- `GET /ready` adds `"database": "read_only"` to its body while the main database refuses the writes, and stays at `200`.
+  A change that it sees writes a warning in the log.
+- `database.DriverConn` gives the connection of the driver behind the one of `sql.Conn.Raw`. See
+  [UPGRADE.md](UPGRADE.md#from-27-to-28) if your code calls `Raw`.
+
+### Changed
+
+- The expired sessions, idempotency keys and counters are deleted by batches of 10,000 rows, each in its own transaction.
+
+### Fixed
+
+- When another server becomes the main database, the API opens its connections again and writes to it without a restart.
+  A write that the database refuses because it only reads answers `503` with `Retry-After`, in place of `500`.
+- On MySQL, the server stops a statement when its request ends, as on PostgreSQL.
+- A statement whose connection to the database breaks before its answer gives `503`, in place of `500`, without
+  `Retry-After`: its change may be made.
+- On PostgreSQL, a request passes after a migration that changes the type of a column that it reads.
+
+## [2.7.0] - 2026-12-24
+
+### Added
+
+- `DATABASE_READ_URL` (`Config.DatabaseReadURL`), optional, names a replica of the database.
+  `store.NewTable[Report](app.Storage().Replica())` reads it, for a list or a report that may miss the last changes.
+  Nothing goes there by itself, the replica refuses a write, and it reads in the transaction of the request when there is
+  one. Without the setting, the same code reads `DATABASE_URL`. A replica that is down answers `503` on the routes that
+  read it, and leaves `GET /ready` at `200`.
+
+## [2.6.0] - 2026-12-24
+
+### Added
+
+- `app.RateCounter(orbel.NewDatabaseCounter(app))` counts the requests of every `Throttle` in the database, for several
+  instances of the API. Its documentation gives the migration of its table. The server does not start, and `GET /ready`
+  answers `503`, while the counter given to `app.RateCounter` fails.
+
+### Changed
+
+- The values of the data that PostgreSQL and MySQL quote in their errors, in English, are hidden in the log, such as the
+  email that another row has.
+- A page past the end of a list is no longer read from the database.
+
+### Fixed
+
+- On MySQL, the requests that write a session or an idempotency key no longer wait while the expired ones are deleted.
+
+## [2.5.0] - 2026-12-24
+
+### Added
+
+- `orbel ready`: asks `/ready` of the API of this machine, for the `HEALTHCHECK` of an image without a shell.
+- `app.Handle(...).MaxBody(10 << 20)`: a standard handler reads a body of up to this number of bytes.
+
+### Changed
+
+- `DATABASE_TIMEOUT` (`Config.DatabaseTimeout`), 30 seconds by default, 0 for none: PostgreSQL stops a statement that runs
+  for longer, MySQL a `SELECT` or the wait for a row, and the request answers `503`. A limit that `DATABASE_URL` sets wins,
+  and a migration has none.
+- The context of a request ends 2 seconds before `WRITE_TIMEOUT`, or at half of it when it is under 4 seconds: the client
+  gets a `503` where its connection was cut. A handler of `app.Handle` keeps its context.
+- On PostgreSQL and MySQL, a migration waits 5 seconds for a table that a transaction holds, then fails. A file that must
+  wait longer begins with `SET LOCAL lock_timeout`, on MySQL `SET SESSION lock_wait_timeout`. On MySQL, keep one `CREATE`,
+  `ALTER` or `DROP` per file: those before the one that failed stay.
+- A handler of `app.Handle` reads a body of 1 MiB at most, unless it sets `MaxBody`.
+
+### Fixed
+
+- `?sort=` on an unknown field answers `422`, and no longer `500`.
+
+## [2.4.0] - 2026-12-24
+
+### Added
+
+- `orbel db reset` erases the whole database, on SQLite, PostgreSQL and MySQL, then applies the migrations again:
+  `orbel db seed` fills it afresh. It runs with `APP_ENV=local`, `development` or `testing` only, and `production` is the
+  default. `database.Erase` does it in code, and `Config.IsDevelopment` tells whether `APP_ENV` is one of the three.
+- `orbel make seed orders` writes `database/seeds/orders.go`, and adds it to `app.Seeds(...)` in `bootstrap/app.go`.
+- `Config.Variables` holds the variables that `LoadConfig` read, where a project finds its own settings, such as the
+  address of a payment service: `app.Config().Variables.Get("PAYMENTS_URL", "")`. A test sets one with `t.Setenv`. A
+  text of the `Config`, or of a `config.Env`, never shows them.
+
+### Changed
+
+- The seeds are declared in `bootstrap/app.go`, with what every domain shares, rather than among the routes. A project
+  that calls `app.Seeds(...)` in `bootstrap/routes.go` still works.
+
+### Fixed
+
+- `orbel.Version` is the version of the release: it still said 2.1.0 in 2.2.0 and 2.3.0.
+
+## [2.3.0] - 2026-12-24
+
+### Added
+
+- `orbel.Serve(bootstrap.API)`: the whole main function of an API. It reads `.env` and the environment, builds the API and
+  runs it until an interrupt or a SIGTERM. A function after it changes the configuration in code:
+  `orbel.Serve(bootstrap.API, func(cfg *orbel.Config) { cfg.Logger = logger })`. A `cmd/api/main.go` that calls `LoadConfig`,
+  `New` and `app.Run` itself still works.
+
 ## [2.2.0] - 2026-12-23
 
 ### Added
@@ -1115,7 +1240,15 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.1.0...2.x
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.9.0...main
+[2.9.0]: https://github.com/orbelhq/go-framework/compare/v2.8.0...v2.9.0
+[2.8.0]: https://github.com/orbelhq/go-framework/compare/v2.7.0...v2.8.0
+[2.7.0]: https://github.com/orbelhq/go-framework/compare/v2.6.0...v2.7.0
+[2.6.0]: https://github.com/orbelhq/go-framework/compare/v2.5.0...v2.6.0
+[2.5.0]: https://github.com/orbelhq/go-framework/compare/v2.4.0...v2.5.0
+[2.4.0]: https://github.com/orbelhq/go-framework/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/orbelhq/go-framework/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/orbelhq/go-framework/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/orbelhq/go-framework/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0
 [1.2.0]: https://github.com/orbelhq/go-framework/compare/v1.1.1...v1.2.0

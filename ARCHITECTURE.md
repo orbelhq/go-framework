@@ -25,8 +25,9 @@ net/http → App.ServeHTTP → server (handler.go): X-Request-Id, in each record
                                        request too (requestid.go), with the trace_id of a valid traceparent, one log line per
                                        request at the debug level (accesslog.go),
                                        default headers (headers.go): Cache-Control, nosniff, CSP, Referrer-Policy, Vary
-  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready answers 503 while the database does not,
-                                       nor what the project checks
+  1. GET /health, GET /ready        → 200 {"data": {"status": "ok"}}; /ready adds "database": "read_only"
+                                       while the database refuses the writes, and answers 503 while it does not
+                                       answer, nor what the project checks
                                        (probes.go); the entry points are one table by path; another method gets a 405
                                        at step 5, unless a route of the project takes it
   2. the Host of the request        → 421 unless it is this computer or one of APP_HOSTS (hosts.go): always in debug,
@@ -34,6 +35,7 @@ net/http → App.ServeHTTP → server (handler.go): X-Request-Id, in each record
      GET /openapi.json, GET /docs   → OpenAPI 3.1 document and a page to try the routes, in debug only (docs.go)
   3. Accept-Version: 1              → /users becomes /v1/users, and /v1/users/ is /v1/users (version.go): the
                                        middlewares read the path that the router matches
+                                       and the context ends shortly before Timeouts.Write (request.go)
   4. middlewares of app.Use         → CORS (cors.go), Throttle (throttle.go), first one outermost
      POST /mcp                      → the routes marked MCP() as tools (mcp.go): application/json only (415), no
                                        foreign Origin (403); a tool call runs the session, the middlewares of its
@@ -99,11 +101,11 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | Package | What it does |
 | --- | --- |
 | `orbel` | The modules that share the request and the route, a file or a few each. Splitting them would take a cycle or exported internals, as `net/http` keeps its server, its mux and its cookies in one package |
-| ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
-| ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `proxy.go` |
+| ↳ Foundation | The app, its serving with timeouts and a graceful stop, the life of a request, the probes, the hosts: `orbel.go`, `orbel_pool.go`, `serve.go`, `handler.go`, `probes.go`, `hosts.go` |
+| ↳ Http | The input and the output of the handlers, the headers, `ETag`, `If-Match` and gzip, the problem of an error, the trusted proxies: `input.go`, `body.go`, `request.go`, `output.go`, `response.go`, `headers.go`, `conditional.go`, `gzip.go`, `failure.go`, `failure_log.go`, `proxy.go` |
 | ↳ Routing | The routes, their tree, the versions, the OpenAPI document and `/docs` (`docs/` holds the page): `route.go`, `path.go`, `tree.go`, `version.go`, `openapi.go`, `jsonschema.go`, `docs.go` |
 | ↳ Session | Bearer sessions, with the store that keeps them: `session.go`, `session_*.go` |
-| ↳ Throttle, Cors | The rate limit by client IP, and CORS: `throttle.go`, `cors.go` |
+| ↳ Throttle, Cors | The rate limit and the connections by client IP, and CORS: `throttle.go`, `throttle_store.go`, `throttle_connections.go`, `cors.go` |
 | ↳ Idempotency | The answers of a request sent twice: `idempotency.go`, `idempotency_store.go` |
 | ↳ Config | The configuration of the app, read once from `.env` (`LoadConfig`): `config.go`, over the package `config` |
 | ↳ Log | One line per request, and the `request_id` of each record: `accesslog.go`, `requestid.go` |
@@ -111,8 +113,8 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | ↳ Mcp | `POST /mcp`, the routes as tools: `mcp.go`, `mcp_call.go`, over `internal/mcp` |
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
-| `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values |
-| `database` | Opens `DATABASE_URL` with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL), with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
+| `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values; `replica.go`, the same storage read in a replica, which refuses the writes |
+| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL, whose dialect MariaDB has too); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, `migrate_alone.go` out of a transaction on PostgreSQL for the file that asks for it, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
@@ -124,12 +126,12 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
 | `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, lines of a function, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` with its `middleware/` (`layers.go`). Its test fails on any finding; `orbel check` runs it on a project |
 
-The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
+The nested module `servers/` holds the tests that need a PostgreSQL, MySQL or MariaDB server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.
 
 `make lint` also checks what the core gives a project: `scripts/rules.sh` runs the rules of `orbel check` on the code of
 `console/testdata/bypasses/`, which a project would hide, and `scripts/generated.sh` makes a project with
-`make resource` and `make api`, then lints and tests the code they write.
+`make resource`, `make api` and `make seed`, then lints and tests the code they write.
 
 ## Extension points
 
@@ -143,7 +145,8 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
   request, a message of `POST /mcp` included: guard a part of the API with a group, whose middlewares also run for a
   tool call.
 - **A standard handler**: `app.Handle(method, path, handler)` (version.go) puts it in the tree of the routes, inside the
-  middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document.
+  middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document. Its body is
+  limited to 1 MiB, or to its `MaxBody`, and its context has no deadline without its `Deadline` (`handlerOf`, request.go).
 - **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with `needsApp` when it
   reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags besides `--json`, and a test
   in `console/console_test.go`. Its run returns a result (a struct with json tags and a `text()`) and an error, never

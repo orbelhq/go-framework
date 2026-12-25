@@ -32,3 +32,17 @@ func (list listOfPages) endsOnItsLastPage(t *testing.T) {
 		t.Errorf("last page = %d, want %d", last, list.last)
 	}
 }
+
+func TestAPagePastTheEndIsEmptyWithoutReadingARow(t *testing.T) {
+	table, storage := users(t, "Ada", "Grace")
+	// Without this column, the rows are counted, and not read.
+	if _, err := storage.Connection(t.Context()).ExecContext(t.Context(),
+		"ALTER TABLE users DROP COLUMN seen_at"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, readErr := table.Paginate(t.Context(), store.PageRequest{Number: 1, Size: 2}, nil)
+	past, err := table.Paginate(t.Context(), store.PageRequest{Number: 2, Size: 2}, nil)
+
+	expect(t, "true [] false 2 <nil>", readErr != nil, past.Entries, past.Entries == nil, past.Total, err)
+}

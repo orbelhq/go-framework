@@ -12,7 +12,8 @@ import (
 
 // Paginate returns one page of the models equal to every field of the filter, a struct such as the ListParams of a
 // route, in the order of SortBy: users.Paginate(ctx, page, filter, store.SortBy("-id")). A field of the query of the
-// URL that is empty filters nothing; nil filters nothing.
+// URL that is empty filters nothing; nil filters nothing. The database counts the rows, and reads those before the
+// page: index the fields that filter and sort a large table.
 func (t *KeyedTable[T, ID]) Paginate(
 	ctx context.Context, page PageRequest, filter any, options ...Option,
 ) (Page[T], error) {
@@ -24,6 +25,11 @@ func (t *KeyedTable[T, ID]) Paginate(
 	total, err := t.rows.count(ctx, chosen.where)
 	if err != nil {
 		return Page[T]{}, err
+	}
+
+	// A page past the end is empty: the database would read every row before it to find none.
+	if page.Offset() >= total {
+		return Page[T]{Entries: []T{}, Total: total, Request: page}, nil
 	}
 
 	models, err := t.selected(ctx, chosen, page)

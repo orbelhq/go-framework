@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"time"
+	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/v3/cache"
 	"github.com/orbelhq/go-framework/v3/database"
@@ -17,12 +17,14 @@ import (
 )
 
 // Version is the version of Orbel.
-const Version = "2.1.0"
+const Version = "2.9.0"
 
 // App is an Orbel API: its configuration, its storage, its cache, its sessions and its routes.
 type App struct {
-	config   Config
-	db       *database.DB
+	config Config
+	db     *database.DB
+	// replica is db itself without DATABASE_READ_URL.
+	replica  *database.DB
 	storage  *store.Storage
 	cache    *cache.Cache
 	sessions *Sessions
@@ -43,7 +45,9 @@ type App struct {
 	// and server answers the requests.
 	errs    []error
 	isBuilt bool
-	server  *server
+	// onlyReads is the state of the database that GET /ready saw last.
+	onlyReads atomic.Bool
+	server    *server
 }
 
 // Seed inserts rows for development: a function of database/seeds.
@@ -56,12 +60,12 @@ type Seed func(ctx context.Context, seeder *store.Seeder) error
 //	cfg, err := orbel.LoadConfig(".env")
 //	app, err := orbel.New(cfg, bootstrap.API)
 //
-// with, in bootstrap/routes.go:
+// with, in bootstrap/app.go:
 //
 //	func API(app *orbel.App) {
 //		app.Use(app.Throttle(60, time.Minute))
-//		app.Version(1, users.Routes(app), products.Routes(app))
 //		app.Seeds(seeds.Users, seeds.Products)
+//		app.Version(1, users.Routes(app), products.Routes(app))
 //	}
 func New(cfg Config, declare func(app *App)) (*App, error) {
 	cfg = cfg.withDefaults()
@@ -69,14 +73,14 @@ func New(cfg Config, declare func(app *App)) (*App, error) {
 		return nil, err
 	}
 
-	db, err := openDatabase(cfg)
+	db, replica, err := openDatabases(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	app := assemble(cfg, db)
+	app := assemble(cfg, db, replica)
 	if err := errors.Join(app.declare(declare), app.build()); err != nil {
-		return nil, errors.Join(err, db.Close())
+		return nil, errors.Join(err, app.Close())
 	}
 
 	return app, nil
@@ -104,16 +108,16 @@ func (a *App) declare(declaration func(app *App)) (err error) {
 }
 
 // assemble is the API of a checked configuration, before its declaration.
-func assemble(cfg Config, db *database.DB) *App {
-	files, storage := cache.New(cfg.CachePath), store.New(db)
+func assemble(cfg Config, db, replica *database.DB) *App {
+	files, storage := cache.New(cfg.CachePath), store.NewWithReplica(db, replica)
 
 	return &App{
-		config: cfg, db: db, storage: storage, cache: files,
+		config: cfg, db: db, replica: replica, storage: storage, cache: files,
 		tree: newNode(segment{}), versions: map[int]*version{}, tools: map[string]*mountedRoute{},
 		sessions: &Sessions{
 			store: cachedSessions{files}, lifetime: min(cfg.SessionLifetime, longestSession), cookies: cfg.SessionCookie,
 		},
-		keys: &idempotencyKeys{storage: storage, dialect: db.Dialect, lifetime: cfg.IdempotencyLifetime},
+		keys: &idempotencyKeys{storage: storage, db: db, dialect: db.Dialect, lifetime: cfg.IdempotencyLifetime},
 	}
 }
 
@@ -135,37 +139,6 @@ func (a *App) mustDeclare(name string) {
 	if a.isBuilt {
 		panic("orbel: call " + name + " in the function given to orbel.New: the API is already built")
 	}
-}
-
-// connectTimeout is how long New waits for the database to answer: a server that is down stops the start, it does
-// not hang it.
-const connectTimeout = 10 * time.Second
-
-// The lifetimes of a connection of the pool: a database or a proxy that closes the connections it finds old or idle
-// would otherwise hand a dead one to a request.
-const (
-	connectionLifetime = 30 * time.Minute
-	connectionIdleTime = 5 * time.Minute
-)
-
-// openDatabase opens the database of the configuration, and stops when it does not answer within connectTimeout. Its
-// pool keeps at most DatabaseMaxConnections connections open, all of them ready for the next request, and renews each
-// one before a database or a proxy drops it.
-func openDatabase(cfg Config) (*database.DB, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
-	defer cancel()
-
-	db, err := database.Open(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return nil, err
-	}
-
-	db.SetMaxOpenConns(cfg.DatabaseMaxConnections)
-	db.SetMaxIdleConns(cfg.DatabaseMaxConnections)
-	db.SetConnMaxLifetime(connectionLifetime)
-	db.SetConnMaxIdleTime(connectionIdleTime)
-
-	return db, nil
 }
 
 // Use adds middlewares around every route, the first one outermost. They also see the 404, 405 and OPTIONS answers, but
@@ -200,7 +173,7 @@ func (a *App) Problems(rules ...ProblemRule) {
 	}
 }
 
-// Seeds adds the seeds that orbel db seed runs, in their order.
+// Seeds adds the seeds that orbel db seed runs, in their order: orbel make seed adds each one.
 func (a *App) Seeds(seeds ...Seed) {
 	a.mustDeclare("Seeds")
 	a.seeds = append(a.seeds, seeds...)
@@ -250,6 +223,12 @@ func (a *App) DB() *database.DB {
 	return a.db
 }
 
+// ReplicaDB returns the replica of the database, for its pool, such as the metrics of app.ReplicaDB().Stats(); without
+// DATABASE_READ_URL, it is the one of DB. A query goes through Storage().Replica().
+func (a *App) ReplicaDB() *database.DB {
+	return a.replica
+}
+
 // Cache returns the cache of the API.
 func (a *App) Cache() *cache.Cache {
 	return a.cache
@@ -275,7 +254,7 @@ func (a *App) Endpoints() iter.Seq[Description] {
 	return slices.Values(described)
 }
 
-// Close closes the database. Run closes it when it ends.
+// Close closes the database and its replica. Run closes them when it ends.
 func (a *App) Close() error {
-	return a.db.Close()
+	return errors.Join(a.replica.Close(), a.db.Close())
 }

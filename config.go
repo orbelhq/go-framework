@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/netip"
 	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/orbelhq/go-framework/v3/config"
@@ -36,12 +38,18 @@ type Config struct {
 	// UploadPath holds the uploaded files (UPLOAD_PATH), storage/uploads by default.
 	UploadPath string
 	// DatabaseURL is the database (DATABASE_URL), sqlite:storage/database.sqlite by default: sqlite:path,
-	// postgres://... or mysql://....
+	// postgres://... or mysql://..., which MariaDB takes too.
 	DatabaseURL string
+	// DatabaseReadURL is a replica of the database (DATABASE_READ_URL), none by default: a server of the same kind,
+	// PostgreSQL or MySQL, that Storage().Replica() reads. It has the two settings below too.
+	DatabaseReadURL string
 	// DatabaseMaxConnections is the most connections that each process of the API keeps open to the database
 	// (DATABASE_MAX_CONNECTIONS), 25 by default when 0. A request waits for a free one until it ends, which may be
 	// when its client leaves: this number times the processes must stay under the max_connections of the server.
 	DatabaseMaxConnections int
+	// DatabaseTimeout is the database.StatementTimeout of each connection (DATABASE_TIMEOUT, in seconds): LoadConfig
+	// sets 30 seconds, and 0 sets no limit. A limit that DATABASE_URL sets wins. A migration has none.
+	DatabaseTimeout time.Duration
 	// SessionLifetime is how long a session lasts (SESSION_LIFETIME, in seconds), 2 hours by default.
 	SessionLifetime time.Duration
 	// SessionCookie gives the session in a cookie too, for a browser (SESSION_COOKIE).
@@ -50,26 +58,37 @@ type Config struct {
 	IdempotencyLifetime time.Duration
 	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
 	TrustedProxies []netip.Prefix
+	// MaxConnectionsPerClient is the most connections that an IP address, or the /64 network of an IPv6 one, keeps open
+	// (MAX_CONNECTIONS_PER_CLIENT); 0, the default, sets no limit. TrustedProxies have none: name yours there first.
+	MaxConnectionsPerClient int
 	// Timeouts are how long the server waits for a client, and for the requests in flight when it stops.
 	Timeouts Timeouts
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
-	// by default. A record logged with the context of a request carries its request_id.
+	// by default, and writes text, or an object per line with LOG_FORMAT=json. A record logged with the context of a
+	// request carries its request_id.
 	Logger *slog.Logger
 	// AccessLogLevel is the level of the line that each request writes in the log (ACCESS_LOG_LEVEL), debug by default,
 	// which the log of a server leaves out.
 	AccessLogLevel slog.Leveler
-	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process.
+	// RateCounter counts the requests of Throttle; nil counts them in the memory of the process. App.RateCounter
+	// replaces it.
 	RateCounter RateCounter
+	// Variables are those that LoadConfig read, for the settings of the project: Variables.Get("PAYMENTS_URL", "").
+	Variables config.Env
 }
 
-// String is the configuration for a person or a log, without the address of the database, which holds its password. A
-// JSON encoder still writes every field: never send a Config to a client.
+// String is the configuration for a person or a log, without the addresses of the databases, which hold their password,
+// nor the variables. A JSON encoder still writes every field: never send a Config to a client.
 func (c Config) String() string {
 	type fields Config
 
 	shown := fields(c)
 	if shown.DatabaseURL != "" {
 		shown.DatabaseURL = "[hidden]"
+	}
+
+	if shown.DatabaseReadURL != "" {
+		shown.DatabaseReadURL = "[hidden]"
 	}
 
 	return fmt.Sprintf("%+v", shown)
@@ -110,48 +129,60 @@ func readConfig(env config.Env) (Config, error) {
 	cfg := Config{
 		Name: env.Get("APP_NAME", ""), Version: env.Get("APP_VERSION", ""), Environment: env.Get("APP_ENV", ""),
 		Address: address, DatabaseURL: env.Get("DATABASE_URL", defaultDatabase),
-		CachePath: env.Get("CACHE_PATH", ""), UploadPath: env.Get("UPLOAD_PATH", ""),
-		Hosts: listEntries(env.Get("APP_HOSTS", "")),
+		DatabaseReadURL: env.Get("DATABASE_READ_URL", ""), CachePath: env.Get("CACHE_PATH", ""),
+		UploadPath: env.Get("UPLOAD_PATH", ""), Hosts: listEntries(env.Get("APP_HOSTS", "")), Variables: env,
 	}
 
 	return cfg, errors.Join(err, cfg.readChecked(env))
 }
 
-// readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
-// of the log, TRUSTED_PROXIES, the database, the sessions, the lifetimes and the timeouts.
-func (c *Config) readChecked(env config.Env) error {
-	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readPool(env), c.readSessions(env),
-		c.readLifetimes(env), c.readTimeouts(env))
+// listenAddress joins HOST and PORT, a port number from 0 to 65535.
+func listenAddress(host, port string) (string, error) {
+	if !isPort(port) {
+		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+	}
+
+	return net.JoinHostPort(host, port), nil
 }
 
-// debugEnvironments are the values of APP_ENV where APP_DEBUG counts: a server with another one, even misspelled,
-// never debugs.
-var debugEnvironments = []string{"local", "development", "testing"}
+// isPort tells whether the text is a port number, from 0 to 65535.
+func isPort(port string) bool {
+	number, err := strconv.Atoi(port)
+
+	return err == nil && number >= 0 && number <= math.MaxUint16
+}
+
+// readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
+// of the log, TRUSTED_PROXIES, the connections, the database, the sessions, the lifetimes and the timeouts.
+func (c *Config) readChecked(env config.Env) error {
+	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readConnections(env),
+		c.readPool(env), c.readDatabaseTimeout(env), c.readSessions(env), c.readLifetimes(env), c.readTimeouts(env))
+}
+
+// developments are the values of APP_ENV of a developer: a server with another one, even misspelled, is in production.
+var developments = []string{"local", "development", "testing"}
+
+// IsDevelopment tells whether APP_ENV is local, development or testing: there alone APP_DEBUG counts, and orbel db
+// reset may erase the database.
+func (c Config) IsDevelopment() bool {
+	return slices.Contains(developments, c.Environment)
+}
 
 // readDebug reads APP_DEBUG, which any other environment than those of a developer ignores.
 func (c *Config) readDebug(env config.Env) error {
 	debug, err := env.Bool("APP_DEBUG", false)
-	c.Debug = debug && slices.Contains(debugEnvironments, c.Environment)
+	c.Debug = debug && c.IsDevelopment()
 
 	return err
 }
 
-// readLogger reads LOG_LEVEL and ACCESS_LOG_LEVEL.
+// readLogger reads LOG_LEVEL, LOG_FORMAT and ACCESS_LOG_LEVEL.
 func (c *Config) readLogger(env config.Env) error {
-	logger, err := newLogger(env.Get("LOG_LEVEL", "info"))
+	logger, err := newLogger(os.Stderr, env.Get("LOG_LEVEL", "info"), env.Get("LOG_FORMAT", "text"))
 	line, lineErr := parseLevel("ACCESS_LOG_LEVEL", env.Get("ACCESS_LOG_LEVEL", "debug"))
 	c.Logger, c.AccessLogLevel = logger, line
 
 	return errors.Join(err, lineErr)
-}
-
-// readProxies reads TRUSTED_PROXIES.
-func (c *Config) readProxies(env config.Env) error {
-	var err error
-
-	c.TrustedProxies, err = trustedProxies(env.Get("TRUSTED_PROXIES", ""))
-
-	return err
 }
 
 // readSessions reads SESSION_COOKIE.
@@ -188,11 +219,9 @@ func isLifetime(seconds int) bool {
 	return seconds >= 1 && int64(seconds) <= math.MaxInt64/int64(time.Second)
 }
 
-// production is the APP_ENV of a production server, the default.
-const production = "production"
-
-// The lifetimes without SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
+// The values without APP_ENV, SESSION_LIFETIME and IDEMPOTENCY_LIFETIME.
 const (
+	production                 = "production"
 	defaultSessionLifetime     = 2 * time.Hour
 	defaultIdempotencyLifetime = 24 * time.Hour
 )
@@ -233,7 +262,8 @@ func (c Config) withLogDefaults() Config {
 // check returns all that, in the configuration, its defaults given, cannot work.
 func (c Config) check() error {
 	return errors.Join(checkLifetime("SessionLifetime", c.SessionLifetime),
-		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(), c.Timeouts.check())
+		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(),
+		c.checkConnections(), checkDatabaseTimeout(c.DatabaseTimeout), c.Timeouts.check())
 }
 
 func checkLifetime(name string, lifetime time.Duration) error {
@@ -246,32 +276,3 @@ func checkLifetime(name string, lifetime time.Duration) error {
 
 // defaultDatabase is the database without DATABASE_URL.
 const defaultDatabase = "sqlite:storage/database.sqlite"
-
-// defaultMaxConnections is the most connections to the database without DATABASE_MAX_CONNECTIONS.
-const defaultMaxConnections = 25
-
-// readPool reads DATABASE_MAX_CONNECTIONS, a number of 1 or more.
-func (c *Config) readPool(env config.Env) error {
-	most, err := env.Int("DATABASE_MAX_CONNECTIONS", defaultMaxConnections)
-	if err != nil {
-		return err
-	}
-
-	// The 0 of a Config written by hand is its default: in the environment, it is a mistake.
-	if most < 1 {
-		return fmt.Errorf("orbel: DATABASE_MAX_CONNECTIONS is a number of 1 or more, not %d", most)
-	}
-
-	c.DatabaseMaxConnections = most
-
-	return nil
-}
-
-// checkPool tells whether the pool can hold a connection.
-func (c Config) checkPool() error {
-	if c.DatabaseMaxConnections < 1 {
-		return fmt.Errorf("orbel: DatabaseMaxConnections must be 1 or more, not %d", c.DatabaseMaxConnections)
-	}
-
-	return nil
-}

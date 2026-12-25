@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 var errDown = errors.New("connection refused")
@@ -31,27 +34,61 @@ func (fakeDriver) OpenConnector(source string) (driver.Connector, error) {
 type fakeConnector string
 
 func (c fakeConnector) Connect(context.Context) (driver.Conn, error) {
-	if c == "up" {
+	switch c {
+	case "up":
 		return fakeConnection{}, nil
+	case "limitfails":
+		return fakeConnection{failsLimit: true}, nil
+	case "locked":
+		return lockedConnect()
+	default:
+		return nil, errDown
 	}
+}
 
-	if c == "locked" && lockedAttempts.Add(-1) >= 0 {
+// frozenConnector connects to a server that never answers.
+type frozenConnector struct{ fakeConnector }
+
+func (frozenConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	<-ctx.Done()
+
+	return nil, ctx.Err()
+}
+
+// lockedConnect refuses while the locked file still has attempts to give, then opens.
+func lockedConnect() (driver.Conn, error) {
+	if lockedAttempts.Add(-1) >= 0 {
 		return nil, lockedError{}
 	}
 
-	if c == "locked" {
-		return fakeConnection{}, nil
-	}
-
-	return nil, errDown
+	return fakeConnection{}, nil
 }
 
 func (fakeConnector) Driver() driver.Driver { return fakeDriver{} }
 
-// fakeConnection is an open connection that runs nothing.
-type fakeConnection struct{ driver.Conn }
+// ranLimits are the limit statements that the connections ran, for the test of the limit of a connection.
+var ranLimits []string
+
+// errLimit is the error of a connection that cannot run its limit statement.
+var errLimit = errors.New("cannot set the limit")
+
+// fakeConnection is an open connection that records the limit statement it runs, and fails it when failsLimit.
+type fakeConnection struct {
+	driver.Conn
+	failsLimit bool
+}
 
 func (fakeConnection) Close() error { return nil }
+
+func (c fakeConnection) ExecContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Result, error) {
+	if c.failsLimit {
+		return nil, errLimit
+	}
+
+	ranLimits = append(ranLimits, query)
+
+	return driver.ResultNoRows, nil
+}
 
 // lockedAttempts is how many times the locked source still refuses.
 var lockedAttempts atomic.Int32
@@ -65,7 +102,7 @@ func (lockedError) Code() int     { return 5 }
 func TestANewFileThatOthersOpenTooIsAskedForAgain(t *testing.T) {
 	lockedAttempts.Store(3)
 
-	db, err := connect(t.Context(), "fake", "locked")
+	db, err := connect(t.Context(), "fake", "locked", "")
 	if err != nil {
 		t.Fatalf("connect = %v, want no error", err)
 	}
@@ -86,6 +123,44 @@ func TestAServerThatIsUpOpensItsConnection(t *testing.T) {
 	}
 }
 
+func TestEveryConnectionRunsTheLimit(t *testing.T) {
+	ranLimits = nil
+	const limit = "SET statement_timeout = 30000"
+
+	db, err := connect(t.Context(), "fake", "up", limit)
+	if err != nil {
+		t.Fatalf("connect = %v, want no error", err)
+	}
+
+	defer func() { _ = db.Close() }()
+
+	if !slices.Contains(ranLimits, limit) {
+		t.Errorf("the connections ran %v, want the limit %q on each", ranLimits, limit)
+	}
+}
+
+func TestAConnectionThatCannotRunItsLimitIsNotUsed(t *testing.T) {
+	db, err := connect(t.Context(), "fake", "limitfails", "SET statement_timeout = 30000")
+	if db != nil {
+		_ = db.Close()
+	}
+
+	if !errors.Is(err, errLimit) || !(&DB{DB: nil, Dialect: MySQL}).IsBusy(err) {
+		t.Errorf("connect = %v, want the error of a busy database, whose limit cannot be set", err)
+	}
+}
+
+func TestAConnectionToAFrozenServerIsGivenUpAfter10Seconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+
+		_, err := connector{servers: &servers{}, Connector: frozenConnector{}, setup: nil}.Connect(t.Context())
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != connectWait {
+			t.Errorf("a frozen server = %v after %s, want it given up after %s", err, time.Since(start), connectWait)
+		}
+	})
+}
+
 func TestAServerThatIsDownIsBusy(t *testing.T) {
 	db := &DB{DB: nil, Dialect: MySQL}
 
@@ -102,7 +177,7 @@ func TestAServerThatIsDownIsBusy(t *testing.T) {
 func connectTo(t *testing.T, source string) error {
 	t.Helper()
 
-	db, err := openPool("fake", source)
+	db, err := openPool("fake", source, connector{servers: &servers{isMain: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

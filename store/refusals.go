@@ -22,8 +22,12 @@ func (r rows) refusal(err error) error {
 // settled runs a write again when a constraint refused it. Two requests that take a unique value at once both pass the
 // check of the table, and the database refuses the second, which stored nothing: run again, its check finds the value
 // and names the field. In a transaction, which the refusal may have ended, the write is not run again. What a
-// constraint still refuses, such as a row that others refer to, is a refusal of the domain.
+// constraint still refuses, such as a row that others refer to, is a refusal of the domain. A replica stores nothing.
 func settled(ctx context.Context, storage *Storage, write func() error) error {
+	if err := storage.writable(); err != nil {
+		return err
+	}
+
 	err := write()
 
 	if isConflict(err) && storage.transactionOf(ctx) == nil {

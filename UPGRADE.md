@@ -34,6 +34,32 @@ route = route.Summary("List the users")
 | `for route := range app.Endpoints()`, a `*orbel.Route` | An `orbel.Description` |
 | `route.Describe().Summary`, `route.String()` | `route.Summary`, `route.Method + " " + route.Path` |
 
+## From 2.7 to 2.8
+
+Code that calls `Raw` on a `*sql.Conn` of PostgreSQL or MySQL, for the `COPY` of pgx for example, asks the connection of
+the driver to `database.DriverConn`. The core now holds that connection inside its own:
+
+```go
+// Before
+connection := driverConn.(*stdlib.Conn)
+
+// After
+connection := database.DriverConn(driverConn).(*stdlib.Conn)
+```
+
+## From 2.4 to 2.5
+
+Ordinary calls compile as they are. Look at three limits that a project may meet:
+
+- A handler of `app.Handle` reads a body of 1 MiB at most, even inside a larger `http.MaxBytesReader` of its own: raise it
+  with `app.Handle("POST", "/hooks", hook).MaxBody(10 << 20)`.
+- A request that runs longer than `WRITE_TIMEOUT` less 2 seconds (58 seconds by default) answers `503`, and its context
+  ends. Raise `WRITE_TIMEOUT` for a slower route.
+- A query of more than 30 seconds is stopped: raise `DATABASE_TIMEOUT`, or set `0` for no limit.
+
+`app.Handle` returns a value and `database.Open` takes options: only code that keeps one of them in a variable or an
+interface of its old signature needs the new one.
+
 ## From 2.1 to 2.2
 
 Nothing changes in the API of the framework. A request is read more strictly: of a query key sent twice, the last value

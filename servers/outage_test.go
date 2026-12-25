@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/orbelhq/go-framework/v3/database"
 )
@@ -48,6 +50,31 @@ func TestALockThatIsHeldForTooLongIsBusy(t *testing.T) {
 	if !db.IsBusy(err) || db.Dialect.IsLost(err) {
 		t.Errorf("the error of a held lock = %v, want a busy database", err)
 	}
+}
+
+func TestTheServerStopsAStatementPastItsTimeout(t *testing.T) {
+	dialect := server(t).Dialect
+
+	db, err := database.Open(t.Context(), os.Getenv("DATABASE_URL"), database.StatementTimeout(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = db.Close() }()
+
+	start := time.Now()
+	_, err = db.ExecContext(t.Context(), slowQuery[dialect.Name()])
+
+	if waited := time.Since(start); !db.IsBusy(err) || waited > 3*time.Second {
+		t.Errorf("a query of 5s with a timeout of 1s = %v after %s, want a busy database", err, waited)
+	}
+}
+
+// slowQuery takes 5 seconds or more. MySQL ends SLEEP without an error, so it counts pairs of rows instead.
+var slowQuery = map[string]string{
+	"postgres": "SELECT pg_sleep(5)",
+	"mysql": "SELECT COUNT(*) FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b, " +
+		"information_schema.COLLATIONS c, information_schema.COLLATIONS d WHERE a.ID + b.ID + c.ID > d.ID",
 }
 
 // begin starts a transaction that the end of the test undoes.
