@@ -27,10 +27,16 @@ func TestAnAPIWhoseDatabaseOnlyReadsStaysReadyAndSaysIt(t *testing.T) {
 		}
 	}
 
-	for _, change := range []string{"read_only=true", "read_only=false"} {
-		if warnings := strings.Count(log.String(), change); warnings != 1 {
-			t.Errorf("the log holds %s %d times, want once:\n%s", change, warnings, log.String())
-		}
+	wantOnce(t, log.String(), "read_only=true")
+	wantOnce(t, log.String(), "read_only=false")
+}
+
+// wantOnce checks that the log holds the text once.
+func wantOnce(t *testing.T, log, text string) {
+	t.Helper()
+
+	if times := strings.Count(log, text); times != 1 {
+		t.Errorf("the log holds %s %d times, want once:\n%s", text, times, log)
 	}
 }
 

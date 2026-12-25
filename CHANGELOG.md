@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-25
+
 ### Added
 
 - `MAX_CONNECTIONS_PER_CLIENT` (`Config.MaxConnectionsPerClient`), optional, is the most connections that a client
