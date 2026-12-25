@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Two `orbel make migration` at once, or two calls of `database.NewMigration`, that choose the same file no longer overwrite
+  each other: one writes it, and the other fails with an error that is `fs.ErrExist`.
+
 ## [2.9.1] - 2026-12-25
 
 ### Fixed
