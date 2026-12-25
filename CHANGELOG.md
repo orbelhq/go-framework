@@ -15,6 +15,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Breaking:** `app.Endpoints()` gives an `orbel.Description` of each route, with its `Method`, its whole `Path` and its
   `Version`; `Route.Describe` and `Route.Version` are gone.
 
+## [2.9.1] - 2026-12-25
+
+### Fixed
+
+- On macOS, `Sessions.Rotate` with the cache files could give a session to several requests that rotate one token at once:
+  `Cache.Take` now has one winner there too. Linux is not known to be affected.
+
 ## [2.9.0] - 2026-12-25
 
 ### Added
@@ -1240,7 +1247,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.9.0...main
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.9.1...main
+[2.9.1]: https://github.com/orbelhq/go-framework/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/orbelhq/go-framework/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/orbelhq/go-framework/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/orbelhq/go-framework/compare/v2.6.0...v2.7.0
