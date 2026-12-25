@@ -4,6 +4,7 @@ package cache
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -143,16 +144,28 @@ func (c *Cache) Take(ctx context.Context, key string) (bool, error) {
 	return taken, err
 }
 
-// takeFile removes the file of an entry: true for the one call that removes it while its value is live.
+// takeFile takes the file of an entry: true for the one call that gets it while its value is live.
 func takeFile(folder *os.Root, file string) (bool, error) {
 	live, err := readValue(folder, file, new(json.RawMessage))
 	if err != nil {
 		return false, err
 	}
 
-	err = folder.Remove(file)
+	err = claimFile(folder, file)
 
 	return live && err == nil, ignoreMissing(err)
+}
+
+// claimFile removes the file for one call, and fails for the others. It renames the file first: on macOS, several
+// removals of a file at once can all succeed, and a rename has one winner.
+func claimFile(folder *os.Root, file string) error {
+	claimed := rand.Text() + ".tmp"
+
+	if err := folder.Rename(file, claimed); err != nil {
+		return err
+	}
+
+	return folder.Remove(claimed)
 }
 
 // Clear removes every key. It only removes the files the cache wrote, named by the SHA-256 of their key, so that a

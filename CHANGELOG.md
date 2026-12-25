@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, `Sessions.Rotate` with the cache files could give a session to several requests that rotate one token at once:
+  `Cache.Take` now has one winner there too. Linux is not known to be affected.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
