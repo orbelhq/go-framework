@@ -3,6 +3,7 @@ package database_test
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,20 +12,21 @@ import (
 
 // The statements of a file that runs out of a transaction, on PostgreSQL.
 const (
-	takePostgres    = "SELECT CAST(pg_try_advisory_lock(4282021136) AS INTEGER)"
-	unboundPostgres = "SET lock_timeout = 0; SET statement_timeout = 0"
-	countMigration  = "SELECT count(*) FROM migrations WHERE name = $1"
-	makeIndex       = "-- orbel:no-transaction\nCREATE INDEX a_id ON a (id)"
+	takePostgres   = "SELECT CAST(pg_try_advisory_lock(4282021136) AS INTEGER)"
+	boundAlone     = "SET lock_timeout = '5s'; SET statement_timeout = 0"
+	unboundAlone   = "SET lock_timeout = 0; SET statement_timeout = 0"
+	countMigration = "SELECT count(*) FROM migrations WHERE name = $1"
+	makeIndex      = "-- orbel:no-transaction\nCREATE INDEX a_id ON a (id)"
 )
 
-func TestAMarkedFileRunsUnderTheLockWithoutALimit(t *testing.T) {
+func TestAMarkedFileRunsUnderTheLockOutOfATransaction(t *testing.T) {
 	sent := []string{}
 	db := hooked(t, onMySQL(func(query string) { sent = append(sent, query) }))
 	applied, err := database.Migrate(t.Context(), as(db, database.Postgres), markedFile(t, makeIndex))
 
 	last := strings.Join(sent[max(len(sent)-5, 0):], "\n")
 	want := strings.Join([]string{
-		takePostgres, countMigration, unboundPostgres, makeIndex, strings.Replace(insertMigration, "?, ?", "$1, $2", 1),
+		takePostgres, countMigration, boundAlone, makeIndex, strings.Replace(insertMigration, "?, ?", "$1, $2", 1),
 	}, "\n")
 
 	if len(applied) != 2 || err != nil || last != want {
@@ -42,12 +44,59 @@ func TestTheMarkOnlyCountsOnPostgreSQLAndOnTheFirstLine(t *testing.T) {
 func markIgnored(dialect database.Dialect, statements string) func(*testing.T) {
 	return func(t *testing.T) {
 		isAlone := false
-		db := hooked(t, onMySQL(func(query string) { isAlone = isAlone || query == unboundPostgres }))
+		db := hooked(t, onMySQL(func(query string) { isAlone = isAlone || strings.HasPrefix(query, "SET lock_timeout") }))
 
 		applied, err := database.Migrate(t.Context(), as(db, dialect), markedFile(t, statements))
 		if len(applied) != 2 || err != nil || isAlone {
 			t.Errorf("Migrate = %v, %v, out of a transaction: %t, want both files in one", applied, err, isAlone)
 		}
+	}
+}
+
+func TestAnIndexMadeOnlineWaitsWithoutALimit(t *testing.T) {
+	for _, statement := range []string{
+		"CREATE INDEX CONCURRENTLY a_id ON a (id)",
+		"-- why\n/* or\nhow */ create unique index\nconcurrently a_id ON a",
+		"DROP INDEX CONCURRENTLY a_id",
+		"REINDEX TABLE CONCURRENTLY a",
+		"REINDEX (VERBOSE) INDEX CONCURRENTLY a_id",
+		"CREATE INDEX /* a long one */ CONCURRENTLY a_id ON a (id)",
+		"REINDEX (CONCURRENTLY) TABLE a",
+		"REINDEX (CONCURRENTLY TRUE, VERBOSE) TABLE a",
+		"REINDEX (VERBOSE, CONCURRENTLY) INDEX a_id",
+	} {
+		runsWith(t, unboundAlone, statement)
+	}
+}
+
+func TestAnyOtherMarkedStatementWaitsFiveSeconds(t *testing.T) {
+	for _, statement := range []string{
+		"REINDEX (CONCURRENTLY FALSE) TABLE a",
+		"REINDEX TABLE a",
+		"REINDEX (VERBOSE /* not CONCURRENTLY) */) TABLE a",
+		"REINDEX (VERBOSE /* ) INDEX CONCURRENTLY */) TABLE a",
+		"/* a */ ALTER TABLE a ADD b TEXT DEFAULT '*/ DROP INDEX CONCURRENTLY x'",
+		"/* a */ ALTER TABLE a ADD b INTEGER /* or /* b */ DROP INDEX CONCURRENTLY x */",
+		"/* a /* b */ DROP INDEX CONCURRENTLY x */ ALTER TABLE a ADD b INTEGER",
+		"CREATE INDEX a_id ON a (id)",
+		"-- CREATE INDEX CONCURRENTLY\nALTER TABLE a ADD b INTEGER",
+		"ALTER TABLE a ADD b TEXT DEFAULT 'DROP INDEX CONCURRENTLY x'",
+	} {
+		runsWith(t, boundAlone, statement)
+	}
+}
+
+// runsWith fails the test unless the session of a marked file with the statement gets the limits.
+func runsWith(t *testing.T, limits, statement string) {
+	t.Helper()
+
+	sent := []string{}
+	db := hooked(t, onMySQL(func(query string) { sent = append(sent, query) }))
+	_, err := database.Migrate(t.Context(), as(db, database.Postgres),
+		markedFile(t, "-- orbel:no-transaction\n"+statement))
+
+	if !slices.Contains(sent, limits) {
+		t.Errorf("the session of %q ran %q, %v, want %q", statement, sent, err, limits)
 	}
 }
 
@@ -66,7 +115,7 @@ func TestAMarkedFileDoesNotRunWithoutItsLockOrItsLimits(t *testing.T) {
 	t.Run("its lock", markedFileRefused(takePostgres, 1))
 	// The first file counts its row too.
 	t.Run("its row", markedFileRefused(countMigration, 2))
-	t.Run("its limits", markedFileRefused(unboundPostgres, 1))
+	t.Run("its limits", markedFileRefused(boundAlone, 1))
 }
 
 // markedFileRefused fails the test unless a marked file, whose statement is refused that time, does not apply.
