@@ -59,6 +59,8 @@ var outages = []struct {
 	{database.MySQL, errors.New("Error 1213 (40001): Deadlock found when trying to get lock"), true, false},
 	{database.MySQL, errors.New("save the order: Error 1205 (HY000): Lock wait timeout exceeded"), true, false},
 	{database.MySQL, errors.New("Error 3024 (HY000): Query execution was interrupted"), true, false},
+	{database.MySQL, errors.New("Error 1020 (HY000): Record has changed since last read in table 'a'"), true, false},
+	{database.MySQL, errors.New("Error 1969 (70100): Query execution was interrupted"), true, false},
 	{database.MySQL, errors.New("invalid connection"), false, true},
 	{database.MySQL, errors.New("Error 1146 (42S02): Table 'shop.nope' doesn't exist"), false, false},
 }

@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL. Open gives the dialect of
-// DATABASE_URL.
+// Dialect is the SQL that differs between the databases: SQLite, PostgreSQL and MySQL, whose dialect MariaDB has too.
+// Open gives the dialect of DATABASE_URL.
 //
 // It is reserved for the dialects of the core, SQLite, Postgres and MySQL: use it, but do not implement it. In 3.0 an
 // unexported method closes it, and it takes in the upsert that OnConflict writes today.
@@ -77,22 +77,24 @@ func postgresLimit(given url.Values, timeout time.Duration) string {
 		"WHERE current_setting('statement_timeout') = '0'", max(timeout.Milliseconds(), 1))
 }
 
-// mysqlLimit sets the two limits of MySQL; one that the URL gives keeps its value. MariaDB, which has no
-// max_execution_time, skips the comment.
+// mysqlLimit sets the limits of MySQL and MariaDB, each of which skips the comment of the other; one that the URL gives
+// keeps its value. MySQL counts in milliseconds and stops a SELECT only, MariaDB in seconds and stops any statement.
 func mysqlLimit(given url.Values, timeout time.Duration) string {
-	wait, run := "innodb_lock_wait_timeout", "max_execution_time"
-	values := map[string]string{
-		wait: strconv.FormatInt(int64(math.Ceil(timeout.Seconds())), 10),
-		run:  strconv.FormatInt(max(timeout.Milliseconds(), 1), 10),
+	limit := max(timeout, time.Millisecond)
+
+	return fmt.Sprintf("SET %s /*!50708 , %s */ /*M!100100 , %s */",
+		mysqlSetting(given, "innodb_lock_wait_timeout", math.Ceil(limit.Seconds())),
+		mysqlSetting(given, "max_execution_time", float64(limit.Milliseconds())),
+		mysqlSetting(given, "max_statement_time", limit.Seconds()))
+}
+
+// mysqlSetting gives a variable of the session its value, or the one it has when the URL sets it.
+func mysqlSetting(given url.Values, name string, value float64) string {
+	if given.Has(name) {
+		return "SESSION " + name + " = @@SESSION." + name
 	}
 
-	for name := range values {
-		if given.Has(name) {
-			values[name] = "@@SESSION." + name
-		}
-	}
-
-	return fmt.Sprintf("SET SESSION %s = %s /*!50708 , SESSION %s = %s */", wait, values[wait], run, values[run])
+	return "SESSION " + name + " = " + strconv.FormatFloat(value, 'f', -1, 64)
 }
 
 // OnConflict is the end of an INSERT whose row may be there already, with the same value in a unique column: the
@@ -208,8 +210,9 @@ type mysql struct{}
 var (
 	// mysqlConflict is a unique value, or a foreign key.
 	mysqlConflict = regexp.MustCompile(`(^|: )Error (1062|1216|1217|1451|1452) \(`)
-	// mysqlBusy is a lock that another transaction holds for too long, a deadlock, or a SELECT past max_execution_time.
-	mysqlBusy = regexp.MustCompile(`(^|: )Error (1205|1213|3024) \(`)
+	// mysqlBusy is a lock that another transaction holds for too long, a deadlock, a SELECT past max_execution_time, and
+	// on MariaDB a statement past max_statement_time, or a row that another transaction changed since this one began.
+	mysqlBusy = regexp.MustCompile(`(^|: )Error (1020|1205|1213|1969|3024) \(`)
 	// mysqlLost is a server that stops, or a connection that broke.
 	mysqlLost = regexp.MustCompile(`(^|: )(Error 1053 \(|invalid connection$)`)
 )

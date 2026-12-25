@@ -65,7 +65,8 @@ var rawMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.
 // its path with r.PathValue. The body it reads is capped at 1 MiB, enough for a webhook and none for a GET of metrics;
 // raise it with MaxBody: app.Handle("POST", "/hooks", h).MaxBody(10 << 20). A read past the cap gives
 // *http.MaxBytesError, for the handler to answer 413. The rest is its own: it guards itself, and is in no OpenAPI
-// document. An answer longer than Timeouts.Write is cut, but its context goes on: give a query a deadline of its own.
+// document. An answer longer than Timeouts.Write is cut, but its context goes on, for a stream: a handler that reads
+// the database asks for the deadline of the other routes, app.Handle("POST", "/hooks", h).Deadline().
 func (a *App) Handle(method, path string, handler http.Handler) RawRoute {
 	a.mustDeclare("Handle")
 

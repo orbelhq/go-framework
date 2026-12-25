@@ -112,7 +112,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
 | `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values; `replica.go`, the same storage read in a replica, which refuses the writes |
-| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
+| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL, whose dialect MariaDB has too); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, `migrate_alone.go` out of a transaction on PostgreSQL for the file that asks for it, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
@@ -124,7 +124,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
 | `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, lines of a function, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` with its `middleware/` (`layers.go`). Its test fails on any finding; `orbel check` runs it on a project |
 
-The nested module `servers/` holds the tests that need a PostgreSQL or MySQL server (`DATABASE_URL`), with their
+The nested module `servers/` holds the tests that need a PostgreSQL, MySQL or MariaDB server (`DATABASE_URL`), with their
 drivers, so that the core keeps no dependency on them. The CI job `Database servers` runs them.
 
 `make lint` also checks what the core gives a project: `scripts/rules.sh` runs the rules of `orbel check` on the code of
@@ -144,7 +144,7 @@ drivers, so that the core keeps no dependency on them. The CI job `Database serv
   tool call.
 - **A standard handler**: `app.Handle(method, path, handler)` (version.go) puts it in the tree of the routes, inside the
   middlewares of `app.Use`. It writes its answer itself and is in no OpenAPI document. Its body is
-  limited to 1 MiB, or to its `MaxBody`, and its context has no deadline (`handlerOf`, request.go).
+  limited to 1 MiB, or to its `MaxBody`, and its context has no deadline without its `Deadline` (`handlerOf`, request.go).
 - **A command**: add it to a list of `console/commands.go`, named by its words (`make resource`), with `needsApp` when it
   reads the API (the others run without `.env`), `tool` to give it to `orbel mcp`, its flags besides `--json`, and a test
   in `console/console_test.go`. Its run returns a result (a struct with json tags and a `text()`) and an error, never

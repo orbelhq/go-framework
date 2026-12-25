@@ -176,18 +176,18 @@ func (a *App) bounded(next http.Handler) http.Handler {
 	})
 }
 
-// handlerOf is the routes inside the middlewares, all under the deadline of a request, but for a route of App.Handle:
-// it may stream, or read a profile for longer.
+// handlerOf is the routes inside the middlewares, all under the deadline of a request, but for a route of App.Handle
+// that does not ask for it: it may stream, or read a profile for longer.
 func (s *server) handlerOf(r *http.Request) http.Handler {
-	if s.hasRaw && s.reachesRaw(r) {
+	if s.hasRaw && s.reachesUnbounded(r) {
 		return s.handler
 	}
 
 	return s.bounded
 }
 
-// reachesRaw tells whether the path and the method are those of a route of App.Handle.
-func (s *server) reachesRaw(r *http.Request) bool {
+// reachesUnbounded tells whether the path and the method are those of a route of App.Handle without RawRoute.Deadline.
+func (s *server) reachesUnbounded(r *http.Request) bool {
 	parts, isPath := splitPath(r.URL.EscapedPath())
 
 	end := s.tree.find(parts)
@@ -197,7 +197,7 @@ func (s *server) reachesRaw(r *http.Request) bool {
 
 	route := end.route(r.Method)
 
-	return route != nil && route.raw != nil
+	return route != nil && route.raw != nil && !route.isBounded
 }
 
 // overdueOf is the 503 of a request that failed past its deadline, nil for another one and for a panic. It has no

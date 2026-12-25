@@ -67,9 +67,11 @@ func TestTheConnectionLimitIsTheStatementOfEachDialect(t *testing.T) {
 		"WHERE current_setting('statement_timeout') = '0'")
 	limits(t, "postgres://db/shop?statement_timeout=0", "")
 	limits(t, "mysql://db/shop",
-		"SET SESSION innodb_lock_wait_timeout = 2 /*!50708 , SESSION max_execution_time = 1500 */")
-	limits(t, "mysql://db/shop?innodb_lock_wait_timeout=3", "SET SESSION innodb_lock_wait_timeout = "+
-		"@@SESSION.innodb_lock_wait_timeout /*!50708 , SESSION max_execution_time = 1500 */")
+		"SET SESSION innodb_lock_wait_timeout = 2 /*!50708 , SESSION max_execution_time = 1500 */ "+
+			"/*M!100100 , SESSION max_statement_time = 1.5 */")
+	limits(t, "mysql://db/shop?max_statement_time=3", "SET SESSION innodb_lock_wait_timeout = 2 "+
+		"/*!50708 , SESSION max_execution_time = 1500 */ "+
+		"/*M!100100 , SESSION max_statement_time = @@SESSION.max_statement_time */")
 	limits(t, "sqlite:shop.sqlite", "")
 }
 

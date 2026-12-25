@@ -2,6 +2,9 @@ package database
 
 import (
 	"context"
+	"database/sql/driver"
+	"errors"
+	"fmt"
 	"regexp"
 	"sync"
 	"time"
@@ -17,6 +20,15 @@ type servers struct {
 	leftAt time.Time
 	// isMain tells the pool of DATABASE_URL from the one of the replica, which refuses writes.
 	isMain bool
+}
+
+// named tells in the error of a replica that it is one, for the log. ErrSkip stays as it is: database/sql compares it.
+func (s *servers) named(err error) error {
+	if s.isMain || err == nil || errors.Is(err, driver.ErrSkip) {
+		return err
+	}
+
+	return fmt.Errorf("the replica of DATABASE_READ_URL: %w", err)
 }
 
 // leaveWait is the least time between two servers that the pool leaves: without a new main server yet, the reads keep
@@ -44,7 +56,7 @@ func (c *connection) leave() {
 
 // readOnlyMySQL matches the refusal of a write by a MySQL server that only reads, from the start of the error: other
 // errors quote the values of the statement.
-var readOnlyMySQL = regexp.MustCompile(`^Error (1290 \(\w+\): [^-]*--(super-)?read-only |1836 \()`)
+var readOnlyMySQL = regexp.MustCompile(`^Error (1290 \(\w+\): [^-]*--(super-)?read-only\b|1836 \()`)
 
 // isRefusedWrite tells whether the main server refused a write because it only reads. The refusal of a transaction that
 // the code opened to read is a mistake of the code.
@@ -60,7 +72,8 @@ func (c *connection) isRefusedWrite(err error) bool {
 var onlyReads = map[Dialect]string{
 	Postgres: "SELECT CASE WHEN pg_is_in_recovery() OR current_setting('default_transaction_read_only') = 'on' " +
 		"THEN 1 ELSE 0 END",
-	MySQL: "SELECT @@global.read_only",
+	// MariaDB 12 answers with a word.
+	MySQL: "SELECT @@global.read_only NOT IN ('0', 'OFF')",
 }
 
 // OnlyReads tells whether the server of the database refuses the writes, after a switchover or by choice. Its pool then

@@ -149,8 +149,8 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	return errors.Join(served, a.Close())
 }
 
-// startTasks serves on the listener and prunes the cache in the background: the error of the server comes on
-// failed.
+// startTasks serves on the listener, prunes the cache and looks for the replica in the background: the error of the
+// server comes on failed.
 func (a *App) startTasks(
 	ctx context.Context, server *http.Server, listener net.Listener,
 ) (tasks *sync.WaitGroup, failed <-chan error) {
@@ -158,6 +158,7 @@ func (a *App) startTasks(
 	tasks = &sync.WaitGroup{}
 	tasks.Go(func() { served <- server.Serve(listener) })
 	tasks.Go(func() { a.pruneCache(ctx, pruneInterval) })
+	tasks.Go(func() { a.warnReplica(ctx) })
 
 	return tasks, served
 }

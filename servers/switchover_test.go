@@ -2,6 +2,7 @@ package servers_test
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 // stopWrites makes the session of PostgreSQL, or the server of MySQL, refuse the writes, and takeWrites ends it.
 var (
 	stopWrites = map[string]string{
-		"postgres": "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", "mysql": "SET GLOBAL super_read_only = ON",
+		"postgres": "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", "mysql": "SET GLOBAL read_only = ON",
 	}
 	takeWrites = map[string]string{"postgres": "SELECT 1", "mysql": "SET GLOBAL read_only = OFF"}
 )
@@ -34,16 +35,38 @@ func pooledServer(t *testing.T) *database.DB {
 	return db
 }
 
-func TestAWriteThatTheServerRefusesOpensAnotherConnection(t *testing.T) {
-	db := pooledServer(t)
-	name := db.Dialect.Name()
+// writer is the server through a user whose writes stop with the others: on MySQL, the one of DATABASE_URL may write to
+// a server that only reads.
+func writer(t *testing.T, admin *database.DB) *database.DB {
+	t.Helper()
 
-	t.Cleanup(func() { _, _ = db.ExecContext(context.WithoutCancel(t.Context()), takeWrites[name]) })
-	execute(t, db, stopWrites[name])
+	if admin.Dialect == database.Postgres {
+		return admin
+	}
+
+	execute(t, admin, "CREATE USER IF NOT EXISTS writer IDENTIFIED BY 'orbel'")
+	execute(t, admin, "GRANT INSERT ON products TO writer")
+
+	address, err := url.Parse(os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	address.User = url.UserPassword("writer", "orbel")
+
+	return openServer(t, address.String())
+}
+
+func TestAWriteThatTheServerRefusesOpensAnotherConnection(t *testing.T) {
+	admin := pooledServer(t)
+	db, name := writer(t, admin), admin.Dialect.Name()
+
+	t.Cleanup(func() { _, _ = admin.ExecContext(context.WithoutCancel(t.Context()), takeWrites[name]) })
+	execute(t, admin, stopWrites[name])
 
 	_, refused := db.ExecContext(t.Context(), "INSERT INTO products (name) VALUES ('Jazz')")
 
-	execute(t, db, takeWrites[name])
+	execute(t, admin, takeWrites[name])
 
 	if _, err := db.ExecContext(t.Context(), "INSERT INTO products (name) VALUES ('Jazz')"); err != nil ||
 		!db.IsBusy(refused) {

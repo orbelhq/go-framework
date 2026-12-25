@@ -42,10 +42,11 @@ type migrator struct {
 	keys    foreignKeys
 }
 
-// session runs statements: the *sql.DB of Status, or the *sql.Conn of a run.
+// session runs statements: the *sql.DB of Status, or the *sql.Conn of a run, or its *sql.Tx.
 type session interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
 // Migrate applies, in name order, each file of dir not applied yet, every one in a transaction, and returns the names
@@ -60,6 +61,12 @@ type session interface {
 // On PostgreSQL and MySQL, a file waits 5 seconds for a table that a long transaction holds, then fails, so that the
 // queries of the API do not wait behind it. Run it again, on MySQL once what the file had already changed is undone, or
 // start the file with SET LOCAL lock_timeout, on MySQL SET SESSION lock_wait_timeout, to wait longer.
+//
+// On PostgreSQL, a file whose first line is "-- orbel:no-transaction" runs out of a transaction and without a limit,
+// for one statement that PostgreSQL refuses in a transaction, such as CREATE INDEX CONCURRENTLY. When it fails, it may
+// leave an invalid index: drop it before migrating again. Two runs keep out of each other with a lock of the session:
+// connect to PostgreSQL itself, since a PgBouncer that pools transactions would keep the lock after the run, and the
+// next one would wait for it. MySQL and SQLite ignore the line.
 //
 // On SQLite with the foreign keys on, they are off while the files run, so that a file can rebuild a table as SQLite
 // documents it; ON DELETE and ON UPDATE actions do not run either, so a file deletes or changes the child rows
@@ -79,11 +86,17 @@ func Migrate(ctx context.Context, db *DB, dir string) ([]string, error) {
 
 	applied, err := migrator{conn: conn, dialect: db.Dialect, dir: dir}.runLocked(ctx)
 
-	return applied, errors.Join(err, closeConn(conn))
+	return applied, errors.Join(err, closeConn(conn, db.Dialect))
 }
 
-// closeConn gives the connection of a run back to the pool; one that the run closed already is no error.
-func closeConn(conn *sql.Conn) error {
+// closeConn gives the connection of a run back to the pool; one that the run closed already is no error. That of a
+// server is closed instead: the end of its session releases the lock of the migrations, and forgets the limits that the
+// run gave it.
+func closeConn(conn *sql.Conn, dialect Dialect) error {
+	if dialect != SQLite {
+		discard(conn)
+	}
+
 	if err := conn.Close(); !errors.Is(err, sql.ErrConnDone) {
 		return err
 	}
@@ -181,6 +194,10 @@ func (m migrator) apply(ctx context.Context, name string) error {
 }
 
 func (m migrator) applyFile(ctx context.Context, file file) error {
+	if m.runsAlone(file) {
+		return m.applyAlone(ctx, file)
+	}
+
 	tx, err := m.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -229,10 +246,10 @@ func (m migrator) runFile(ctx context.Context, tx *sql.Tx, file file) error {
 	return nil
 }
 
-// record writes the file in the migrations table, in the transaction of the file.
-func (m migrator) record(ctx context.Context, tx *sql.Tx, name string) error {
+// record writes the file in the migrations table, in the transaction of the file when it has one.
+func (m migrator) record(ctx context.Context, on session, name string) error {
 	appliedAt := time.Now().UTC().Format(time.DateTime)
-	if _, err := tx.ExecContext(ctx, insertMigration(m.dialect), name, appliedAt); err != nil {
+	if _, err := on.ExecContext(ctx, insertMigration(m.dialect), name, appliedAt); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
 

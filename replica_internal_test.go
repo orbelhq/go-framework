@@ -1,6 +1,7 @@
 package orbel
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -155,10 +156,44 @@ func TestAReplicaThatIsDownStopsOnlyWhatReadsIt(t *testing.T) {
 	}
 }
 
+func TestTheLogTellsThatTheReplicaDoesNotAnswer(t *testing.T) {
+	const warning = `level=WARN msg="the replica does not answer" error="the replica of DATABASE_READ_URL: ` +
+		`connection refused"`
+
+	for replica, isDown := range map[string]bool{"mysql://down/shop": true, "mysql://copy/shop": false, "": false} {
+		var log bytes.Buffer
+
+		app := replicated(t, replica)
+		app.config.Logger = slog.New(slog.NewTextHandler(&log, nil))
+		app.config.Address = "127.0.0.1:0"
+
+		ctx, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		err := app.Run(ctx)
+
+		stop()
+
+		if err != nil || strings.Contains(log.String(), warning) != isDown {
+			t.Errorf("Run with the replica %q = %v, log %s, want the warning: %t", replica, err, log.String(), isDown)
+		}
+	}
+}
+
+func TestTheErrorOfAReplicaTellsItsRole(t *testing.T) {
+	var log bytes.Buffer
+
+	app := replicated(t, "mysql://down/shop")
+	app.config.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	statusOf(t, app, "/v1/report")
+
+	if !strings.Contains(log.String(), "the replica of DATABASE_READ_URL: connection refused") {
+		t.Errorf("log = %s, want the role of the server", log.String())
+	}
+}
+
 func TestAReplicaHasTheLimitsOfTheDatabaseAndOnlyReads(t *testing.T) {
 	app := replicated(t, "mysql://copy/shop")
 
-	if err := app.replica.PingContext(t.Context()); err != nil {
+	if err := app.ReplicaDB().PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -167,7 +202,7 @@ func TestAReplicaHasTheLimitsOfTheDatabaseAndOnlyReads(t *testing.T) {
 		t.Errorf("a connection to the replica runs %q, want %q", ran, want)
 	}
 
-	if most := app.replica.Stats().MaxOpenConnections; most != 3 {
+	if most := app.ReplicaDB().Stats().MaxOpenConnections; most != 3 {
 		t.Errorf("the replica keeps at most %d connections, want 3", most)
 	}
 

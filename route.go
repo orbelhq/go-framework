@@ -64,6 +64,8 @@ type Route struct {
 	caching      caching
 	// raw is the handler of App.Handle, which writes its answer itself: it has neither input nor output.
 	raw http.Handler
+	// isBounded tells whether the context of a raw handler ends at the deadline of a request.
+	isBounded bool
 	// precondition is what the route does of If-Match, and headers what it says of the headers of its success.
 	precondition precondition
 	headers      map[string]string

@@ -177,7 +177,7 @@ func TestAServerThatIsDownIsBusy(t *testing.T) {
 func connectTo(t *testing.T, source string) error {
 	t.Helper()
 
-	db, err := openPool("fake", source, connector{servers: &servers{}})
+	db, err := openPool("fake", source, connector{servers: &servers{isMain: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

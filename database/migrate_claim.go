@@ -58,9 +58,9 @@ var errRowRemoved = errors.New("the file removed its row from the migrations tab
 // kept makes sure that the row that claim wrote is still there once the file ran: a file that drops the migrations
 // table, or deletes its row, is rolled back rather than applied again by the next run.
 func (m migrator) kept(ctx context.Context, tx *sql.Tx, name string) error {
-	var rows int
-	if err := tx.QueryRowContext(ctx, countMigration(m.dialect), name).Scan(&rows); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
+	rows, err := m.countRows(ctx, tx, name)
+	if err != nil {
+		return err
 	}
 
 	if rows != 1 {
@@ -68,6 +68,16 @@ func (m migrator) kept(ctx context.Context, tx *sql.Tx, name string) error {
 	}
 
 	return nil
+}
+
+// countRows is how many rows the migrations table has for the file: 1 once it is applied.
+func (m migrator) countRows(ctx context.Context, on session, name string) (int, error) {
+	var rows int
+	if err := on.QueryRowContext(ctx, countMigration(m.dialect), name).Scan(&rows); err != nil {
+		return 0, fmt.Errorf("%s: %w", name, err)
+	}
+
+	return rows, nil
 }
 
 // countMigration counts the rows of a migration, with the placeholder of the dialect.

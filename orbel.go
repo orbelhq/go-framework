@@ -223,6 +223,12 @@ func (a *App) DB() *database.DB {
 	return a.db
 }
 
+// ReplicaDB returns the replica of the database, for its pool, such as the metrics of app.ReplicaDB().Stats(); without
+// DATABASE_READ_URL, it is the one of DB. A query goes through Storage().Replica().
+func (a *App) ReplicaDB() *database.DB {
+	return a.replica
+}
+
 // Cache returns the cache of the API.
 func (a *App) Cache() *cache.Cache {
 	return a.cache

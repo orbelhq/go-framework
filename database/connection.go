@@ -55,9 +55,11 @@ func DriverConn(conn any) any {
 	return conn
 }
 
-// mark tells what an error of the driver means. The end of the context is the choice of the caller, and stays as it is.
+// mark tells what an error of the driver means, and whether it is of a replica. The end of the context is the choice of
+// the caller: it means nothing more.
 func (c *connection) mark(ctx context.Context, err error) error {
 	c.ended = ctx.Err
+	err = c.servers.named(err)
 
 	if err == nil || ctx.Err() != nil {
 		return err

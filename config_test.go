@@ -104,7 +104,7 @@ func TestEveryMistakeOfTheConfigurationIsReportedAtOnce(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	names := []string{
-		"PORT", "APP_DEBUG", "LOG_LEVEL", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
+		"PORT", "APP_DEBUG", "LOG_LEVEL", "LOG_FORMAT", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
 		"DATABASE_TIMEOUT", "SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
 	}
 	for _, name := range names {
