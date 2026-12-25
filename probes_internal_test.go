@@ -17,17 +17,20 @@ func TestAnAPIWhoseDatabaseOnlyReadsStaysReadyAndSaysIt(t *testing.T) {
 		cfg.DatabaseURL, cfg.Logger = "mysql://primary/shop", slog.New(slog.NewTextHandler(&log, nil))
 	})
 
-	for i, state := range []string{"read_write", "read_only", "read_only", "read_write"} {
-		demoted.Store(state == "read_only")
+	const ready, readOnly = `200 {"data":{"status":"ok"}}`, `200 {"data":{"status":"ok","database":"read_only"}}`
 
-		want := `200 {"data":{"status":"ok","database":"` + state + `"}}`
+	for i, want := range []string{ready, readOnly, readOnly, ready} {
+		demoted.Store(want == readOnly)
+
 		if got := readyAnswer(t, app); got != want {
 			t.Errorf("GET /ready %d = %s, want %s", i, got, want)
 		}
 	}
 
-	if changes := strings.Count(log.String(), "level=WARN"); changes != 2 {
-		t.Errorf("the log holds %d warnings, want one for each change:\n%s", changes, log.String())
+	for _, change := range []string{"read_only=true", "read_only=false"} {
+		if warnings := strings.Count(log.String(), change); warnings != 1 {
+			t.Errorf("the log holds %s %d times, want once:\n%s", change, warnings, log.String())
+		}
 	}
 }
 

@@ -9,8 +9,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `MAX_CONNECTIONS_PER_CLIENT` (`Config.MaxConnectionsPerClient`), optional, is the most connections that a client
   keeps open. Behind a proxy, name it in `TRUSTED_PROXIES` first: it has no limit.
-- `GET /ready` tells in `database` whether the main database takes the writes: `read_write`, or `read_only` on a standby.
-  It answers `200` for both, and a change writes a warning in the log.
+- `GET /ready` adds `"database": "read_only"` to its body while the main database refuses the writes, and stays at `200`.
+  A change that it sees writes a warning in the log.
 - `database.DriverConn` gives the connection of the driver behind the one of `sql.Conn.Raw`. See
   [UPGRADE.md](UPGRADE.md#from-27-to-28) if your code calls `Raw`.
 

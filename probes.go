@@ -39,11 +39,11 @@ func (a *App) check(ctx context.Context) error {
 	return nil
 }
 
-// readiness is what GET /ready answers: Database is read_only after a switchover that the pool has yet to follow. The
-// API stays ready, for its reads, while its writes answer 503.
+// readiness is what GET /ready answers: Database is read_only while the database refuses the writes, and left out
+// otherwise. The API stays ready, for its reads, while its writes answer 503.
 type readiness struct {
 	Status   string `json:"status"`
-	Database string `json:"database"`
+	Database string `json:"database,omitempty"`
 }
 
 // ready is the readiness of the API, or the 503 of one whose database, or what it needs besides, does not answer.
@@ -53,25 +53,19 @@ func (a *App) ready(ctx context.Context) (readiness, error) {
 		return readiness{}, problem.New(http.StatusServiceUnavailable, "The storage does not answer.").WithCause(err)
 	}
 
-	state := readiness{Status: "ok", Database: databaseState(onlyReads)}
 	if a.onlyReads.Swap(onlyReads) != onlyReads {
-		a.config.Logger.WarnContext(ctx, "the database changed its state", "database", state.Database)
+		a.config.Logger.WarnContext(ctx, "the database changed its state", "read_only", onlyReads)
 	}
 
 	if err := a.check(ctx); err != nil {
 		return readiness{}, problem.New(http.StatusServiceUnavailable, "What the API needs does not answer.").WithCause(err)
 	}
 
-	return state, nil
-}
-
-// databaseState names whether the database takes writes.
-func databaseState(onlyReads bool) string {
 	if onlyReads {
-		return "read_only"
+		return readiness{Status: "ok", Database: "read_only"}, nil
 	}
 
-	return "read_write"
+	return readiness{Status: "ok"}, nil
 }
 
 // probes are the entry points of a load balancer or an orchestrator, which calls them by the address of the API.

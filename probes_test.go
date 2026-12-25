@@ -20,8 +20,7 @@ func TestHealthAnswersOk(t *testing.T) {
 
 func TestReadyAnswersWhileTheDatabaseDoes(t *testing.T) {
 	client := orbeltest.New(t, api)
-	want(t, client.Get("/ready"), status(http.StatusOK), body("data.status", "ok"),
-		body("data.database", "read_write"), header("Cache-Control", "no-store"))
+	want(t, client.Get("/ready"), status(http.StatusOK), body("data.status", "ok"), header("Cache-Control", "no-store"))
 
 	if err := client.App().Close(); err != nil {
 		t.Fatal(err)
