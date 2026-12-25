@@ -58,6 +58,9 @@ type Config struct {
 	IdempotencyLifetime time.Duration
 	// TrustedProxies are the proxies whose X-Forwarded-For is read (TRUSTED_PROXIES=10.0.0.0/8,192.168.1.10).
 	TrustedProxies []netip.Prefix
+	// MaxConnectionsPerClient is the most connections that an IP address, or the /64 network of an IPv6 one, keeps open
+	// (MAX_CONNECTIONS_PER_CLIENT); 0, the default, sets no limit. TrustedProxies have none: name yours there first.
+	MaxConnectionsPerClient int
 	// Timeouts are how long the server waits for a client, and for the requests in flight when it stops.
 	Timeouts Timeouts
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
@@ -149,10 +152,10 @@ func isPort(port string) bool {
 }
 
 // readChecked reads the settings that can be wrong, and returns the mistakes of all of them: APP_DEBUG, the levels
-// of the log, TRUSTED_PROXIES, the database, the sessions, the lifetimes and the timeouts.
+// of the log, TRUSTED_PROXIES, the connections, the database, the sessions, the lifetimes and the timeouts.
 func (c *Config) readChecked(env config.Env) error {
-	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readPool(env),
-		c.readDatabaseTimeout(env), c.readSessions(env), c.readLifetimes(env), c.readTimeouts(env))
+	return errors.Join(c.readDebug(env), c.readLogger(env), c.readProxies(env), c.readConnections(env),
+		c.readPool(env), c.readDatabaseTimeout(env), c.readSessions(env), c.readLifetimes(env), c.readTimeouts(env))
 }
 
 // developments are the values of APP_ENV of a developer: a server with another one, even misspelled, is in production.
@@ -259,7 +262,7 @@ func (c Config) withLogDefaults() Config {
 func (c Config) check() error {
 	return errors.Join(checkLifetime("SessionLifetime", c.SessionLifetime),
 		checkLifetime("IdempotencyLifetime", c.IdempotencyLifetime), c.checkHosts(), c.checkPool(),
-		checkDatabaseTimeout(c.DatabaseTimeout), c.Timeouts.check())
+		c.checkConnections(), checkDatabaseTimeout(c.DatabaseTimeout), c.Timeouts.check())
 }
 
 func checkLifetime(name string, lifetime time.Duration) error {

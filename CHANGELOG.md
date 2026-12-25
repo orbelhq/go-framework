@@ -5,6 +5,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `MAX_CONNECTIONS_PER_CLIENT` (`Config.MaxConnectionsPerClient`), optional, is the most connections that a client
+  keeps open. Behind a proxy, name it in `TRUSTED_PROXIES` first: it has no limit.
+- `GET /ready` tells in `database` whether the main database takes the writes: `read_write`, or `read_only` on a standby.
+  It answers `200` for both, and a change writes a warning in the log.
+- `database.DriverConn` gives the connection of the driver behind the one of `sql.Conn.Raw`. See
+  [UPGRADE.md](UPGRADE.md#from-27-to-28) if your code calls `Raw`.
+
+### Changed
+
+- The expired sessions, idempotency keys and counters are deleted by batches of 10,000 rows, each in its own transaction.
+
+### Fixed
+
+- When another server becomes the main database, the API opens its connections again and writes to it without a restart.
+  A write that the database refuses because it only reads answers `503` with `Retry-After`, in place of `500`.
+- On MySQL, the server stops a statement when its request ends, as on PostgreSQL.
+- A statement whose connection to the database breaks before its answer gives `503`, in place of `500`, without
+  `Retry-After`: its change may be made.
+- On PostgreSQL, a request passes after a migration that changes the type of a column that it reads.
+
 ## [2.7.0] - 2026-12-24
 
 ### Added

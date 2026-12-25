@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -84,6 +86,30 @@ func (c serverConnection) ExecContext(_ context.Context, query string, _ []drive
 // Report is what the routes of these tests read.
 type Report struct {
 	ID int `json:"id"`
+}
+
+// demoted tells that the host named primary became a replica.
+var demoted atomic.Bool
+
+// QueryContext answers whether the host only reads.
+func (c serverConnection) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	return &hostState{onlyReads: c.host == "primary" && demoted.Load()}, nil
+}
+
+// hostState is a row that tells whether a host only reads.
+type hostState struct{ onlyReads, isRead bool }
+
+func (*hostState) Columns() []string { return []string{"only_reads"} }
+func (*hostState) Close() error      { return nil }
+
+func (h *hostState) Next(into []driver.Value) error {
+	if h.isRead {
+		return io.EOF
+	}
+
+	h.isRead, into[0] = true, h.onlyReads
+
+	return nil
 }
 
 // reportRoutes are the routes of an API that reads its reports in the replica.

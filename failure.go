@@ -262,7 +262,7 @@ func (a *App) outageOf(err error) *problem.Error {
 	case a.db.IsBusy(err):
 		return problem.New(http.StatusServiceUnavailable, "The API is busy. Try again in a moment.").
 			WithHeader("Retry-After", "1").WithCause(err)
-	case a.db.Dialect.IsLost(err):
+	case a.db.IsLost(err):
 		// Without Retry-After: a client that sends its POST again could make the change twice.
 		return problem.New(http.StatusServiceUnavailable,
 			"The API lost its connection to the data. Read what is stored before you send a change again.").WithCause(err)

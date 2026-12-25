@@ -142,7 +142,7 @@ func DialectOf(databaseURL string) (Dialect, error) {
 // connect opens the data source with the driver, and checks that the database answers. Every connection of the pool
 // runs limit as it opens, so the statement timeout holds for all of them.
 func connect(ctx context.Context, driver, source, limit string) (*sql.DB, error) {
-	db, err := openPool(driver, source, limit)
+	db, err := openPool(driver, source, connector{setup: []string{limit}, servers: &servers{isMain: true}})
 	if err != nil {
 		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}

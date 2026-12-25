@@ -28,7 +28,8 @@ func OpenReplica(dialect Dialect, replicaURL string, options ...Option) (*DB, er
 
 	limit := connectionLimit(given, address.Query(), chosen(options).statementTimeout)
 
-	db, err := openPool(drivers[given], source(address, given, false), limit, readOnly)
+	db, err := openPool(drivers[given], source(address, given, false),
+		connector{setup: []string{limit, readOnly}, servers: &servers{}})
 	if err != nil {
 		return nil, fmt.Errorf("orbel: cannot open the replica of DATABASE_READ_URL: %w", err)
 	}

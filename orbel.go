@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"sync/atomic"
 
 	"github.com/orbelhq/go-framework/v2/cache"
 	"github.com/orbelhq/go-framework/v2/database"
@@ -44,7 +45,9 @@ type App struct {
 	// and server answers the requests.
 	errs    []error
 	isBuilt bool
-	server  *server
+	// onlyReads is the state of the database that GET /ready saw last.
+	onlyReads atomic.Bool
+	server    *server
 }
 
 // Seed inserts rows for development: a function of database/seeds.

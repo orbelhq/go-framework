@@ -19,8 +19,16 @@ func (e *unreachableError) Unwrap() error {
 // connections, or gave up on a lock or a deadlock. The same statement may pass in a moment.
 func (db *DB) IsBusy(err error) bool {
 	_, unreachable := errors.AsType[*unreachableError](err)
+	_, refused := errors.AsType[*refusedError](err)
 
-	return unreachable || db.Dialect.IsBusy(err)
+	return unreachable || refused || db.Dialect.IsBusy(err)
+}
+
+// IsLost tells whether the connection broke before the answer: a change may be made, or not.
+func (db *DB) IsLost(err error) bool {
+	_, lost := errors.AsType[*lostError](err)
+
+	return lost || errors.Is(err, driver.ErrBadConn) || db.Dialect.IsLost(err)
 }
 
 // connectWait is how long a connection may take to open: database/sql opens some of them with no request behind, whose
@@ -32,12 +40,17 @@ const connectWait = 10 * time.Second
 // so that the statement timeout holds for every one the pool opens.
 type connector struct {
 	driver.Connector
-	setup []string
+	setup   []string
+	servers *servers
+	isMySQL bool
 }
 
 func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 	ctx, stop := context.WithTimeout(ctx, connectWait)
 	defer stop()
+
+	// Read first: a connection that opens while the pool leaves its server is not used again.
+	generation := c.servers.current()
 
 	conn, err := c.Connector.Connect(ctx)
 	if err != nil {
@@ -50,7 +63,30 @@ func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 		}
 	}
 
-	return conn, nil
+	return c.marked(ctx, conn, generation)
+}
+
+// marked is the connection to a server with its errors marked. One of another driver stays as it is.
+func (c connector) marked(ctx context.Context, conn driver.Conn, generation int64) (driver.Conn, error) {
+	server, ok := conn.(serverConnection)
+	if !ok {
+		return conn, nil
+	}
+
+	marked := &connection{serverConnection: server, servers: c.servers, generation: generation}
+	if !c.isMySQL {
+		return marked, nil
+	}
+
+	at, err := placeOf(ctx, server)
+	if err != nil {
+		return nil, &unreachableError{errors.Join(err, conn.Close())}
+	}
+
+	at.connector = c.Connector
+	marked.place = at
+
+	return marked, nil
 }
 
 // setUp runs a statement of the setup on a new connection. A connection that cannot run it is closed rather than handed
@@ -67,9 +103,9 @@ func setUp(ctx context.Context, conn driver.Conn, statement string) error {
 	return err
 }
 
-// openPool is the pool of a driver, with the errors of its connections marked, each run with setup as it opens.
-// SQLite, a file, has no connector, and ignores the setup.
-func openPool(name, source string, setup ...string) (*sql.DB, error) {
+// openPool is the pool of a driver, whose connections open as the connector says. SQLite, a file, has none, and ignores
+// it.
+func openPool(name, source string, opens connector) (*sql.DB, error) {
 	db, err := sql.Open(name, source)
 	if err != nil {
 		return nil, err
@@ -80,7 +116,8 @@ func openPool(name, source string, setup ...string) (*sql.DB, error) {
 		return db, nil
 	}
 
-	connections, err := opener.OpenConnector(source)
+	opens.Connector, err = opener.OpenConnector(source)
+	opens.isMySQL = name == drivers[MySQL]
 
-	return sql.OpenDB(connector{Connector: connections, setup: setup}), errors.Join(err, db.Close())
+	return sql.OpenDB(opens), errors.Join(err, db.Close())
 }
