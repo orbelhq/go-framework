@@ -31,8 +31,14 @@ type role struct {
 	allowed  []string
 }
 
-// refuses tells whether a file of the role may not import the package.
-func (r role) refuses(path string) bool {
+// refuses tells whether a file of the role may not import the package. A driver without a name only registers itself.
+func (r role) refuses(spec *ast.ImportSpec) bool {
+	path := pathOf(spec)
+
+	if isUnder(path, libraries) && spec.Name != nil && spec.Name.Name == "_" {
+		return false
+	}
+
 	return isUnder(path, r.packages) && !isUnder(path, r.allowed)
 }
 
@@ -49,16 +55,23 @@ var (
 	serviceNames = []string{"Service", "NewService"}
 )
 
+// refusing are the packages that a role which opens no table refuses: these ones, and those that reach a database.
+func refusing(packages ...string) []string {
+	return slices.Concat(packages, []string{sqlPackage}, libraries)
+}
+
 // roles gives the role of each file of a domain, by its name; the file of the model bears the name of the model. A file
-// of another name, such as the client of another API, has no rule.
+// of another name, such as the client of another API, has a rule for the tables only: see CheckTables.
 var roles = map[string]role{
-	"routes.go":  {name: "the routes", packages: []string{httpPackage, sqlPackage, databasePackage}},
-	"handler.go": {name: "the handler", packages: []string{sqlPackage, databasePackage}},
+	"routes.go":  {name: "the routes", packages: refusing(httpPackage, databasePackage)},
+	"handler.go": {name: "the handler", packages: refusing(databasePackage)},
+	"module.go":  {name: "the module", packages: refusing(databasePackage)},
+	"jobs.go":    {name: "the jobs", packages: refusing(httpPackage, databasePackage), names: entryNames},
 	"params.go": {
-		name: "the params", packages: []string{httpPackage, sqlPackage, databasePackage, storePackage}, names: inner,
+		name: "the params", packages: refusing(httpPackage, databasePackage, storePackage), names: inner,
 	},
 	"response.go": {
-		name: "the response", packages: []string{httpPackage, sqlPackage, databasePackage}, names: serviceNames,
+		name: "the response", packages: refusing(httpPackage, databasePackage), names: serviceNames,
 	},
 	"service.go": {
 		name: "the service", packages: []string{httpPackage, orbelPackage}, names: entryNames,
@@ -68,7 +81,7 @@ var roles = map[string]role{
 
 // model is the role of the file of the model.
 var model = role{
-	name: "the model", packages: []string{httpPackage, orbelPackage, sqlPackage}, names: inner,
+	name: "the model", packages: refusing(httpPackage, orbelPackage), names: inner,
 	allowed: []string{domainPackage, nullablePackage},
 }
 
@@ -117,6 +130,8 @@ func (w *walker) checkDomainFile(file *ast.File, at place, name string) {
 		return
 	}
 
+	w.checkDotImports(file)
+
 	kept := roleOf(at, name)
 	w.checkImports(kept, file)
 	w.checkNames(kept, file)
@@ -137,8 +152,17 @@ var (
 // checkImports reports each package that the role refuses.
 func (w *walker) checkImports(kept role, file *ast.File) {
 	for _, spec := range file.Imports {
-		if kept.refuses(pathOf(spec)) {
+		if kept.refuses(spec) {
 			w.report(spec, "roles", pathOf(spec)+" is refused in "+kept.name)
+		}
+	}
+}
+
+// checkDotImports reports the import of a domain that hides where its names come from.
+func (w *walker) checkDotImports(file *ast.File) {
+	for _, spec := range file.Imports {
+		if spec.Name != nil && spec.Name.Name == "." && placeOf(pathOf(spec)).domain != "" {
+			w.report(spec, "roles", pathOf(spec)+" is refused under the name .: its names must say their domain")
 		}
 	}
 }

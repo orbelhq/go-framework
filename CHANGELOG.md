@@ -5,6 +5,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `orbel check` holds each file of a domain to its role on the tables by the types of the code, and no longer by its imports
+  alone. The service opens the tables, or a file of its own that answers no request, or `infrastructure/`:
+  - The handler, the params, the response, the model, `http/` and `application/` hold neither a table, nor the storage, nor
+    the `*orbel.App` that gives them, even through a field or a method of the service.
+  - `routes.go`, `module.go`, `jobs.go` and `bootstrap/` only give the storage to what opens the tables, under its own type.
+  - The check follows what leads to the tables, however many files and packages: only the service uses it, and another domain
+    calls this service.
+  - `module.go` gives an adapter to the use cases, never to `http/`, and calls none of its methods. `http/` uses no port.
+  - A library that reaches a database, such as gorm, sqlx or pgx, has no place where the tables have none. `bootstrap/` still
+    imports its driver as `_`.
+- `orbel check` refuses the import of a domain under the name `.`, and reports a package that does not compile.
+
 ### Fixed
 
 - Two `orbel make migration` at once, or two calls of `database.NewMigration`, that choose the same file no longer overwrite
