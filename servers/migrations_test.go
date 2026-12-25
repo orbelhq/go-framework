@@ -133,14 +133,38 @@ func applied(status []database.Migration) []bool {
 }
 
 func TestAMigrationGivesUpOnATableThatALongTransactionHolds(t *testing.T) {
+	const addNote = "ALTER TABLE products ADD COLUMN note INTEGER"
+
+	t.Run("in a transaction", givesUp(addNote))
+	t.Run("out of a transaction", givesUp("-- orbel:no-transaction\n"+addNote))
+}
+
+// givesUp fails the test unless the statements stop after 5 seconds behind a transaction that holds their table.
+func givesUp(statements string) func(*testing.T) {
+	return func(t *testing.T) {
+		db := serverDB(t)
+		execute(t, begin(t, db), "INSERT INTO products (name) VALUES ('Jazz')")
+
+		dir := migrations(t, map[string]string{"0001_add_note.sql": statements})
+		start := time.Now()
+		applied, err := database.Migrate(t.Context(), db, dir)
+
+		if waited := time.Since(start); !db.IsBusy(err) || len(applied) != 0 || waited.Round(time.Second) != 5*time.Second {
+			t.Errorf("Migrate = %v, %v after %s, want a busy database after 5s", applied, err, waited)
+		}
+	}
+}
+
+func TestOnlyPostgreSQLWaitsForALongTransactionToMakeAnIndexOnline(t *testing.T) {
 	db := serverDB(t)
-	execute(t, begin(t, db), "INSERT INTO products (name) VALUES ('Jazz')")
+	long := begin(t, db)
+	execute(t, long, "INSERT INTO products (name) VALUES ('Jazz')")
+	time.AfterFunc(6*time.Second, func() { _ = long.Rollback() })
 
-	dir := migrations(t, map[string]string{"0001_add_note.sql": "ALTER TABLE products ADD COLUMN note INTEGER"})
-	start := time.Now()
-	applied, err := database.Migrate(t.Context(), db, dir)
+	dir := migrations(t, map[string]string{"0001_index.sql": indexOnline[db.Dialect.Name()]})
+	_, err := database.Migrate(t.Context(), db, dir)
 
-	if waited := time.Since(start); !db.IsBusy(err) || len(applied) != 0 || waited.Round(time.Second) != 5*time.Second {
-		t.Errorf("Migrate = %v, %v after %s, want a busy database after 5s", applied, err, waited)
+	if isMade := err == nil; isMade != (db.Dialect == database.Postgres) {
+		t.Errorf("Migrate behind a transaction of 6 seconds = %v, want the index on PostgreSQL only", err)
 	}
 }

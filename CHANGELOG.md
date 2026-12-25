@@ -10,7 +10,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - On PostgreSQL, a migration whose first line is `-- orbel:no-transaction` runs out of a transaction, with one statement,
-  such as `CREATE INDEX CONCURRENTLY`. MySQL and SQLite ignore that line.
+  such as `CREATE INDEX CONCURRENTLY`, which waits as long as it needs. Any other statement there gives up after 5 seconds
+  behind a transaction that holds its table, as in the other files. MySQL and SQLite ignore that line.
 - MariaDB, from 11.4, with the `mysql://` of `DATABASE_URL`: the migrations take their lock there, `DATABASE_TIMEOUT`
   stops a statement, and a row that another transaction changed meanwhile answers `503` with `Retry-After`.
 - `RawRoute.Deadline`: `app.Handle("POST", "/hooks", hook).Deadline()` ends the context of a standard handler 2 seconds

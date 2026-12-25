@@ -168,8 +168,8 @@ func onMySQL(sent func(query string)) func(query string) (string, error) {
 	return func(query string) (string, error) {
 		sent(query)
 
-		return strings.NewReplacer(takeLock, "SELECT 1", takePostgres, "SELECT 1", unboundPostgres,
-			"SELECT 1").Replace(query), nil
+		return strings.NewReplacer(takeLock, "SELECT 1", takePostgres, "SELECT 1", unboundAlone,
+			"SELECT 1", boundAlone, "SELECT 1").Replace(query), nil
 	}
 }
 

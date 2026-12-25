@@ -62,11 +62,12 @@ type session interface {
 // queries of the API do not wait behind it. Run it again, on MySQL once what the file had already changed is undone, or
 // start the file with SET LOCAL lock_timeout, on MySQL SET SESSION lock_wait_timeout, to wait longer.
 //
-// On PostgreSQL, a file whose first line is "-- orbel:no-transaction" runs out of a transaction and without a limit,
-// for one statement that PostgreSQL refuses in a transaction, such as CREATE INDEX CONCURRENTLY. When it fails, it may
-// leave an invalid index: drop it before migrating again. Two runs keep out of each other with a lock of the session:
-// connect to PostgreSQL itself, since a PgBouncer that pools transactions would keep the lock after the run, and the
-// next one would wait for it. MySQL and SQLite ignore the line.
+// On PostgreSQL, a file whose first line is "-- orbel:no-transaction" runs out of a transaction, for one statement
+// that PostgreSQL refuses there, such as CREATE INDEX CONCURRENTLY. An index made, dropped or built again
+// CONCURRENTLY waits as long as it needs; any other statement, 5 seconds for its table. When it fails, it may leave its
+// work half done, such as an invalid index: undo it before migrating again. Two runs keep out of each other with a lock
+// of the session: connect to PostgreSQL itself, since a PgBouncer that pools transactions would keep the lock after the
+// run, and the next one would wait for it. MySQL and SQLite ignore the line.
 //
 // On SQLite with the foreign keys on, they are off while the files run, so that a file can rebuild a table as SQLite
 // documents it; ON DELETE and ON UPDATE actions do not run either, so a file deletes or changes the child rows
