@@ -241,10 +241,11 @@ func newOwner() string {
 	return hex.EncodeToString(mark)
 }
 
-// Prune deletes what has expired and that nothing reads again: the entries of the cache, then the keys of the routes
-// that are Idempotent. Run does it every hour; orbel cache prune does it for an API that never stays up that long.
+// Prune deletes what has expired and that nothing reads again: the entries of the cache, the counts of a
+// DatabaseCounter, then the keys of the routes that are Idempotent. Run does it every hour; orbel cache prune does it
+// for an API that never stays up that long.
 func (a *App) Prune(ctx context.Context) error {
-	err := a.cache.Prune(ctx)
+	err := errors.Join(a.cache.Prune(ctx), a.pruneCounter(ctx))
 
 	if a.firstIdempotent() != nil {
 		err = errors.Join(err, a.keys.deleteExpired(ctx))

@@ -61,6 +61,13 @@ const createUsers = `CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, n
 func migrated(t *testing.T, tables string) *store.Storage {
 	t.Helper()
 
+	return opened(t, migratedURL(t, tables))
+}
+
+// migratedURL is the address of a new database, whose tables the SQL creates.
+func migratedURL(t *testing.T, tables string) string {
+	t.Helper()
+
 	folder := t.TempDir()
 	if err := os.WriteFile(filepath.Join(folder, "0001_tables.sql"), []byte(tables), 0o600); err != nil {
 		t.Fatal(err)
@@ -71,10 +78,17 @@ func migrated(t *testing.T, tables string) *store.Storage {
 		t.Fatal(err)
 	}
 
-	return opened(t, url)
+	return url
 }
 
 func opened(t *testing.T, url string) *store.Storage {
+	t.Helper()
+
+	return store.New(openedDB(t, url))
+}
+
+// openedDB is the database of the address, until the end of the test.
+func openedDB(t *testing.T, url string) *database.DB {
 	t.Helper()
 
 	db, err := database.Open(t.Context(), url)
@@ -84,7 +98,7 @@ func opened(t *testing.T, url string) *store.Storage {
 
 	t.Cleanup(func() { _ = db.Close() })
 
-	return store.New(db)
+	return db
 }
 
 // users is a table of the users of these names, all active, each of the email name@example.com.

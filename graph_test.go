@@ -26,7 +26,7 @@ var graph = map[string]string{
 		"net/http database/sql",
 	"cache":               "internal/atomicfile",
 	"config":              "",
-	"console":             ". database internal/mcp internal/noun internal/strictlint",
+	"console":             ". database internal/mcp internal/noun internal/strictlint net/http",
 	"database":            "internal/noun database/sql",
 	"domain":              "",
 	"internal/atomicfile": "",

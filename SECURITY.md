@@ -33,7 +33,12 @@ You get an answer within 72 hours. A fix is released, then the advisory is publi
   `421`: a page of another site whose DNS name is rebound to the address of the API never reads it. Set `APP_HOSTS` for
   an API that is not public, such as one of an internal network.
 - `Throttle` counts by the address of the connection, or by `X-Forwarded-For` only behind a proxy listed in
-  `TRUSTED_PROXIES`. An IPv6 client counts by its /64.
+  `TRUSTED_PROXIES`. An IPv6 client counts by its /64. Several instances share the counts through a `RateCounter`, such
+  as `orbel.NewDatabaseCounter`.
+- A request for `/users` with `Accept-Version: 1` is served as `/v1/users`. A rule of a proxy that matches `/v1/...` does
+  not see it: guard the routes in the API, or remove `Accept-Version` at the proxy.
+- The log hides the values of the data that PostgreSQL and MySQL quote in their errors, such as the email that another
+  row has. It knows their messages in English, the default of both.
 - An upload keeps only an extension of a known document, image, media or archive type; never a script or a page.
   `Uploads.Locate` and `Uploads.Delete` only take a path that `Store` gave, so no text of a client reaches another file.
 - `orbel make api` writes nothing from an `openapi.json` whose names, enum values or bounds are not plain values.

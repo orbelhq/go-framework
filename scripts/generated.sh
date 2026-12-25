@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks that the code of orbel make resource and make api follows the lint rules that orbel check runs,
+# Checks that the code of orbel make resource, make api and make seed follows the lint rules that orbel check runs,
 # console/golangci.yml, up to the longest name of a model.
 set -eu
 
@@ -20,5 +20,8 @@ go run ./cmd/orbel make resource EnterpriseCustomerSite name:string mail:email l
 	seen_at:datetime stock:integer price:number live:boolean
 go run ./cmd/orbel make resource Tag name:string
 go run ./cmd/orbel make api openapi.json
+go run ./cmd/orbel make seed enterprise_customer_sites
+go run ./cmd/orbel make seed tags
+go run ./cmd/orbel db seed
 golangci-lint run --config=/dev/stdin < "$core/console/golangci.yml"
 go test ./...

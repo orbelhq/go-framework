@@ -23,7 +23,21 @@ type selection struct {
 	sort  string
 }
 
-// selectionOf reads a filter and the options, and refuses a field that the model does not have.
+// UnknownSortError is a sort by a field that the model does not have. A client chooses the sort, by ?sort=, so it is
+// the fault of the request, which the API answers with 422, not of the code, which a 500 would report.
+type UnknownSortError struct {
+	// Model is the name of the model that has no such field.
+	Model string
+	// Field is the field the sort asked for, without its leading "-".
+	Field string
+}
+
+func (e *UnknownSortError) Error() string {
+	return fmt.Sprintf("store: %s has no field %q to sort by", e.Model, e.Field)
+}
+
+// selectionOf reads a filter and the options, and refuses a field that the model does not have: a filter column is the
+// fault of the code, an unknown sort field the fault of the request.
 func (m model) selectionOf(filter any, options []Option) (selection, error) {
 	where, err := rowOf(filter)
 	if err != nil {
@@ -35,7 +49,15 @@ func (m model) selectionOf(filter any, options []Option) (selection, error) {
 		option(&chosen)
 	}
 
-	return chosen, m.refuseUnknown(append(slices.Clone(where.columns), chosen.sortColumn()))
+	if err := m.refuseUnknown(where.columns); err != nil {
+		return selection{}, err
+	}
+
+	if !slices.Contains(m.names(), chosen.sortColumn()) {
+		return selection{}, &UnknownSortError{Model: m.name, Field: strings.TrimPrefix(chosen.sort, "-")}
+	}
+
+	return chosen, nil
 }
 
 // sortColumn is the column that the selection sorts by.

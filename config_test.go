@@ -24,9 +24,10 @@ func TestLoadConfig(t *testing.T) {
 	cfg := loaded(t)
 	got := []any{cfg.Name, cfg.Version, cfg.Environment, cfg.Debug, cfg.Address, cfg.CachePath,
 		cfg.UploadPath, cfg.DatabaseURL, cfg.SessionLifetime, cfg.SessionCookie,
-		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections}
+		cfg.Logger != nil, cfg.TrustedProxies, cfg.DatabaseMaxConnections, cfg.DatabaseTimeout}
 	want := []any{"Orbel API", "1.0.0", "production", false, "127.0.0.1:8000", "storage/cache",
-		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, false, true, []netip.Prefix(nil), 25}
+		"storage/uploads", "sqlite:storage/database.sqlite", 2 * time.Hour, false, true, []netip.Prefix(nil), 25,
+		30 * time.Second}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
@@ -35,15 +36,17 @@ func TestLoadConfig(t *testing.T) {
 
 func TestLoadConfigReadsTheFileThenTheEnvironment(t *testing.T) {
 	t.Chdir(t.TempDir())
-	writeEnv(t, "APP_NAME=Library\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
+	writeEnv(t, "APP_NAME=Library\nPAYMENTS_URL=https://pay.test\nPORT=9000\nDATABASE_URL=sqlite:db.sqlite\n"+
 		"SHUTDOWN_TIMEOUT=25\nTRUSTED_PROXIES=10.0.0.0/8, 192.0.2.1\nAPP_HOSTS=API.example.com, ::FFFF:192.0.2.1,\n")
 	t.Setenv("PORT", "9001")
 
 	cfg := loaded(t)
-	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Timeouts.Shutdown, cfg.Hosts, cfg.TrustedProxies}
+	got := []any{cfg.Name, cfg.Address, cfg.DatabaseURL, cfg.Timeouts.Shutdown, cfg.Hosts, cfg.TrustedProxies,
+		cfg.Variables.Get("PAYMENTS_URL", "")}
 	want := []any{"Library", "127.0.0.1:9001", "sqlite:db.sqlite", 25 * time.Second,
 		[]string{"api.example.com", "192.0.2.1"},
-		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")}}
+		[]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.0.2.1/32")},
+		"https://pay.test"}
 
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("LoadConfig() = %v, want %v", got, want)
@@ -101,8 +104,8 @@ func TestEveryMistakeOfTheConfigurationIsReportedAtOnce(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	names := []string{
-		"PORT", "APP_DEBUG", "LOG_LEVEL", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
-		"SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
+		"PORT", "APP_DEBUG", "LOG_LEVEL", "LOG_FORMAT", "ACCESS_LOG_LEVEL", "TRUSTED_PROXIES", "DATABASE_MAX_CONNECTIONS",
+		"DATABASE_TIMEOUT", "SESSION_COOKIE", "SESSION_LIFETIME", "IDEMPOTENCY_LIFETIME", "READ_TIMEOUT", "IDLE_TIMEOUT",
 	}
 	for _, name := range names {
 		t.Setenv(name, "wrong")
@@ -174,8 +177,8 @@ func TestConfigGivesACopyOfTheTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestTheTextOfAConfigHidesTheDatabaseURL(t *testing.T) {
-	cfg := orbel.Config{Name: "Shop", DatabaseURL: "sqlite:private.sqlite"}
+func TestTheTextOfAConfigHidesTheURLsOfTheDatabases(t *testing.T) {
+	cfg := orbel.Config{Name: "Shop", DatabaseURL: "sqlite:private.sqlite", DatabaseReadURL: "mysql://private"}
 
 	var logs strings.Builder
 

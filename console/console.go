@@ -275,10 +275,10 @@ func runServe(ctx context.Context, c *cli) (result, error) {
 	return nil, c.app.Run(ctx)
 }
 
-// argument is the argument at index i of the command line, or fallback when there is none.
-func (c *cli) argument(i int, fallback string) string {
-	if i < len(c.args) {
-		return c.args[i]
+// argument is the first argument of the command line, or fallback when there is none.
+func (c *cli) argument(fallback string) string {
+	if len(c.args) > 0 {
+		return c.args[0]
 	}
 
 	return fallback

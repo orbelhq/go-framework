@@ -47,7 +47,7 @@ func (p project) updated(api *goSource, next string) (result, error) {
 }
 
 func runVersionDeprecate(_ context.Context, c *cli) (result, error) {
-	version, err := strconv.Atoi(c.argument(0, ""))
+	version, err := strconv.Atoi(c.argument(""))
 	if err != nil {
 		return nil, usage("give the version to deprecate: orbel version deprecate 1 --sunset=2027-07-01")
 	}

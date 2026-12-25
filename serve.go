@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
-	"strconv"
+	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/orbelhq/go-framework/v3/config"
@@ -88,20 +89,30 @@ func (t Timeouts) check() error {
 	return errors.Join(mistakes...)
 }
 
-// listenAddress joins HOST and PORT, a port number from 0 to 65535.
-func listenAddress(host, port string) (string, error) {
-	if !isPort(port) {
-		return "", fmt.Errorf("orbel: PORT is a number from 0 to 65535, not %q", port)
+// Serve is the main function of an API: it reads the configuration of .env and the environment, builds the API that
+// declare describes, and runs it until an interrupt or a SIGTERM, as Run says. Each configure changes what was read
+// before the API is built, such as the Logger:
+//
+//	err := orbel.Serve(bootstrap.API, func(cfg *orbel.Config) { cfg.Logger = logger })
+func Serve(declare func(app *App), configure ...func(cfg *Config)) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := LoadConfig(".env")
+	if err != nil {
+		return err
 	}
 
-	return net.JoinHostPort(host, port), nil
-}
+	for _, change := range configure {
+		change(&cfg)
+	}
 
-// isPort tells whether the text is a port number, from 0 to 65535.
-func isPort(port string) bool {
-	number, err := strconv.Atoi(port)
+	app, err := New(cfg, declare)
+	if err != nil {
+		return err
+	}
 
-	return err == nil && number >= 0 && number <= math.MaxUint16
+	return app.Run(ctx)
 }
 
 // Run serves the API on the Address of its configuration, 127.0.0.1:8000 by default, until ctx ends: then it lets
@@ -109,12 +120,7 @@ func isPort(port string) bool {
 // closes their connections and waits until their handlers return, and closes the database; when the server fails,
 // it cancels the requests in flight at once, waits for their handlers and closes the database. A handler that
 // ignores the cancel of its request holds Run until it returns. Only this computer reaches the API unless the
-// Address says otherwise, such as 0.0.0.0:8000 in a container. The main function stops it on an interrupt or
-// SIGTERM:
-//
-//	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-//	defer stop()
-//	err := app.Run(ctx)
+// Address says otherwise, such as 0.0.0.0:8000 in a container. Serve calls it for the main function of a project.
 func (a *App) Run(ctx context.Context) error {
 	if err := a.check(ctx); err != nil {
 		return fmt.Errorf("orbel: what the API needs does not answer: %w", err)
@@ -143,8 +149,8 @@ func (a *App) serveOn(ctx context.Context, listener net.Listener) error {
 	return errors.Join(served, a.Close())
 }
 
-// startTasks serves on the listener and prunes the cache in the background: the error of the server comes on
-// failed.
+// startTasks serves on the listener, prunes the cache and looks for the replica in the background: the error of the
+// server comes on failed.
 func (a *App) startTasks(
 	ctx context.Context, server *http.Server, listener net.Listener,
 ) (tasks *sync.WaitGroup, failed <-chan error) {
@@ -152,6 +158,7 @@ func (a *App) startTasks(
 	tasks = &sync.WaitGroup{}
 	tasks.Go(func() { served <- server.Serve(listener) })
 	tasks.Go(func() { a.pruneCache(ctx, pruneInterval) })
+	tasks.Go(func() { a.warnReplica(ctx) })
 
 	return tasks, served
 }
@@ -203,6 +210,7 @@ func (a *App) httpServer(address string) apiServer {
 		ReadHeaderTimeout: timeouts.ReadHeader, ReadTimeout: timeouts.Read,
 		WriteTimeout: timeouts.Write, IdleTimeout: timeouts.Idle,
 		BaseContext: func(net.Listener) context.Context { return requests },
+		ConnState:   a.limitConnections(),
 	}
 
 	return apiServer{

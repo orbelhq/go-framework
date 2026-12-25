@@ -22,6 +22,7 @@ const lease = time.Minute
 // so a request that lasts longer keeps its key, and one that a crash cut short gives it back.
 type idempotencyKeys struct {
 	storage  *store.Storage
+	db       *database.DB
 	dialect  database.Dialect
 	lifetime time.Duration
 }
@@ -147,9 +148,7 @@ func (k *idempotencyKeys) check() error {
 
 // deleteExpired deletes the keys whose answer is no longer kept.
 func (k *idempotencyKeys) deleteExpired(ctx context.Context) error {
-	_, err := k.run(ctx, "DELETE FROM idempotency_keys WHERE expires_at <= ?", time.Now().Unix())
-
-	return err
+	return deleteExpired(ctx, k.db, "idempotency_keys")
 }
 
 // row reads the row of a key, nil without one that has not expired.
@@ -211,9 +210,13 @@ func (k *idempotencyKeys) store(ctx context.Context, current attempt, answer *re
 	return err
 }
 
-// release gives the key back at once, even when the client left. Without its database, the end of the lease does.
+// release gives the key back at once, even when the client left. Without its database, or after a second of a frozen
+// one, the end of the lease does.
 func (k *idempotencyKeys) release(ctx context.Context, current attempt) {
-	_, _ = k.run(context.WithoutCancel(ctx), "DELETE FROM idempotency_keys WHERE id = ? AND owner = ?",
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer stop()
+
+	_, _ = k.run(ctx, "DELETE FROM idempotency_keys WHERE id = ? AND owner = ?",
 		current.id, current.owner)
 }
 

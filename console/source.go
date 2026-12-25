@@ -66,17 +66,23 @@ func (s *goSource) change() (change, error) {
 }
 
 // importPackage imports the package at the path of the module: after the last import of the module, or in a group of
-// its own at the end of the import ( ... ), or in an import of its own after the package clause.
+// its own at the end of the import ( ... ), or in an import of its own after the package clause. A file that imports it
+// already stays as it is.
 func (s *goSource) importPackage(module, path string) {
 	spec := strconv.Quote(module + "/" + path)
 	block := s.importBlock()
 
-	if block == nil {
+	switch {
+	case s.imports(spec):
+	case block == nil:
 		s.insert(s.file.Name.End(), "\n\nimport "+spec)
-
-		return
+	default:
+		s.addToBlock(block, module, spec)
 	}
+}
 
+// addToBlock adds an import of the module to import ( ... ).
+func (s *goSource) addToBlock(block *ast.GenDecl, module, spec string) {
 	own := slices.DeleteFunc(slices.Clone(block.Specs), func(spec ast.Spec) bool { return !isImportOf(spec, module) })
 	if len(own) == 0 {
 		s.insert(block.Rparen, "\n"+spec+"\n")
@@ -101,12 +107,28 @@ func (s *goSource) importStandard(path string) {
 	block := s.importBlock()
 
 	switch {
-	case slices.ContainsFunc(s.file.Imports, func(known *ast.ImportSpec) bool { return known.Path.Value == spec }):
+	case s.imports(spec):
 	case block == nil:
 		s.insert(s.file.Name.End(), "\n\nimport "+spec)
 	default:
 		s.insert(block.Lparen+1, "\n"+spec+"\n")
 	}
+}
+
+// imports tells whether the file imports the package of this quoted path.
+func (s *goSource) imports(spec string) bool {
+	return slices.ContainsFunc(s.file.Imports, func(known *ast.ImportSpec) bool { return known.Path.Value == spec })
+}
+
+// function is the declaration of a function of the file, with a body, or nil.
+func (s *goSource) function(name string) *ast.FuncDecl {
+	for _, decl := range s.file.Decls {
+		if found, ok := decl.(*ast.FuncDecl); ok && found.Name.Name == name && found.Body != nil {
+			return found
+		}
+	}
+
+	return nil
 }
 
 // importBlock is the first import ( ... ) of the file, or nil.

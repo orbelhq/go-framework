@@ -48,7 +48,7 @@ func TestDbSeedFillsTheTables(t *testing.T) {
 	command("migrate").passes(t)
 	command("db seed").on(seeding(seedUsers)).passes(t, "^Seeded users: 3 rows\n$")
 	command("db seed --json").on(seeding(seedUsers)).passes(t, `^{"seeded":{"users":3}}`+"\n$")
-	command("db seed").passes(t, "Nothing to seed: add a seed with app.Seeds(...)")
+	command("db seed").passes(t, "Nothing to seed: write a seed with orbel make seed users.")
 }
 
 func TestDbSeedReportsASeedThatFails(t *testing.T) {

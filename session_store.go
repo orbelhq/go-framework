@@ -47,12 +47,13 @@ func (c cachedSessions) Delete(ctx context.Context, key string) (bool, error) {
 // An expired session opens nothing, but its row stays until DeleteExpired.
 type DatabaseSessions struct {
 	storage *store.Storage
+	db      *database.DB
 	dialect database.Dialect
 }
 
 // NewDatabaseSessions returns the sessions of the database of the API, to give to app.SessionStore.
 func NewDatabaseSessions(app *App) *DatabaseSessions {
-	return &DatabaseSessions{storage: app.storage, dialect: app.db.Dialect}
+	return &DatabaseSessions{storage: app.storage, db: app.db, dialect: app.db.Dialect}
 }
 
 // Get reads the value of a key into target, and tells whether there is one that has not expired.
@@ -115,7 +116,56 @@ func (d *DatabaseSessions) Delete(ctx context.Context, key string) (bool, error)
 
 // DeleteExpired deletes the rows of the sessions whose time is over: do it now and then, on one instance or on each.
 func (d *DatabaseSessions) DeleteExpired(ctx context.Context) error {
-	return d.run(ctx, "DELETE FROM sessions WHERE expires_at <= "+d.dialect.Placeholder(1), time.Now().Unix())
+	return deleteExpired(ctx, d.db, "sessions")
+}
+
+// expiredBatch is the most rows that a statement deletes: it ends well before the statement timeout, and a replica
+// applies it between two changes of the requests.
+const expiredBatch = 10_000
+
+// deleteExpired deletes the rows of a table expired by now, by batches: one that is cut keeps what the others deleted.
+func deleteExpired(ctx context.Context, db *database.DB, table string) error {
+	statement, now := expiredDeletion(db.Dialect, table), time.Now().Unix()
+
+	for {
+		deleted, err := deleteBatch(ctx, db, statement, now)
+		if err != nil || deleted < expiredBatch {
+			return err
+		}
+	}
+}
+
+// expiredDeletion is the statement that deletes a batch: of the three dialects, only MySQL has DELETE ... LIMIT, and
+// only it refuses a LIMIT in a subquery.
+func expiredDeletion(dialect database.Dialect, table string) string {
+	expired := fmt.Sprintf("expires_at <= %s LIMIT %d", dialect.Placeholder(1), expiredBatch)
+	if dialect == database.MySQL {
+		return "DELETE FROM " + table + " WHERE " + expired
+	}
+
+	return "DELETE FROM " + table + " WHERE id IN (SELECT id FROM " + table + " WHERE " + expired + ")"
+}
+
+// deleteBatch runs the statement in a transaction of its own, and gives how many rows it deleted. READ COMMITTED locks
+// only the rows that it deletes: by default, MySQL also locks what is around them, and the requests that write a row
+// would wait for its end.
+func deleteBatch(ctx context.Context, db *database.DB, statement string, now int64) (int64, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return 0, err
+	}
+
+	// Once committed, the rollback does nothing.
+	defer func() { _ = tx.Rollback() }()
+
+	done, err := tx.ExecContext(ctx, statement, now)
+	if err != nil {
+		return 0, err
+	}
+
+	deleted, err := done.RowsAffected()
+
+	return deleted, errors.Join(err, tx.Commit())
 }
 
 // run runs a statement for its effect.

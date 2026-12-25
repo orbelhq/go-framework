@@ -15,6 +15,9 @@ From 1.0, the exported API is stable: no exported name, signature or behaviour o
 that compiles against an earlier release of the same major, except what is documented as experimental. Packages under
 `internal/` are not part of the API.
 
+One exception, in 2.8.0: on PostgreSQL and MySQL, the `Raw` method of `sql.Conn` gives a connection of the core, and
+`database.DriverConn` the one of the driver. See [UPGRADE.md](UPGRADE.md#from-27-to-28).
+
 Every release is a Git tag `vX.Y.Z` with its GitHub release; the Go module proxy serves it on the first
 `go get`.
 

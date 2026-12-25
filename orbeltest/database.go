@@ -21,22 +21,18 @@ const suffix = "_test"
 type server struct {
 	// lock waits for the other packages of the project, which go test runs at once, each in its own process.
 	lock string
-	// opened asks for the name of the open database, and for what holds its tables: with MySQL, the database itself.
+	// opened asks for the name of the open database.
 	opened string
-	// renew erases that place, in one script that the server ends even when the tests are stopped in the middle.
-	renew string
 }
 
 var servers = map[database.Dialect]server{
 	database.MySQL: {
 		lock:   "DO GET_LOCK(CONCAT('orbel.tests.', SHA1(?)), -1)",
-		opened: "SELECT DATABASE(), DATABASE()",
-		renew:  "DROP DATABASE %[1]s; CREATE DATABASE %[1]s; USE %[1]s",
+		opened: "SELECT DATABASE()",
 	},
 	database.Postgres: {
 		lock:   "SELECT pg_advisory_lock(hashtext($1))",
-		opened: "SELECT current_database(), current_schema()",
-		renew:  "DROP SCHEMA %[1]s CASCADE; CREATE SCHEMA %[1]s",
+		opened: "SELECT current_database()",
 	},
 }
 
@@ -85,9 +81,9 @@ func renew(ctx context.Context, address string) error {
 		return err
 	}
 
-	var name, place string
+	var name string
 
-	if err := db.QueryRowContext(ctx, servers[db.Dialect].opened).Scan(&name, &place); err != nil {
+	if err := db.QueryRowContext(ctx, servers[db.Dialect].opened).Scan(&name); err != nil {
 		return err
 	}
 
@@ -95,9 +91,7 @@ func renew(ctx context.Context, address string) error {
 		return fmt.Errorf("the name of a database that they erase ends with %s, and %s does not", suffix, name)
 	}
 
-	_, err = db.ExecContext(ctx, fmt.Sprintf(servers[db.Dialect].renew, db.Dialect.Quote(place)))
-
-	return err
+	return database.Erase(ctx, db)
 }
 
 // lockedDatabase is the database of the address, locked for this process.

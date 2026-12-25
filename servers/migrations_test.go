@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/orbelhq/go-framework/v3/database"
 )
@@ -57,6 +58,35 @@ func TestFourRunsAtOnceApplyEachFileOnce(t *testing.T) {
 	}
 }
 
+// indexOnline makes an index while the writes go on, and indexes counts the ones that are whole.
+var (
+	indexOnline = map[string]string{
+		"postgres": "-- orbel:no-transaction\nCREATE INDEX CONCURRENTLY products_by_name ON products (name)",
+		"mysql":    "-- orbel:no-transaction\nCREATE INDEX products_by_name ON products (name) LOCK = NONE",
+	}
+	indexes = map[string]string{
+		"postgres": "SELECT COUNT(*) FROM pg_index WHERE indisvalid AND indexrelid = 'products_by_name'::regclass",
+		"mysql": "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() " +
+			"AND INDEX_NAME = 'products_by_name'",
+	}
+)
+
+func TestRunsAtOnceMakeOneWholeIndex(t *testing.T) {
+	db := serverDB(t)
+	name := db.Dialect.Name()
+	dir := migrations(t, map[string]string{
+		"0001_index.sql": indexOnline[name], "0002_note.sql": "ALTER TABLE products ADD COLUMN note INTEGER",
+	})
+	applied, err := migrateAtOnce(t, dir, 8)
+
+	var made int
+
+	countErr := db.QueryRowContext(t.Context(), indexes[name]).Scan(&made)
+	if err := errors.Join(err, countErr); err != nil || len(applied) != 2 || made != 1 {
+		t.Errorf("applied %v, %d whole index, %v, want each file once", applied, made, err)
+	}
+}
+
 // migrateAtOnce runs MigrateURL on DATABASE_URL that many times at once, and gives the names that they applied, in
 // name order, and their errors.
 func migrateAtOnce(t *testing.T, dir string, count int) ([]string, error) {
@@ -100,4 +130,41 @@ func applied(status []database.Migration) []bool {
 	}
 
 	return done
+}
+
+func TestAMigrationGivesUpOnATableThatALongTransactionHolds(t *testing.T) {
+	const addNote = "ALTER TABLE products ADD COLUMN note INTEGER"
+
+	t.Run("in a transaction", givesUp(addNote))
+	t.Run("out of a transaction", givesUp("-- orbel:no-transaction\n"+addNote))
+}
+
+// givesUp fails the test unless the statements stop after 5 seconds behind a transaction that holds their table.
+func givesUp(statements string) func(*testing.T) {
+	return func(t *testing.T) {
+		db := serverDB(t)
+		execute(t, begin(t, db), "INSERT INTO products (name) VALUES ('Jazz')")
+
+		dir := migrations(t, map[string]string{"0001_add_note.sql": statements})
+		start := time.Now()
+		applied, err := database.Migrate(t.Context(), db, dir)
+
+		if waited := time.Since(start); !db.IsBusy(err) || len(applied) != 0 || waited.Round(time.Second) != 5*time.Second {
+			t.Errorf("Migrate = %v, %v after %s, want a busy database after 5s", applied, err, waited)
+		}
+	}
+}
+
+func TestOnlyPostgreSQLWaitsForALongTransactionToMakeAnIndexOnline(t *testing.T) {
+	db := serverDB(t)
+	long := begin(t, db)
+	execute(t, long, "INSERT INTO products (name) VALUES ('Jazz')")
+	time.AfterFunc(6*time.Second, func() { _ = long.Rollback() })
+
+	dir := migrations(t, map[string]string{"0001_index.sql": indexOnline[db.Dialect.Name()]})
+	_, err := database.Migrate(t.Context(), db, dir)
+
+	if isMade := err == nil; isMade != (db.Dialect == database.Postgres) {
+		t.Errorf("Migrate behind a transaction of 6 seconds = %v, want the index on PostgreSQL only", err)
+	}
 }

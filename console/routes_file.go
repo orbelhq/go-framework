@@ -8,17 +8,22 @@ import (
 	"strconv"
 )
 
-// apiFile is the only file of routes of a project: its middlewares, the domains of each version, and the seeds.
+// apiFile is the only file of routes of a project: the domains of each version.
 const apiFile = "bootstrap/routes.go"
 
 // readRoutes reads and parses bootstrap/routes.go.
 func (p project) readRoutes() (*goSource, error) {
-	code, err := p.root.ReadFile(apiFile)
+	return p.readGo(apiFile)
+}
+
+// readGo reads and parses a Go file of the project.
+func (p project) readGo(name string) (*goSource, error) {
+	code, err := p.root.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
 
-	return parseGo(apiFile, code)
+	return parseGo(name, code)
 }
 
 // registered is bootstrap/routes.go with the routes of the resource in its version.
@@ -44,12 +49,18 @@ func (s *goSource) addDomain(version int, routes string) error {
 		return s.addVersion(version, routes)
 	}
 
-	call := calls[0]
+	return s.addArgument(calls[0], routes)
+}
+
+// addArgument adds an argument at the end of a call of app.
+func (s *goSource) addArgument(call *ast.CallExpr, argument string) error {
 	if call.Ellipsis.IsValid() {
-		return fmt.Errorf("app.Version(%d, ...) of %s takes a list: add %s to it", version, apiFile, routes)
+		first := s.text(call.Pos(), call.Args[0].End())
+
+		return fmt.Errorf("%s, ...) of %s takes a list: add %s to it", first, s.name, argument)
 	}
 
-	s.insert(call.Args[len(call.Args)-1].End(), ",\n\t\t"+routes)
+	s.insert(call.Args[len(call.Args)-1].End(), ",\n\t\t"+argument)
 
 	return nil
 }

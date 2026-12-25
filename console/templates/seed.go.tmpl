@@ -1,0 +1,15 @@
+package seeds
+
+import (
+	"context"
+
+	"github.com/orbelhq/go-framework/v3/store"
+)
+
+// {{.Function}} adds rows of {{.Name}}.
+// Give their number, and create each one with the service of its domain, which checks it.
+func {{.Function}}(ctx context.Context, seeder *store.Seeder) error {
+	return seeder.Add("{{.Name}}", 0, func(fake *store.Fake, n int) error {
+		return ctx.Err()
+	})
+}

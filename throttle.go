@@ -16,10 +16,10 @@ import (
 
 // RateCounter counts the requests of the clients of Throttle in fixed windows of time. The default counts in the
 // memory of the process, which is exact for one instance of the API; for several instances behind a load balancer,
-// set Config.RateCounter to a counter on a store they share, such as Redis. In memory, beyond 100,000 clients in a
-// window, the new ones are counted by network, /16 in IPv4 and /48 in IPv6: that bounds the memory. Stopping a flood
-// is the work of what stands in front of the API. A key holds the IP address of a client, or its /64 network, in clear:
-// keep that store as private as the logs of the API.
+// give App.RateCounter one that they share, NewDatabaseCounter or your own, such as Redis. In memory, beyond 100,000
+// clients in a window, the new ones are counted by network, /16 in IPv4 and /48 in IPv6: that bounds the memory.
+// Stopping a flood is the work of what stands in front of the API. A key holds the IP address of a client, or its /64
+// network, in clear: keep that store as private as the logs of the API.
 type RateCounter interface {
 	// Hit adds a request of key to the current window of that length, counted from the Unix epoch, and returns
 	// the requests of key in that window.
@@ -54,13 +54,17 @@ func (a *App) Throttle(requests int, window time.Duration) Middleware {
 	return limits.middleware
 }
 
-// counterOr is the counter, or one in memory for the keys of this prefix when it is nil.
+// counterOr is the counter, or one in memory for the keys of this prefix when it is nil. The one of the database is
+// bounded for them.
 func counterOr(counter RateCounter, prefix string) RateCounter {
-	if counter == nil {
+	switch counter := counter.(type) {
+	case nil:
 		return &memoryCounter{prefix: prefix}
+	case *DatabaseCounter:
+		return &boundedCounter{names: &memoryCounter{prefix: prefix}, shared: counter}
+	default:
+		return counter
 	}
-
-	return counter
 }
 
 // limiter is one Throttle: its limit, its window, the prefix of its keys and its counter, that of the app or one
@@ -164,6 +168,13 @@ type memoryCounter struct {
 }
 
 func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration) (int, error) {
+	_, hits := c.count(key, window)
+
+	return hits, nil
+}
+
+// count adds a request of the key, and returns the name that it is counted under, with the requests of that name.
+func (c *memoryCounter) count(key string, window time.Duration) (string, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -171,7 +182,7 @@ func (c *memoryCounter) Hit(_ context.Context, key string, window time.Duration)
 	counts, key := c.place(key)
 	counts[key]++
 
-	return counts[key], nil
+	return key, counts[key]
 }
 
 // place is where the client of the key is counted: apart, or with its network once the window counts maxClients.
@@ -194,11 +205,11 @@ func (c *memoryCounter) startWindow(current int64) {
 
 // networkKey is the network of the client of the key, or overflowKey once the window counts too many networks.
 func (c *memoryCounter) networkKey(key string) string {
-	if network := networkOf(strings.TrimPrefix(key, c.prefix)); hasRoom(c.networks, network) {
+	if network := c.prefix + networkOf(strings.TrimPrefix(key, c.prefix)); hasRoom(c.networks, network) {
 		return network
 	}
 
-	return overflowKey
+	return c.prefix + overflowKey
 }
 
 // hasRoom tells whether the counts hold the key, or can take a new one.

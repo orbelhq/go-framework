@@ -39,18 +39,45 @@ type DB struct {
 // to 5 seconds for the lock of another writer, unless the URL sets those pragmas:
 // sqlite:shop.sqlite?_pragma=foreign_keys(0) turns the keys off. A transaction takes the lock of the writers as it
 // begins.
-func Open(ctx context.Context, databaseURL string) (*DB, error) {
-	return open(ctx, databaseURL, false)
+func Open(ctx context.Context, databaseURL string, options ...Option) (*DB, error) {
+	return open(ctx, databaseURL, false, options)
 }
 
 // OpenForMigrations is Open for orbel migrate: on MySQL a query may run several statements, as a migration file
-// does. Close it once the migrations are applied.
+// does. It sets no statement limit, so a long index build is not cut. Close it once the migrations are applied.
 func OpenForMigrations(ctx context.Context, databaseURL string) (*DB, error) {
-	return open(ctx, databaseURL, true)
+	return open(ctx, databaseURL, true, nil)
 }
 
-func open(ctx context.Context, databaseURL string, statements bool) (*DB, error) {
-	address, dialect, err := parseURL(databaseURL)
+// Option configures Open.
+type Option func(*settings)
+
+// settings are the choices of Open beyond the URL.
+type settings struct {
+	statementTimeout time.Duration
+}
+
+// StatementTimeout makes PostgreSQL and MySQL stop a statement that runs for longer, or that waits that long for a
+// lock; 0 sets no limit, and SQLite ignores it. The server applies it: one that is frozen does not, and only the
+// context of the call ends the wait. MySQL stops a SELECT and the wait for a row, not a change that runs, which MariaDB
+// stops too. A limit that the URL sets wins, and on PostgreSQL that of the role or of the database. Behind a PgBouncer
+// that pools transactions, a connection of the server changes hands: set the limit on the role instead.
+func StatementTimeout(timeout time.Duration) Option {
+	return func(s *settings) { s.statementTimeout = timeout }
+}
+
+// chosen are the settings that the options give.
+func chosen(options []Option) settings {
+	var given settings
+	for _, option := range options {
+		option(&given)
+	}
+
+	return given
+}
+
+func open(ctx context.Context, databaseURL string, statements bool, options []Option) (*DB, error) {
+	address, dialect, err := parseURL("DATABASE_URL", databaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +86,9 @@ func open(ctx context.Context, databaseURL string, statements bool) (*DB, error)
 		return nil, err
 	}
 
-	db, err := connect(ctx, dialect.driver(), source(address, dialect, statements))
+	limit := connectionLimit(dialect, address.Query(), chosen(options).statementTimeout)
+
+	db, err := connect(ctx, dialect.driver(), source(address, dialect, statements), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -81,22 +110,20 @@ func sqlitePath(address *url.URL) string {
 	return strings.TrimPrefix(address.Opaque+address.Path, "//")
 }
 
-// errNotURL leaves out the error of net/url, which quotes the URL and its password.
-var errNotURL = errors.New("orbel: DATABASE_URL is not a URL: check its port, " +
-	"and percent-encode the special characters of its password, such as %25 for %")
-
-// parseURL reads DATABASE_URL and the dialect of its scheme.
-func parseURL(databaseURL string) (*url.URL, Dialect, error) {
+// parseURL reads the URL that a setting gives, and the dialect of its scheme. Its error leaves out that of net/url,
+// which quotes the URL and its password.
+func parseURL(setting, databaseURL string) (*url.URL, Dialect, error) {
 	address, err := url.Parse(databaseURL)
 	if err != nil {
-		return nil, nil, errNotURL
+		return nil, nil, fmt.Errorf("orbel: %s is not a URL: check its port, "+
+			"and percent-encode the special characters of its password, such as %%25 for %%", setting)
 	}
 
 	dialect, ok := schemes[address.Scheme]
 	if !ok {
 		const known = "sqlite:, postgres:// or mysql://"
 
-		return nil, nil, fmt.Errorf("orbel: DATABASE_URL starts with %s, not %q", known, address.Scheme+":")
+		return nil, nil, fmt.Errorf("orbel: %s starts with %s, not %q", setting, known, address.Scheme+":")
 	}
 
 	return address, dialect, nil
@@ -104,14 +131,15 @@ func parseURL(databaseURL string) (*url.URL, Dialect, error) {
 
 // DialectOf is the dialect of a DATABASE_URL, read without connecting to the database.
 func DialectOf(databaseURL string) (Dialect, error) {
-	_, dialect, err := parseURL(databaseURL)
+	_, dialect, err := parseURL("DATABASE_URL", databaseURL)
 
 	return dialect, err
 }
 
-// connect opens the data source with the driver, and checks that the database answers.
-func connect(ctx context.Context, driver, source string) (*sql.DB, error) {
-	db, err := openPool(driver, source)
+// connect opens the data source with the driver, and checks that the database answers. Every connection of the pool
+// runs limit as it opens, so the statement timeout holds for all of them.
+func connect(ctx context.Context, driver, source, limit string) (*sql.DB, error) {
+	db, err := openPool(driver, source, connector{setup: []string{limit}, servers: &servers{isMain: true}})
 	if err != nil {
 		return nil, fmt.Errorf("orbel: %w: import the %s driver in the project", err, driver)
 	}

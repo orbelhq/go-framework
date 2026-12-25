@@ -21,6 +21,9 @@ import (
 const (
 	// maxBody is the largest JSON body read, 128 KiB, unless the route sets another limit.
 	maxBody = 128 << 10
+	// maxRawBody is the largest body a raw handler of App.Handle reads, 1 MiB, unless the route sets another limit: a
+	// webhook body runs larger than the JSON of a request, and a GET of metrics or a profile reads none.
+	maxRawBody = 1 << 20
 	// maxDepth is the most arrays and objects that a JSON body nests in one another.
 	maxDepth = 32
 )
@@ -239,4 +242,35 @@ func (n *nesting) open(character byte) {
 	case '}', ']':
 		n.depth--
 	}
+}
+
+// limitedRaw caps the body that a raw handler of App.Handle reads at route.maxBody, or maxRawBody by default, so that a
+// webhook that reads every byte of its body never reads one without end. MaxBytesReader leaves the bytes themselves as
+// they are, so a signature over them still verifies; a read past the cap gives *http.MaxBytesError, for the handler to
+// answer 413.
+func limitedRaw(route *mountedRoute) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, cmp.Or(route.maxBody, maxRawBody))
+
+		route.raw.ServeHTTP(w, r)
+	})
+}
+
+// RawRoute is a route of App.Handle, whose handler does the rest itself: it has none of the checks of a Route.
+type RawRoute struct{ route *mountedRoute }
+
+// MaxBody lets the handler read a body of up to this number of bytes, rather than 1 MiB.
+func (r RawRoute) MaxBody(bytes int64) {
+	r.route.maxBody = bytes
+}
+
+// Deadline ends the context of the handler with the time of a request, 2 seconds before Timeouts.Write: a query that
+// waits for a database that is frozen then gives its connection back, and the handler has the time to answer 503. Leave
+// it out for a stream that extends its time with http.ResponseController. It comes before MaxBody:
+//
+//	app.Handle("POST", "/hooks", hook).Deadline().MaxBody(10 << 20)
+func (r RawRoute) Deadline() RawRoute {
+	r.route.isBounded = true
+
+	return r
 }
