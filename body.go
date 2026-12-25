@@ -263,3 +263,14 @@ type RawRoute struct{ route *Route }
 func (r RawRoute) MaxBody(bytes int64) {
 	r.route.maxBody = bytes
 }
+
+// Deadline ends the context of the handler with the time of a request, 2 seconds before Timeouts.Write: a query that
+// waits for a database that is frozen then gives its connection back, and the handler has the time to answer 503. Leave
+// it out for a stream that extends its time with http.ResponseController. It comes before MaxBody:
+//
+//	app.Handle("POST", "/hooks", hook).Deadline().MaxBody(10 << 20)
+func (r RawRoute) Deadline() RawRoute {
+	r.route.isBounded = true
+
+	return r
+}

@@ -38,7 +38,7 @@ type Config struct {
 	// UploadPath holds the uploaded files (UPLOAD_PATH), storage/uploads by default.
 	UploadPath string
 	// DatabaseURL is the database (DATABASE_URL), sqlite:storage/database.sqlite by default: sqlite:path,
-	// postgres://... or mysql://....
+	// postgres://... or mysql://..., which MariaDB takes too.
 	DatabaseURL string
 	// DatabaseReadURL is a replica of the database (DATABASE_READ_URL), none by default: a server of the same kind,
 	// PostgreSQL or MySQL, that Storage().Replica() reads. It has the two settings below too.
@@ -64,7 +64,8 @@ type Config struct {
 	// Timeouts are how long the server waits for a client, and for the requests in flight when it stops.
 	Timeouts Timeouts
 	// Logger receives the logs, on the standard error by default; LoadConfig sets its level from LOG_LEVEL, info
-	// by default. A record logged with the context of a request carries its request_id.
+	// by default, and writes text, or an object per line with LOG_FORMAT=json. A record logged with the context of a
+	// request carries its request_id.
 	Logger *slog.Logger
 	// AccessLogLevel is the level of the line that each request writes in the log (ACCESS_LOG_LEVEL), debug by default,
 	// which the log of a server leaves out.
@@ -175,9 +176,9 @@ func (c *Config) readDebug(env config.Env) error {
 	return err
 }
 
-// readLogger reads LOG_LEVEL and ACCESS_LOG_LEVEL.
+// readLogger reads LOG_LEVEL, LOG_FORMAT and ACCESS_LOG_LEVEL.
 func (c *Config) readLogger(env config.Env) error {
-	logger, err := newLogger(env.Get("LOG_LEVEL", "info"))
+	logger, err := newLogger(os.Stderr, env.Get("LOG_LEVEL", "info"), env.Get("LOG_FORMAT", "text"))
 	line, lineErr := parseLevel("ACCESS_LOG_LEVEL", env.Get("ACCESS_LOG_LEVEL", "debug"))
 	c.Logger, c.AccessLogLevel = logger, line
 

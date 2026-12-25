@@ -58,6 +58,35 @@ func TestFourRunsAtOnceApplyEachFileOnce(t *testing.T) {
 	}
 }
 
+// indexOnline makes an index while the writes go on, and indexes counts the ones that are whole.
+var (
+	indexOnline = map[string]string{
+		"postgres": "-- orbel:no-transaction\nCREATE INDEX CONCURRENTLY products_by_name ON products (name)",
+		"mysql":    "-- orbel:no-transaction\nCREATE INDEX products_by_name ON products (name) LOCK = NONE",
+	}
+	indexes = map[string]string{
+		"postgres": "SELECT COUNT(*) FROM pg_index WHERE indisvalid AND indexrelid = 'products_by_name'::regclass",
+		"mysql": "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() " +
+			"AND INDEX_NAME = 'products_by_name'",
+	}
+)
+
+func TestRunsAtOnceMakeOneWholeIndex(t *testing.T) {
+	db := serverDB(t)
+	name := db.Dialect.Name()
+	dir := migrations(t, map[string]string{
+		"0001_index.sql": indexOnline[name], "0002_note.sql": "ALTER TABLE products ADD COLUMN note INTEGER",
+	})
+	applied, err := migrateAtOnce(t, dir, 8)
+
+	var made int
+
+	countErr := db.QueryRowContext(t.Context(), indexes[name]).Scan(&made)
+	if err := errors.Join(err, countErr); err != nil || len(applied) != 2 || made != 1 {
+		t.Errorf("applied %v, %d whole index, %v, want each file once", applied, made, err)
+	}
+}
+
 // migrateAtOnce runs MigrateURL on DATABASE_URL that many times at once, and gives the names that they applied, in
 // name order, and their errors.
 func migrateAtOnce(t *testing.T, dir string, count int) ([]string, error) {

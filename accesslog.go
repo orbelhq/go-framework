@@ -1,10 +1,11 @@
 package orbel
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 )
 
@@ -49,11 +50,29 @@ func (l accessLog) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		slog.Duration("duration", time.Since(start).Round(time.Microsecond)))
 }
 
-// newLogger writes the logs of the level and above on the standard error.
-func newLogger(level string) (*slog.Logger, error) {
+// newLogger writes the logs of the level and above: text for a person, or json, an object per line for a collector,
+// with its time in UTC.
+func newLogger(output io.Writer, level, format string) (*slog.Logger, error) {
 	lowest, err := parseLevel("LOG_LEVEL", level)
 
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: lowest})), err
+	switch format {
+	case "text":
+		return slog.New(slog.NewTextHandler(output, &slog.HandlerOptions{Level: lowest})), err
+	case "json":
+		return slog.New(slog.NewJSONHandler(output, &slog.HandlerOptions{Level: lowest, ReplaceAttr: inUTC})), err
+	default:
+		return nil, errors.Join(err, fmt.Errorf("orbel: unknown LOG_FORMAT %q: use text or json", format))
+	}
+}
+
+// inUTC writes the time of a line in UTC; slog writes it in the time zone of the machine. An attribute of the project
+// may have the same name, whatever its value.
+func inUTC(groups []string, attr slog.Attr) slog.Attr {
+	if len(groups) == 0 && attr.Key == slog.TimeKey && attr.Value.Kind() == slog.KindTime {
+		attr.Value = slog.TimeValue(attr.Value.Time().UTC())
+	}
+
+	return attr
 }
 
 // parseLevel reads the level that a setting names.

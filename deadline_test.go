@@ -84,6 +84,21 @@ func unbounded(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func TestAStandardHandlerHasTheDeadlineThatItAsksFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client := orbeltest.New(t, func(app *orbel.App) {
+			app.Handle(http.MethodPost, "/hooks", asksDatabase(nil)).Deadline()
+		})
+		start := time.Now()
+
+		want(t, client.Post("/hooks", nil), status(http.StatusGatewayTimeout))
+
+		if waited := time.Since(start); waited != 58*time.Second {
+			t.Errorf("answered after %s, want 58s", waited)
+		}
+	})
+}
+
 func TestAStandardHandlerHasNoDeadline(t *testing.T) {
 	client := orbeltest.New(t, func(app *orbel.App) {
 		app.Handle(http.MethodGet, "/events", http.HandlerFunc(unbounded))

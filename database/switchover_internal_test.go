@@ -2,15 +2,18 @@ package database
 
 import (
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"testing"
 )
 
 func TestAWriteThatAServerRefusesLeavesItForTheNewMainServer(t *testing.T) {
 	for name, refusal := range map[string]refusedWrite{
-		"PostgreSQL": {failures: []error{readOnlyPostgres}, ran: "WRITE"},
-		"MySQL":      {failures: []error{errReadOnly}, ran: "WRITE"},
-		"prepared":   {failures: []error{nil, readOnlyPostgres}, ran: "PREPARE WRITE", args: []any{1}},
+		"PostgreSQL":   {failures: []error{readOnlyPostgres}, ran: "WRITE"},
+		"MySQL":        {failures: []error{errReadOnly}, ran: "WRITE"},
+		"MySQL, super": {failures: []error{errOnlySuper}, ran: "WRITE"},
+		"MariaDB 12":   {failures: []error{errReadOnlyMariaDB}, ran: "WRITE"},
+		"prepared":     {failures: []error{nil, readOnlyPostgres}, ran: "PREPARE WRITE", args: []any{1}},
 	} {
 		t.Run(name, refusal.reachesTheNext)
 	}
@@ -69,6 +72,19 @@ func TestARefusalThatTheCodeAskedForIsItsMistake(t *testing.T) {
 
 	if err := tx.Rollback(); err != nil || reader.IsBusy(inReading) || replica.IsBusy(onReplica) {
 		t.Errorf("a write in a transaction that reads = %v, on a replica = %v, want none busy", inReading, onReplica)
+	}
+}
+
+func TestTheErrorOfAReplicaTellsItsRole(t *testing.T) {
+	replica := &servers{}
+	want := "the replica of DATABASE_READ_URL: " + errDown.Error()
+
+	if named := replica.named(errDown); !errors.Is(named, errDown) || named.Error() != want {
+		t.Errorf("the error of a replica = %v, want %s", named, want)
+	}
+
+	if skipped := replica.named(driver.ErrSkip); skipped.Error() != driver.ErrSkip.Error() {
+		t.Errorf("ErrSkip of a replica = %v, want it as it is: database/sql compares it", skipped)
 	}
 }
 

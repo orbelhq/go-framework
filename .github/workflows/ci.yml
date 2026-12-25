@@ -57,6 +57,20 @@ jobs:
           MYSQL_ROOT_PASSWORD: orbel
         ports: ['3306:3306']
         options: --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: orbel
+          MARIADB_ROOT_PASSWORD: orbel
+        ports: ['3307:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
+      mariadb-next:
+        image: mariadb:12
+        env:
+          MARIADB_DATABASE: orbel
+          MARIADB_ROOT_PASSWORD: orbel
+        ports: ['3308:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-timeout 5s --health-retries 20
     defaults:
       run:
         working-directory: servers
@@ -84,6 +98,16 @@ jobs:
         run: go test -count=1 -race ./...
         env:
           DATABASE_URL: mysql://root:orbel@127.0.0.1:3306/orbel
+
+      - name: MariaDB 11.4
+        run: go test -count=1 -race ./...
+        env:
+          DATABASE_URL: mysql://root:orbel@127.0.0.1:3307/orbel
+
+      - name: MariaDB 12
+        run: go test -count=1 -race ./...
+        env:
+          DATABASE_URL: mysql://root:orbel@127.0.0.1:3308/orbel
 
   lint:
     name: Lint

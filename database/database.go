@@ -62,9 +62,9 @@ type settings struct {
 
 // StatementTimeout makes PostgreSQL and MySQL stop a statement that runs for longer, or that waits that long for a
 // lock; 0 sets no limit, and SQLite ignores it. The server applies it: one that is frozen does not, and only the
-// context of the call ends the wait. MySQL stops a SELECT and the wait for a row, not a change that runs. A limit that
-// the URL sets wins, and on PostgreSQL that of the role or of the database. Behind a PgBouncer that pools transactions,
-// a connection of the server changes hands: set the limit on the role instead.
+// context of the call ends the wait. MySQL stops a SELECT and the wait for a row, not a change that runs, which MariaDB
+// stops too. A limit that the URL sets wins, and on PostgreSQL that of the role or of the database. Behind a PgBouncer
+// that pools transactions, a connection of the server changes hands: set the limit on the role instead.
 func StatementTimeout(timeout time.Duration) Option {
 	return func(s *settings) { s.statementTimeout = timeout }
 }

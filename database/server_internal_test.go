@@ -182,9 +182,11 @@ func (e stateFailure) Error() string    { return e.message }
 func (e stateFailure) SQLState() string { return e.state }
 
 var (
-	readOnlyPostgres = stateFailure{"25006", "cannot execute INSERT in a read-only transaction"}
-	errReadOnly      = errors.New("Error 1290 (HY000): The MySQL server is running with the --read-only option so it")
-	changedPlan      = stateFailure{"0A000", "cached plan must not change result type"}
+	readOnlyPostgres   = stateFailure{"25006", "cannot execute INSERT in a read-only transaction"}
+	errReadOnly        = errors.New("Error 1290 (HY000): The MySQL server is running with the --read-only option so it")
+	errOnlySuper       = errors.New("Error 1290 (HY000): The MySQL server is running with the --super-read-only option")
+	errReadOnlyMariaDB = errors.New("Error 1290 (HY000): The MariaDB server is running with the --read-only=ON option so")
+	changedPlan        = stateFailure{"0A000", "cached plan must not change result type"}
 )
 
 // pooled is a pool of one connection to the servers.

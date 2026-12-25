@@ -5,6 +5,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- On PostgreSQL, a migration whose first line is `-- orbel:no-transaction` runs out of a transaction, with one statement,
+  such as `CREATE INDEX CONCURRENTLY`. MySQL and SQLite ignore that line.
+- MariaDB, from 11.4, with the `mysql://` of `DATABASE_URL`: the migrations take their lock there, `DATABASE_TIMEOUT`
+  stops a statement, and a row that another transaction changed meanwhile answers `503` with `Retry-After`.
+- `RawRoute.Deadline`: `app.Handle("POST", "/hooks", hook).Deadline()` ends the context of a standard handler 2 seconds
+  before `WRITE_TIMEOUT`, as for the other routes. Without it, nothing changes.
+- `LOG_FORMAT=json` writes each line of the log as a JSON object, with its time in UTC. `text` stays the default.
+- `App.ReplicaDB` gives the replica of `DATABASE_READ_URL`, for the metrics of its pool.
+
+### Changed
+
+- The log has a warning when the replica does not answer as the API starts; the API starts anyway. The text of an error of
+  the replica begins with `the replica of DATABASE_READ_URL: `.
+- On PostgreSQL and MySQL, `database.Migrate` closes the connection that it used, in place of giving it back to the pool.
+
 ## [2.8.0] - 2026-12-25
 
 ### Added

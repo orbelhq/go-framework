@@ -39,6 +39,21 @@ func (a *App) check(ctx context.Context) error {
 	return nil
 }
 
+// warnReplica warns in the log when the replica does not answer as the server starts, which waits for nothing: only the
+// routes that read the replica need it.
+func (a *App) warnReplica(ctx context.Context) {
+	if a.replica == a.db {
+		return
+	}
+
+	pinged, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+
+	if err := a.replica.PingContext(pinged); err != nil && ctx.Err() == nil {
+		a.config.Logger.WarnContext(ctx, "the replica does not answer", "error", loggable(err))
+	}
+}
+
 // readiness is what GET /ready answers: Database is read_only while the database refuses the writes, and left out
 // otherwise. The API stays ready, for its reads, while its writes answer 503.
 type readiness struct {

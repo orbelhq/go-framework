@@ -54,16 +54,21 @@ func (c connector) Connect(ctx context.Context) (driver.Conn, error) {
 
 	conn, err := c.Connector.Connect(ctx)
 	if err != nil {
-		return nil, &unreachableError{err}
+		return nil, c.unreachable(err)
 	}
 
 	for _, statement := range c.setup {
 		if err := setUp(ctx, conn, statement); err != nil {
-			return nil, &unreachableError{errors.Join(err, conn.Close())}
+			return nil, c.unreachable(errors.Join(err, conn.Close()))
 		}
 	}
 
 	return c.marked(ctx, conn, generation)
+}
+
+// unreachable is the error of a connection that could not be opened.
+func (c connector) unreachable(err error) error {
+	return &unreachableError{c.servers.named(err)}
 }
 
 // marked is the connection to a server with its errors marked. One of another driver stays as it is.
@@ -80,7 +85,7 @@ func (c connector) marked(ctx context.Context, conn driver.Conn, generation int6
 
 	at, err := placeOf(ctx, server)
 	if err != nil {
-		return nil, &unreachableError{errors.Join(err, conn.Close())}
+		return nil, c.unreachable(errors.Join(err, conn.Close()))
 	}
 
 	at.connector = c.Connector
