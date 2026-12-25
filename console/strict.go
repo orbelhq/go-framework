@@ -12,8 +12,8 @@ import (
 // strictFindings checks the project against the rules of AGENTS.md that golangci-lint does not have: blocks nested
 // twice at most, 20 lines and 3 parameters at most, no vague name, no linter directive, no generated file, no file
 // that the build leaves out, no main package that ./... leaves out, no package that the build uses outside the
-// packages that the other steps check, and no package out of the folders of a project. Each
-// finding is a line; any fails the step.
+// packages that the other steps check, no package out of the folders of a project, and no table outside the service.
+// Each finding is a line; any fails the step.
 func strictFindings(ctx context.Context) (string, int) {
 	lines, err := strictLines(ctx)
 	if err != nil {
@@ -26,13 +26,14 @@ func strictFindings(ctx context.Context) (string, int) {
 // strictLines are the findings of the strict step, a line each.
 func strictLines(ctx context.Context) ([]string, error) {
 	findings, err := strictlint.CheckDir(".")
+	tables, tablesErr := strictlint.CheckTables(ctx, ".")
 	packages, listErr := listPackages(ctx)
 	files, walkErr := leftOutMains(packages.matched)
 	lines := slices.Concat(files, packages.unchecked, packages.misplaced())
 
-	for _, finding := range findings {
+	for _, finding := range slices.Concat(findings, tables) {
 		lines = append(lines, finding.String())
 	}
 
-	return lines, errors.Join(err, listErr, walkErr)
+	return lines, errors.Join(err, listErr, walkErr, tablesErr)
 }

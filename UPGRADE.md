@@ -25,6 +25,19 @@ Nothing to change in 2.x: this code keeps working until 3.0. Written this way, i
   `database.OnConflict` writes becomes a part of it. Do not implement it in a project; receiving one and calling its
   methods stays as it is.
 
+## From 2.9 to 2.10
+
+The API runs as before; `orbel check` refuses more code. Where it now says no:
+
+- `store.NewTable(app.Storage())` or `app.DB().QueryContext(...)` in `routes.go`, `module.go`, `jobs.go` or `bootstrap/`: move
+  it to the service, or to an adapter of `infrastructure/`, that receives the `*store.Storage`.
+- A handler that holds the `*orbel.App`, or that reads a table by a field or a method of its service: write a method of the
+  service that answers the model.
+- A file of queries, such as `search.go`, that the routes or the handler use: call it from the service. For a query of another
+  domain, call its service.
+- An adapter that `module.go` gives to `http/`, or a port that `http/` calls: write the use case between them.
+- An adapter whose constructor gives another type than its own or its port, such as `any`: give its own type.
+
 ## From 2.7 to 2.8
 
 Code that calls `Raw` on a `*sql.Conn` of PostgreSQL or MySQL, for the `COPY` of pgx for example, asks the connection of
