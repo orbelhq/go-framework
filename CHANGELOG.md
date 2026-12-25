@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-25
+
 ### Added
 
 - On PostgreSQL, a migration whose first line is `-- orbel:no-transaction` runs out of a transaction, with one statement,
@@ -1235,7 +1237,15 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.1.0...2.x
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.9.0...2.x
+[2.9.0]: https://github.com/orbelhq/go-framework/compare/v2.8.0...v2.9.0
+[2.8.0]: https://github.com/orbelhq/go-framework/compare/v2.7.0...v2.8.0
+[2.7.0]: https://github.com/orbelhq/go-framework/compare/v2.6.0...v2.7.0
+[2.6.0]: https://github.com/orbelhq/go-framework/compare/v2.5.0...v2.6.0
+[2.5.0]: https://github.com/orbelhq/go-framework/compare/v2.4.0...v2.5.0
+[2.4.0]: https://github.com/orbelhq/go-framework/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/orbelhq/go-framework/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/orbelhq/go-framework/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/orbelhq/go-framework/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/orbelhq/go-framework/compare/v1.1.0...v2.0.0
 [1.2.0]: https://github.com/orbelhq/go-framework/compare/v1.1.1...v1.2.0
