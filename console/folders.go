@@ -1,7 +1,7 @@
 package console
 
 import (
-	"errors"
+	"cmp"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -11,12 +11,14 @@ import (
 )
 
 // leftOutMains are the lines of the Go files of main packages whose folder ./... does not match, given the folders
-// that it matches: a build still compiles them, as a Dockerfile does, while no step checks them.
+// that it matches: a build still compiles them, as a Dockerfile does, while no step checks them. The walk starts at the
+// path of the folder, as macOS still reads a working folder that was removed, as an empty one.
 func leftOutMains(matched map[string]bool) ([]string, error) {
 	root, err := os.Getwd()
 	walk := folderWalk{root: root, matched: matched, files: token.NewFileSet()}
+	walkErr := fs.WalkDir(os.DirFS(root), ".", walk.visit)
 
-	return walk.found, errors.Join(err, filepath.WalkDir(".", walk.visit))
+	return walk.found, cmp.Or(err, walkErr)
 }
 
 // folderWalk collects the Go files of main packages that a walk of the project finds outside the folders that ./...

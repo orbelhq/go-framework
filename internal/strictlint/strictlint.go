@@ -6,6 +6,7 @@
 package strictlint
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -46,16 +47,11 @@ func CheckFile(files *token.FileSet, file *ast.File) []Finding {
 // names, and refuses the files in other languages that the build compiles. testdata and folders whose name starts
 // with a dot are skipped, as the go command does.
 func CheckDir(root string) ([]Finding, error) {
-	root, err := filepath.Abs(root)
-
-	if err != nil {
-		return nil, err
-	}
-
+	root, rootErr := filepath.Abs(root)
 	dir := &dirWalker{root: root, source: os.DirFS(root), files: token.NewFileSet(), packages: map[string]bool{}}
-	err = fs.WalkDir(dir.source, ".", dir.visit)
+	err := fs.WalkDir(dir.source, ".", dir.visit)
 
-	return dir.findings, err
+	return dir.findings, cmp.Or(rootErr, err)
 }
 
 // skipped tells whether the entry is a folder that the go command ignores: testdata, or one whose name starts with a
