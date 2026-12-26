@@ -5,6 +5,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-26
+
 ### Added
 
 - `DB.InTurn` runs a write that the project makes on `app.DB()` itself after those that came before it, with SQLite.
@@ -1275,7 +1277,8 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.10.0...2.x
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.11.0...2.x
+[2.11.0]: https://github.com/orbelhq/go-framework/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/orbelhq/go-framework/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/orbelhq/go-framework/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/orbelhq/go-framework/compare/v2.8.0...v2.9.0
