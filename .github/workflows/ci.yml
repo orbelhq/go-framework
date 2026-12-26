@@ -49,8 +49,9 @@ jobs:
         with:
           go-version: '1.27'
 
-      - name: Tests and platform
-        run: make test platform
+      # The coverage too: an error that Linux alone gives leaves its lines without a test here.
+      - name: Tests, platform and coverage
+        run: make test platform cover
 
   servers:
     name: Database servers
