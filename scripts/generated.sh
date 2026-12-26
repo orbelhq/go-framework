@@ -9,13 +9,12 @@ trap 'rm -rf "$project"' EXIT
 
 cp -R console/testdata/generated/. "$project"
 cp go.sum "$project"
-{
-	sed 's|^module .*|module shop|' go.mod
-	printf '\nrequire github.com/orbelhq/go-framework/v2 v2.0.0\n'
-	printf '\nreplace github.com/orbelhq/go-framework/v2 => %s\n' "$core"
-} > "$project/go.mod"
+cp go.mod "$project"
 
 cd "$project"
+# go mod edit quotes a path that has a space.
+go mod edit -module=shop -require=github.com/orbelhq/go-framework/v2@v2.0.0 \
+	-replace="github.com/orbelhq/go-framework/v2=$core"
 go run ./cmd/orbel make resource EnterpriseCustomerSite name:string mail:email link:url code:uuid day:date \
 	seen_at:datetime stock:integer price:number live:boolean
 go run ./cmd/orbel make resource Tag name:string

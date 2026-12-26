@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -52,11 +53,12 @@ func TestCheckPassesOnPackagesOfTheStandardLibraryAndTheModuleCache(t *testing.T
 	command("check").through(passing).passes(t, "✓ strict")
 }
 
-// outsideModule is the folder of a module outside the project, example.com/hid, whose package hid has One.
+// outsideModule is the folder of a module outside the project, example.com/hid, whose package hid has One. Its name has
+// a space, as the path of a project may.
 func outsideModule(t *testing.T) string {
 	t.Helper()
 
-	outside := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "a module")
 	file(t, filepath.Join(outside, "go.mod"), "module example.com/hid\n\ngo 1.26.0\n")
 	file(t, filepath.Join(outside, "hid.go"), "package hid\n\n// One is 1.\nconst One = 1\n")
 
@@ -66,7 +68,7 @@ func outsideModule(t *testing.T) string {
 func TestCheckFailsOnAPackageThatTheBuildUsesAndNoStepChecks(t *testing.T) {
 	inProject(t)
 	file(t, "go.mod", "module app\n\ngo 1.26.0\n\nrequire example.com/hid v0.0.0\n\n"+
-		"replace example.com/hid => "+outsideModule(t)+"\n")
+		"replace example.com/hid => "+strconv.Quote(outsideModule(t))+"\n")
 	file(t, "testdata/kept/kept.go", "package kept\n\n// Two is 2.\nconst Two = 2\n")
 	file(t, "main.go", "package main\n\nimport \"example.com/hid\"\n\nfunc main() { println(hid.One) }\n")
 	file(t, "main_test.go", "package main\n\nimport (\n\t\"testing\"\n\n\t\"app/testdata/kept\"\n)\n\n"+
