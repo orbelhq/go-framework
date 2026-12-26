@@ -91,6 +91,17 @@ the path and the key.
 A handler that outlasts its lease still holds its row: another request waits for it on the lock, then reads its answer, or
 gets a `503` when the wait is too long, 5 seconds on SQLite.
 
+## The writes of SQLite
+
+A SQLite file takes one write at a time, and its lock keeps no order: each write that waits asks again now and then, so
+one could wait for seconds behind those that came later. The writes of a `store.Storage` run in the order in which they
+came (`database/turns.go`), a statement alone as a `Transaction` does. Each takes its turn, then its connection
+(`store/turned.go`): the reads find one while writes wait. A query of the project that writes, such as an
+`INSERT ... RETURNING`, takes a turn too. After 5 seconds, a write gets a `503`, with `Retry-After`.
+
+Another process, and a write made on `app.DB()` without its `InTurn`, are not in this order: they meet at the lock of the
+file. PostgreSQL and MySQL lock rows, and have no turns.
+
 ## Packages
 
 The names after ↳ are the modules of the [reference schema](https://github.com/orbelhq/.github/blob/HEAD/docs/architecture/REFERENCE-SCHEMA.md),
@@ -112,7 +123,7 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `domain` | The refusals of a business rule, which know nothing of HTTP: `Refused`, `NotFound`, `Taken` |
 | `problem` | The part of Http that a handler returns: `*problem.Error`: an HTTP status, a type, a title, a detail, extensions and headers |
 | `store` | The module Data, whose name says nothing in Go: `Table[T]`, the typed table of a model in the database, `KeyedTable[T, ID]` when the domain gives the id, a text, with its filters, `SortBy`, pages and `Change`, which applies a rule to the row it holds; transactions, seeds and fake values; `replica.go`, the same storage read in a replica, which refuses the writes |
-| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL, whose dialect MariaDB has too); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, `migrate_alone.go` out of a transaction on PostgreSQL for the file that asks for it, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
+| `database` | Opens `DATABASE_URL`, and the replica of `DATABASE_READ_URL` in sessions that only read, with `database/sql` and gives its `Dialect` (SQLite, PostgreSQL, MySQL, whose dialect MariaDB has too); `connection.go` marks the errors of an outage, `switchover.go` leaves a server that no longer takes the writes, `turns.go` orders the writes of SQLite, `abandoned.go` ends on MySQL the statement of a request that ended; with `OnConflict` for the row that an `INSERT` finds there already, the foreign keys of SQLite on; applies `database/migrations/*.sql` on one connection, each file once when two runs meet, `migrate_alone.go` out of a transaction on PostgreSQL for the file that asks for it, refusing on SQLite a file that leaves more rows without their parent row, and writes the next one |
 | `nullable` | `Value[T]`, a field of an update that a PATCH sets, clears with null or leaves as it is |
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |

@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `DB.InTurn` runs a write that the project makes on `app.DB()` itself after those that came before it, with SQLite.
+
+### Fixed
+
+- With SQLite, the writes run in the order in which they came, and no longer hold a connection while they wait. Under
+  many writes at once, one could wait for more than a second behind those that came later, and the reads waited with them.
+
 ## [2.10.0] - 2026-12-26
 
 ### Changed

@@ -128,7 +128,13 @@ func deleteExpired(ctx context.Context, db *database.DB, table string) error {
 	statement, now := expiredDeletion(db.Dialect, table), time.Now().Unix()
 
 	for {
-		deleted, err := deleteBatch(ctx, db, statement, now)
+		var deleted int64
+
+		err := db.InTurn(ctx, func() (err error) {
+			deleted, err = deleteBatch(ctx, db, statement, now)
+
+			return err
+		})
 		if err != nil || deleted < expiredBatch {
 			return err
 		}

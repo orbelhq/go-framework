@@ -218,7 +218,7 @@ func (a *App) Storage() *store.Storage {
 }
 
 // DB returns the database of the API, for its pool; a query goes through Storage().Connection, which knows the
-// transaction it is in.
+// transaction it is in. With SQLite, a write made here waits for the others with DB().InTurn.
 func (a *App) DB() *database.DB {
 	return a.db
 }
