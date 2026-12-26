@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func shopOf(t *testing.T, files map[string]string) string {
 
 	writeFile(t, filepath.Join(folder, "go.sum"), string(sums))
 	writeFile(t, filepath.Join(folder, "go.mod"), strings.Replace(string(requires), "module "+module, "module shop", 1)+
-		fmt.Sprintf("\nrequire %s v2.0.0\n\nreplace %s => %s\n", module, module, root))
+		fmt.Sprintf("\nrequire %s v2.0.0\n\nreplace %s => %q\n", module, module, root))
 
 	for name, content := range files {
 		writeFile(t, filepath.Join(folder, filepath.FromSlash(name)), content)
@@ -124,11 +125,12 @@ func TestAPackageThatDoesNotCompileIsAFinding(t *testing.T) {
 	}
 }
 
-// rareLibrary is the folder of a library that no list knows, example.com/rare, which reaches a database.
+// rareLibrary is the folder of a library that no list knows, example.com/rare, which reaches a database. Its name has a
+// space, as the path of a project may.
 func rareLibrary(t *testing.T) string {
 	t.Helper()
 
-	folder := t.TempDir()
+	folder := filepath.Join(t.TempDir(), "a library")
 	writeFile(t, filepath.Join(folder, "go.mod"), "module example.com/rare\n\ngo 1.26.0\n")
 	writeFile(t, filepath.Join(folder, "rare.go"),
 		"package rare\n\nimport \"database/sql\"\n\nfunc Count(db any) bool { _, ok := db.(*sql.DB); return ok }\n")
@@ -146,7 +148,7 @@ func TestALibraryThatReachesADatabaseHasNoPlaceBesideTheService(t *testing.T) {
 	})
 	requires, err := fs.ReadFile(os.DirFS(folder), "go.mod")
 	writeFile(t, filepath.Join(folder, "go.mod"), string(requires)+
-		"\nrequire example.com/rare v0.0.0\n\nreplace example.com/rare => "+rareLibrary(t)+"\n")
+		"\nrequire example.com/rare v0.0.0\n\nreplace example.com/rare => "+strconv.Quote(rareLibrary(t))+"\n")
 
 	found := slices.DeleteFunc(tablesOf(t, folder), func(line string) bool { return !strings.Contains(line, "rare") })
 	want := []string{"internal/teams/handler.go:3:8: example.com/rare is refused here: it reaches a database (roles)"}
