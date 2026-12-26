@@ -199,6 +199,12 @@ func writeOnlyDir(t *testing.T) string {
 	return dir
 }
 
+func TestNewMigrationReportsAFileItCannotWrite(t *testing.T) {
+	if _, err := database.NewMigration(t.TempDir(), strings.Repeat("a", 300)); err == nil {
+		t.Error("NewMigration wrote a file whose name is too long for the disk")
+	}
+}
+
 func TestNewMigrationReportsAParentItCannotMake(t *testing.T) {
 	dangling := filepath.Join(t.TempDir(), "database")
 
