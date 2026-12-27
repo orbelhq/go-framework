@@ -147,13 +147,13 @@ func (d *Domain) keep(version int, name string) {
 	}
 }
 
-// refuseSilent refuses a domain without an entry that has handlers, or their layer http: it would answer nobody.
+// refuseSilent refuses a domain without an entry that has handlers, or their layer interfaces: it would answer nobody.
 func refuseSilent(project fs.FS, name string) error {
 	root := path.Join(folder, name)
 
 	return fs.WalkDir(project, root, func(file string, _ fs.DirEntry, err error) error {
 		switch path.Base(file) {
-		case "handler.go", "http":
+		case "handler.go", "interfaces":
 			return cmp.Or(err, fmt.Errorf("%s answers nobody: write func Routes in %s/routes.go, or func Module in "+
 				"%s/module.go", file, root, root))
 		case "testdata":

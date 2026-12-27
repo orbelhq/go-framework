@@ -18,15 +18,15 @@ func importing(name, code string, paths ...string) string {
 // layeredFiles are the files of a domain in layers, by path, each followed by its findings.
 var layeredFiles = map[string][]string{
 	"internal/orders/module.go": {
-		importing("orders", "var all = users.Module", "shop/internal/orders/http", "shop/internal/orders/infrastructure",
-			"shop/internal/users"),
+		importing("orders", "var all = users.Module", "shop/internal/orders/interfaces",
+			"shop/internal/orders/infrastructure", "shop/internal/users"),
 		"9:11: users.Module is the entry of another domain: call its service instead (roles)",
 	},
 	"internal/orders/domain/order.go": {
-		importing("domain", "", "crypto/tls", "math/big", "os", "shop/internal/orders/http", "strings"),
+		importing("domain", "", "crypto/tls", "math/big", "os", "shop/internal/orders/interfaces", "strings"),
 		"4:2: crypto/tls is refused in the domain, which only uses itself and what computes (roles)",
 		"6:2: os is refused in the domain, which only uses itself and what computes (roles)",
-		"7:2: shop/internal/orders/http is refused in the domain, which only uses itself and what computes (roles)",
+		"7:2: shop/internal/orders/interfaces is refused in the domain, which only uses itself and what computes (roles)",
 	},
 	"internal/orders/domain/totals.go": {importing("domain", "", "shop/internal/orders/domain/values")},
 	"internal/orders/domain/values/money.go": {
@@ -46,25 +46,31 @@ var layeredFiles = map[string][]string{
 	},
 	"internal/orders/application/pay.go": {
 		importing("application", "", store, "shop/internal/orders/domain", "shop/internal/orders/infrastructure",
-			"shop/internal/billing/application", "shop/internal/billing/http", "shop/internal/orders/shared"),
+			"shop/internal/billing/application", "shop/internal/billing/interfaces", "shop/internal/orders/shared"),
 		"4:2: github.com/orbelhq/go-framework/v3/store is refused in a use case (roles)",
 		"6:2: shop/internal/orders/infrastructure is refused here: this layer uses domain only (roles)",
-		"8:2: shop/internal/billing/http is refused here: call the service or a use case of that domain (roles)",
+		"8:2: shop/internal/billing/interfaces is refused here: call the service or a use case of that domain (roles)",
 		"9:2: shop/internal/orders/shared is refused here: this layer uses domain only (roles)",
 	},
 	"internal/teams/clients/slack.go": {
 		importing("clients", "", "net/http", "shop/internal/teams"),
 	},
 	"internal/orders/infrastructure/orders.go": {
-		importing("infrastructure", "", store, "shop/internal/orders/http", module+"/cache", module+"/problem", "net/http"),
-		"5:2: shop/internal/orders/http is refused here: this layer uses domain and application only (roles)",
+		importing("infrastructure", "", store, "shop/internal/orders/interfaces", module+"/cache", module+"/problem",
+			"net/http"),
+		"5:2: shop/internal/orders/interfaces is refused here: this layer uses domain and application only (roles)",
 		"7:2: " + module + "/problem is refused in the infrastructure (roles)",
 	},
-	"internal/orders/http/handler.go": {
-		importing("http", "", "database/sql", "shop/internal/orders"),
-		"4:2: database/sql is refused in the layer http (roles)",
+	"internal/orders/interfaces/handler.go": {
+		importing("interfaces", "", "database/sql", "shop/internal/orders"),
+		"4:2: database/sql is refused in the layer interfaces (roles)",
 		"5:2: shop/internal/orders is refused here: this layer uses domain and application only (roles)",
 	},
+	"internal/orders/http/routes.go": {
+		importing("http", ""),
+		"1:9: the folder http of a domain is its layer interfaces: rename it to interfaces (roles)",
+	},
+	"internal/orders/infrastructure/http/client.go": {importing("http", "", "net/http")},
 }
 
 func TestEachLayerOfADomainKeepsItsRole(t *testing.T) {
@@ -77,9 +83,10 @@ const webhooksOnly = ": it takes the Webhooks of a domain only, as Orbel finds i
 func TestTheStartOfTheAPITakesTheWebhooksOfADomainOnly(t *testing.T) {
 	expectRoles(t, map[string][]string{"bootstrap/app.go": {
 		importing("bootstrap", "var all = []any{users.Webhooks, orders.ModuleV2, users.NewService}", store,
-			"shop/internal/orders", "shop/internal/orders/http", "shop/internal/users"),
+			"shop/internal/orders", "shop/internal/orders/interfaces", "shop/internal/users"),
 		"4:2: github.com/orbelhq/go-framework/v3/store is refused in the start of the API (roles)",
-		"6:2: shop/internal/orders/http is refused in the start of the API: Orbel finds the module of the domain (roles)",
+		"6:2: shop/internal/orders/interfaces is refused in the start of the API: Orbel finds the module of the domain " +
+			"(roles)",
 		"10:33: orders.ModuleV2 is refused in the start of the API" + webhooksOnly,
 		"10:50: users.NewService is refused in the start of the API" + webhooksOnly,
 	}})

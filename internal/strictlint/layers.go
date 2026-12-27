@@ -35,14 +35,17 @@ var layerRoles = map[string]role{
 		name: "the infrastructure", packages: []string{orbelPackage},
 		allowed: []string{cachePackage, databasePackage, domainPackage, nullablePackage, storePackage},
 	},
-	"http": {name: "the layer http", packages: refusing(databasePackage)},
+	"interfaces": {name: "the layer interfaces", packages: refusing(databasePackage)},
 }
+
+// formerInterfaces is the folder that the layer interfaces had in version 2.
+const formerInterfaces = "http"
 
 // lowerLayers are the layers that each one may use in its domain.
 var lowerLayers = map[string][]string{
 	"application":    {"domain"},
 	"infrastructure": {"domain", "application"},
-	"http":           {"domain", "application"},
+	"interfaces":     {"domain", "application"},
 }
 
 // purePackages are the packages of the standard library, with those under them, that only compute: they reach neither
@@ -82,7 +85,7 @@ func (w *walker) checkLayers(at place, file *ast.File) {
 // uses tells whether a file may import the place.
 func (at place) uses(to place) bool {
 	if at.domain != to.domain {
-		return to.layer != "http" && to.layer != "infrastructure"
+		return to.layer != "interfaces" && to.layer != "infrastructure"
 	}
 
 	lower, isLayer := lowerLayers[at.layer]

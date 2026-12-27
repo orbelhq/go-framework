@@ -27,7 +27,7 @@ var (
 		"routes.go": hands, "jobs.go": hands, "module.go": hands,
 		"handler.go": closed, "params.go": closed, "response.go": closed, "service.go": opens,
 	}
-	layerReaches = map[string]reach{"domain": closed, "application": closed, "http": closed, "infrastructure": opens}
+	layerReaches = map[string]reach{"domain": closed, "application": closed, "interfaces": closed, "infrastructure": opens}
 )
 
 // filePlace is a file of the project: its domain and its layer, or neither, and what it may do with the tables.
@@ -158,5 +158,5 @@ func (l listedPackage) reachesDatabase() bool {
 
 // answers tells whether the file answers the requests.
 func (f filePlace) answers() bool {
-	return f.layer == "http" || f.layer == "" && f.reach != opens && f.name != "module.go"
+	return f.layer == "interfaces" || f.layer == "" && f.reach != opens && f.name != "module.go"
 }

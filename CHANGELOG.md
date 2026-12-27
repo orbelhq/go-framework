@@ -14,6 +14,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Breaking:** the layer of a domain that faces the client is `interfaces`, no longer `http`. `orbel check` refuses the
+  former folder. See [UPGRADE.md](UPGRADE.md#the-layer-interfaces).
 - **Breaking:** Orbel finds the domains in `internal/`: `bootstrap/routes.go` is gone. `go generate ./...` and the commands
   that add a domain write `bootstrap/domains_gen.go`, which holds the function `API`; `bootstrap/app.go` has a function
   `configure` for what the project adds. See [UPGRADE.md](UPGRADE.md#the-domains).

@@ -165,16 +165,16 @@ func (c contractCase) expect(t *testing.T, app *orbel.App) {
 
 // shop are files of a project, whose domains are order-lines and users.
 var shop = map[string]string{
-	"internal/users/routes.go":          "package users\n\nfunc Routes() {}\n\nfunc RoutesV10() {}\n",
-	"internal/users/module.go":          "package users\n\nfunc ModuleV2() {}\n\nfunc RoutesV2() {}\n",
-	"internal/users/routes_test.go":     "package users_test\n\nfunc RoutesV3() {}\n",
-	"internal/users/more.go":            "package users\n\nfunc (User) Routes() {}\n\nvar RoutesV4 = 1\n",
-	"internal/order-lines/routes.go":    "package orderlines\n\nfunc Routes() {}\n",
-	"internal/notes/testdata/http/a.go": "package http\n",
-	"internal/_draft/routes.go":         "package draft\n\nfunc Routes() {}\n",
-	"internal/payments/handler.go":      "package payments\n\nfunc Webhooks() {}\n",
-	"internal/testdata/tags/file.txt":   "",
-	"internal/notes.txt":                "",
+	"internal/users/routes.go":                "package users\n\nfunc Routes() {}\n\nfunc RoutesV10() {}\n",
+	"internal/users/module.go":                "package users\n\nfunc ModuleV2() {}\n\nfunc RoutesV2() {}\n",
+	"internal/users/routes_test.go":           "package users_test\n\nfunc RoutesV3() {}\n",
+	"internal/users/more.go":                  "package users\n\nfunc (User) Routes() {}\n\nvar RoutesV4 = 1\n",
+	"internal/order-lines/routes.go":          "package orderlines\n\nfunc Routes() {}\n",
+	"internal/notes/testdata/interfaces/a.go": "package interfaces\n",
+	"internal/_draft/routes.go":               "package draft\n\nfunc Routes() {}\n",
+	"internal/payments/handler.go":            "package payments\n\nfunc Webhooks() {}\n",
+	"internal/testdata/tags/file.txt":         "",
+	"internal/notes.txt":                      "",
 }
 
 // ofShop is the end of the file of shop, with a domain that a command adds.
@@ -247,8 +247,8 @@ func TestAProjectIsStaleWhenItsFileHoldsOtherDomains(t *testing.T) {
 // wrongFiles are files that a project cannot have, by a part of the reason.
 var wrongFiles = map[string]map[string]string{
 	"routes.go:1:9": {"internal/users/routes.go": "package\n"},
-	"internal/users/http answers nobody: write func Routes in internal/users/routes.go": {
-		"internal/users/http/routes.go": "package http\n",
+	"internal/users/interfaces answers nobody: write func Routes in internal/users/routes.go": {
+		"internal/users/interfaces/routes.go": "package interfaces\n",
 	},
 	"users.RoutesV1 has no version: write RoutesV2, or Routes for the first one": {
 		"internal/users/routes.go": "package users\n\nfunc RoutesV1() {}\n",

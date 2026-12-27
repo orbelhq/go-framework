@@ -40,6 +40,17 @@ func configure(app *orbel.App) {
 - `app.Version(1, routes)` stays, for a test that has no folder of domains.
 - `orbeltest.New` fails while `bootstrap/domains_gen.go` is not up to date, as `orbel check` does.
 
+### The layer interfaces
+
+In a domain in layers, the folder `http` is now `interfaces`, the name that it has in every language. A flat domain changes
+nothing, nor do the paths of the API.
+
+1. Rename each folder `internal/<domain>/http` to `internal/<domain>/interfaces`, and its package to `interfaces`.
+2. Change its import and its name in the `module.go` of the domain.
+
+`orbel check` refuses a folder `http` of a domain, whose files would leave the rules of the layers. Inside a layer, such
+as `infrastructure/http` for the client of another API, the name is free.
+
 ### The dialect
 
 The upsert is a method of the dialect: `database.OnConflict(dialect, "id", "count = ?")` is written

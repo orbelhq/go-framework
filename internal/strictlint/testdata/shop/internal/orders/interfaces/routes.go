@@ -1,5 +1,5 @@
-// Package http answers the routes of the orders.
-package http
+// Package interfaces answers the routes of the orders.
+package interfaces
 
 import (
 	orbel "github.com/orbelhq/go-framework/v3"

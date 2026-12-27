@@ -130,6 +130,7 @@ func (w *walker) checkDomainFile(file *ast.File, at place, name string) {
 		return
 	}
 
+	w.checkFolder(at, file)
 	w.checkDotImports(file)
 
 	kept := roleOf(at, name)
@@ -143,10 +144,17 @@ func (w *walker) checkDomainFile(file *ast.File, at place, name string) {
 	}
 }
 
+// checkFolder reports the former folder of the layer interfaces, which no rule of the layers reads.
+func (w *walker) checkFolder(at place, file *ast.File) {
+	if at.layer == formerInterfaces {
+		w.report(file.Name, "roles", "the folder http of a domain is its layer interfaces: rename it to interfaces")
+	}
+}
+
 // The files and the layers whose values answer every request.
 var (
 	sharedFiles  = []string{"handler.go", "service.go"}
-	sharedLayers = []string{"application", "http"}
+	sharedLayers = []string{"application", "interfaces"}
 )
 
 // checkImports reports each package that the role refuses.
