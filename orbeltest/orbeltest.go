@@ -25,6 +25,7 @@ import (
 
 	orbel "github.com/orbelhq/go-framework/v3"
 	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/internal/domains"
 )
 
 // Client sends requests to the API of one test.
@@ -33,11 +34,14 @@ type Client struct {
 	app *orbel.App
 }
 
-// New builds the API of the declaration for the test, with the configuration of Config after the changes:
+// New builds the API of the declaration for the test, with the configuration of Config after the changes. It fails the
+// test when bootstrap/domains_gen.go does not hold the domains of internal/:
 //
 //	api := orbeltest.New(t, bootstrap.API, func(cfg *orbel.Config) { cfg.SessionCookie = true })
 func New(tb testing.TB, declare func(app *orbel.App), changes ...func(cfg *orbel.Config)) *Client {
 	tb.Helper()
+
+	checkDomains(tb)
 
 	cfg := Config(tb)
 	for _, change := range changes {
@@ -52,6 +56,20 @@ func New(tb testing.TB, declare func(app *orbel.App), changes ...func(cfg *orbel
 	tb.Cleanup(func() { _ = app.Close() })
 
 	return &Client{tb: tb, app: app}
+}
+
+// checkDomains fails the test of a project that would serve other domains than the folders of internal/.
+func checkDomains(tb testing.TB) {
+	tb.Helper()
+
+	isStale, err := domains.IsStale(os.DirFS(projectFolder()))
+	if err != nil {
+		tb.Fatalf("cannot serve the domains of the project: %v", err)
+	}
+
+	if isStale {
+		tb.Fatalf("%s is not up to date with the folders of internal/: run go generate ./...", domains.File)
+	}
 }
 
 // App is the API the client sends its requests to, to reach its storage, its cache or its sessions in a test.

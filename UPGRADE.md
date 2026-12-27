@@ -7,6 +7,39 @@ Patch releases never need one.
 
 The module is `github.com/orbelhq/go-framework/v3`: change the path in `go.mod` and in every import.
 
+### The domains
+
+Orbel finds the domains itself: a folder of `internal/` with a function `Module`, or else `Routes`, is served.
+
+1. Delete `bootstrap/routes.go`.
+2. In `bootstrap/app.go`, rename the function `API` to `configure`, and delete its call of `routes(app)`.
+3. Add the line `//go:generate go run github.com/orbelhq/go-framework/v3/cmd/domains ..` above `configure`.
+4. Run `go generate ./...`: it writes `bootstrap/domains_gen.go`, which holds `API`. Commit it, and run the command again
+   when you write a domain or an entry by hand; the `orbel make` commands do it for you.
+
+```go
+// 2.x, bootstrap/routes.go
+func routes(app *orbel.App) {
+	app.Version(1, users.Routes(app), orders.Module(app))
+	app.Version(2, users.RoutesV2(app), orders.Module(app))
+	app.Routes(payments.Routes(app))
+}
+
+// 3.0, bootstrap/app.go
+func configure(app *orbel.App) {
+	app.Versions(2)
+	app.Routes(payments.Webhooks(app))
+}
+```
+
+- `app.Versions(2)` opens versions 1 and 2, before any line that names one, such as `app.Deprecate(1, ...)`. A project with
+  version 1 alone writes it only before such a line.
+- In version 2, a domain answers with its `RoutesV2` or its `ModuleV2`, or else as in version 1. One that must leave
+  version 2 has a `RoutesV2` that returns `nil`.
+- Rename the function of the routes without a version to `Webhooks`: `Routes` is served under each version.
+- `app.Version(1, routes)` stays, for a test that has no folder of domains.
+- `orbeltest.New` fails while `bootstrap/domains_gen.go` is not up to date, as `orbel check` does.
+
 ### The dialect
 
 The upsert is a method of the dialect: `database.OnConflict(dialect, "id", "count = ?")` is written

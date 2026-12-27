@@ -83,7 +83,9 @@ says where each one keeps each concept.
   model. `make resource` writes this layout, and `internal/strictlint` holds each file to its role: only the service
   uses the storage, only the handler HTTP, and another domain goes through the service. A rich domain may be written in
   the layers `domain`, which is pure, `application`, `infrastructure` and `http`, bound by its `module.go`.
-  `bootstrap/app.go` holds what every domain shares, and `bootstrap/routes.go` lists the domains.
+  `bootstrap/app.go` holds what the project adds to Orbel, and `bootstrap/domains_gen.go` its domains: `internal/domains`
+  writes it from the folders of `internal/`, on the cases of `internal/domains/testdata/domains.json`, which are those
+  of every language ([contract](https://github.com/orbelhq/.github/blob/main/contract/domains.json)).
 - Export only what a project uses; the rest goes under `internal/`. An exported name changes in a major version only
   ([RELEASES.md](RELEASES.md)); a change that breaks code is listed in [UPGRADE.md](UPGRADE.md).
 

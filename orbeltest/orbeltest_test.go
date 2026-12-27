@@ -104,6 +104,33 @@ func TestConfigFailsTheTestOnAMigrationThatFails(t *testing.T) {
 	})
 }
 
+func TestNewFailsTheTestOfAProjectThatServesOtherDomains(t *testing.T) {
+	project(t, "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+
+	if err := os.WriteFile("routes.go", []byte("package users\n\nfunc Routes() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	failsWith(t, "bootstrap/domains_gen.go is not up to date with the folders of internal/: run go generate ./...",
+		func(tb testing.TB) {
+			tb.Helper()
+			orbeltest.New(tb, empty)
+		})
+}
+
+func TestNewFailsTheTestOfAProjectWithADomainThatAnswersNobody(t *testing.T) {
+	project(t, "CREATE TABLE users (id INTEGER PRIMARY KEY);")
+
+	if err := os.WriteFile("handler.go", []byte("package users\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	failsWith(t, "cannot serve the domains of the project: internal/users/handler.go answers nobody", func(tb testing.TB) {
+		tb.Helper()
+		orbeltest.New(tb, empty)
+	})
+}
+
 func TestConfigTakesNothingOfTheEnvironmentAndNewChangesIt(t *testing.T) {
 	t.Setenv("APP_DEBUG", "true")
 	t.Setenv("APP_NAME", "Library")

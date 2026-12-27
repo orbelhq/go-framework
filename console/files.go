@@ -7,7 +7,6 @@ import (
 	"go/format"
 	"path"
 	"slices"
-	"strings"
 )
 
 // formatted are the files with their code as gofmt writes it.
@@ -60,22 +59,4 @@ func (p project) present(files ...string) string {
 	}
 
 	return files[i]
-}
-
-// module is the path of the Go module of the project, read from its go.mod.
-func (p project) module() (string, error) {
-	content, err := p.root.ReadFile("go.mod")
-	if err != nil {
-		return "", err
-	}
-
-	for line := range strings.Lines(string(content)) {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
-			name, _, _ = strings.Cut(name, "//")
-
-			return strings.Trim(strings.TrimSpace(name), `"`), nil
-		}
-	}
-
-	return "", errors.New("go.mod names no module")
 }

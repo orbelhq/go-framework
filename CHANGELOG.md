@@ -5,8 +5,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `app.Versions(2)` opens the versions of the API, 1 alone without it. A domain answers in version 2 with its `RoutesV2` or
+  `ModuleV2`, or else as in version 1. `orbel routes` names the entries whose version is not open, `pending` in its JSON.
+- `orbel check` and `orbeltest.New` refuse a `bootstrap/domains_gen.go` that is not up to date, a domain whose handler
+  nothing serves, and an entry without a version, such as `RoutesV1`.
+
 ### Changed
 
+- **Breaking:** Orbel finds the domains in `internal/`: `bootstrap/routes.go` is gone. `go generate ./...` and the commands
+  that add a domain write `bootstrap/domains_gen.go`, which holds the function `API`; `bootstrap/app.go` has a function
+  `configure` for what the project adds. See [UPGRADE.md](UPGRADE.md#the-domains).
+- **Breaking:** `orbel version new` writes `app.Versions(2)` in `bootstrap/app.go`, in place of a copy of the domains, and
+  `orbel make resource` serves its domain from version 1.
+- **Breaking:** in `bootstrap/`, `orbel check` refuses the `Routes` and the `Module` of a domain, which would answer twice. The
+  routes of a domain without a version are given by its function `Webhooks`.
 - **Breaking:** the module is `github.com/orbelhq/go-framework/v3`.
 - **Breaking:** `database.OnConflict(dialect, "id", ...)` is `dialect.OnConflict("id", ...)`.
 - **Breaking:** only the dialects of the core implement `database.Dialect`, so that a new method breaks no project.

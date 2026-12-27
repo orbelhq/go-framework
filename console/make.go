@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/orbelhq/go-framework/v3/database"
+	"github.com/orbelhq/go-framework/v3/internal/domains"
 )
 
 // changed is the result of a command that changes the code of the project: the files that it wrote, and what to do
@@ -21,7 +23,7 @@ func (c changed) text() string {
 	text := make([]string, 0, len(c.Files)+1)
 
 	for _, file := range c.Files {
-		if file == apiFile || file == appFile {
+		if file == domains.File || file == appFile {
 			text = append(text, "Updated: "+file)
 		} else {
 			text = append(text, "Created: "+file)
@@ -46,37 +48,36 @@ func runMakeResource(_ context.Context, c *cli) (result, error) {
 		return nil, usage("%v. Usage: orbel make resource Product name:string price:number", err)
 	}
 
-	api, err := c.project.readRoutes()
+	created, updated, err := c.makeResource(resource{names: names, Fields: fields, Version: 1})
 	if err != nil {
 		return nil, err
 	}
 
-	created, err := c.makeResource(resource{names: names, Fields: fields, Version: max(1, api.lastVersion())})
-	if err != nil {
-		return nil, err
-	}
-
-	return changed{Files: append(created, apiFile), Next: migrateNext}, nil
+	return changed{Files: append(created, updated...), Next: migrateNext}, nil
 }
 
-// makeResource writes the domain of a resource, its test and its routes in its version, once the code of each is known,
-// then its migration. It returns the files it created.
-func (c *cli) makeResource(wanted resource) ([]string, error) {
+// makeResource writes the domain of a resource, its test and the file of the domains, once the code of each is known,
+// then its migration. It returns the files it created, and those of bootstrap/ that it updated.
+func (c *cli) makeResource(wanted resource) (created, updated []string, err error) {
 	files, err := c.project.plan(wanted)
 	dialect, dialectErr := projectDialect()
 
 	if err := cmp.Or(err, dialectErr); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := c.project.write(files); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	migration, err := database.WriteMigration(migrations, "create_"+wanted.Table, wanted.migration(dialect))
-	created := append(wanted.paths(), migration)
+	created = wanted.paths()
 
-	return created, err
+	for _, served := range files[len(created):] {
+		updated = append(updated, served.file)
+	}
+
+	return append(created, migration), updated, err
 }
 
 // projectDialect is the dialect of the database of the project.
@@ -89,27 +90,44 @@ func projectDialect() (database.Dialect, error) {
 	return database.DialectOf(url)
 }
 
-// plan is the code of the files of a resource that the project does not have, then of the file of its routes.
+// plan is the code of the files of a resource that the project does not have, then of the ones of bootstrap/ that serve
+// it.
 func (p project) plan(wanted resource) ([]change, error) {
 	if present := p.present(wanted.folder(), wanted.testFile()); present != "" {
 		return nil, fmt.Errorf("%s exists already: nothing was written", present)
 	}
 
-	module, err := p.module()
-	if err != nil {
-		return nil, err
-	}
-
+	module, moduleErr := domains.ModulePath(p.root.FS())
 	wanted.Module = module
+	files, filesErr := wanted.files()
+	opening, openErr := p.opening(wanted.Version)
+	served, servedErr := p.generated(domains.Domain{
+		Folder: wanted.Package, Package: wanted.Package, Entries: map[int]string{wanted.Version: wanted.Entry()},
+	})
 
-	api, err := p.registered(wanted)
+	return slices.Concat(files, opening, []change{served}), cmp.Or(moduleErr, filesErr, openErr, servedErr)
+}
+
+// opening is bootstrap/app.go once it opens the version, nothing when it does already.
+func (p project) opening(version int) ([]change, error) {
+	if version == 1 {
+		return nil, nil
+	}
+
+	app, err := p.readApp()
 	if err != nil {
 		return nil, err
 	}
 
-	files, err := wanted.files()
+	last, err := app.lastVersion()
+	if err != nil || version <= last {
+		return nil, err
+	}
 
-	return append(files, api), err
+	openErr := app.openVersions(version)
+	edited, err := app.change()
+
+	return []change{edited}, cmp.Or(openErr, err)
 }
 
 // madeAPI is the result of orbel make api: what it changed, the domains that were there already, and the paths that no
@@ -119,6 +137,8 @@ type madeAPI struct {
 
 	Skipped []string  `json:"skipped"`
 	Refused []refused `json:"refused"`
+	// updated are the files of bootstrap/ that serve the new domains, each as often as it was written.
+	updated []string
 }
 
 func (m madeAPI) text() string {
@@ -164,7 +184,7 @@ func (c *cli) makeOne(made *madeAPI, wanted resource) {
 		return
 	}
 
-	created, err := c.makeResource(wanted)
+	created, updated, err := c.makeResource(wanted)
 	if err != nil {
 		path := fmt.Sprintf("/v%d/%s", wanted.Version, wanted.Path)
 		made.Refused = append(made.Refused, refused{Path: path, Reason: err.Error()})
@@ -173,6 +193,7 @@ func (c *cli) makeOne(made *madeAPI, wanted resource) {
 	}
 
 	made.Files = append(made.Files, created...)
+	made.updated = append(made.updated, updated...)
 }
 
 // outcome is the result of orbel make api, which fails when a path was refused, or when the document has none.
@@ -182,7 +203,8 @@ func (m madeAPI) outcome(file string) (result, error) {
 	}
 
 	if len(m.Files) > 0 {
-		m.Files, m.Next = append(m.Files, apiFile), migrateNext
+		slices.Sort(m.updated)
+		m.Files, m.Next = append(m.Files, slices.Compact(m.updated)...), migrateNext
 	}
 
 	if len(m.Refused) > 0 {

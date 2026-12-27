@@ -124,23 +124,24 @@ var bootstrapPath = regexp.MustCompile(`(?:^|/)bootstrap(?:/middleware)?$`)
 // bootstrap is the role of the files that start the API.
 var bootstrap = role{name: "the start of the API", packages: refusing(databasePackage, storePackage)}
 
-// checkBootstrap reports what the start of the API uses of a domain beside its routes or its module.
+// checkBootstrap reports what the start of the API uses of a domain beside its routes without a
+// version.
 func (w *walker) checkBootstrap(file *ast.File) {
 	w.checkImports(bootstrap, file)
 	w.checkDotImports(file)
 
 	for _, spec := range file.Imports {
 		if placeOf(pathOf(spec)).layer != "" {
-			w.report(spec, "roles", pathOf(spec)+" is refused in "+bootstrap.name+": list the module of the domain")
+			w.report(spec, "roles", pathOf(spec)+" is refused in "+bootstrap.name+": Orbel finds the module of the domain")
 		}
 	}
 
 	w.checkSelectors(file, func(name string) string {
-		if name = unversioned(name); name == "Routes" || name == "Module" {
+		if name == "Webhooks" {
 			return ""
 		}
 
-		return "refused in " + bootstrap.name + ": list the routes or the module"
+		return "refused in " + bootstrap.name + ": it takes the Webhooks of a domain only, as Orbel finds its routes"
 	})
 }
 

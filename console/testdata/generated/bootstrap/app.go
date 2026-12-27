@@ -1,4 +1,5 @@
-// Package bootstrap declares the API: what every domain shares in app.go, and the domains of each version in routes.go.
+// Package bootstrap declares the API: what the project adds to it in app.go, and its domains in domains_gen.go, which
+// go generate writes.
 package bootstrap
 
 import (
@@ -6,7 +7,9 @@ import (
 	_ "modernc.org/sqlite" // the driver of sqlite:
 )
 
-// API declares the API.
-func API(app *orbel.App) {
-	routes(app)
+//go:generate go run github.com/orbelhq/go-framework/v3/cmd/domains ..
+
+// configure opens the versions of the API.
+func configure(app *orbel.App) {
+	app.Versions(1)
 }

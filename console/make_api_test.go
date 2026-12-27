@@ -44,7 +44,7 @@ func withField(schema string) string {
 func TestMakeAPIWritesTheRulesOfADocument(t *testing.T) {
 	inShop(t, one)
 	file(t, "openapi.json", document(map[string]string{"/v1/products": `{"$ref": "#/components/schemas/Product"}`}))
-	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: bootstrap/routes.go\n")
+	command("make api").passes(t, "Created: internal/products/routes.go\n", "Updated: bootstrap/domains_gen.go\n")
 	holds(t, "internal/products/params.go", "import (\n\t\"time\"\n\n\t\"github.com/orbelhq/go-framework/v3/nullable\"\n)",
 		"Name   string                    `json:\"name\" validate:\"required,min=5,max=80\"`",
 		"Price  *float64                  `json:\"price,omitzero\" validate:\"min=2\"`",
@@ -77,9 +77,9 @@ func TestMakeAPIRoutesEachDomainByItsVersion(t *testing.T) {
 		"/v1/tags": withField(`{"type": "string"}`), "/v2/product-lines": withField(`{"type": "string"}`),
 		"/v1/tags/{id}": "{}", "/tags": "{}",
 	}))
-	command("make api openapi.json").passes(t)
-	holds(t, "bootstrap/routes.go",
-		"\tapp.Version(1, orders.Routes(app),\n\t\ttags.Routes(app))\n\tapp.Version(2, productlines.Routes(app))\n")
+	command("make api openapi.json").passes(t, "\nUpdated: bootstrap/app.go\nUpdated: bootstrap/domains_gen.go\n")
+	holds(t, "bootstrap/domains_gen.go", "{2: productlines.RoutesV2}", "{1: tags.Routes}")
+	holds(t, "bootstrap/app.go", "{\n\tapp.Versions(2)\n\n\tapp.Seeds()\n}")
 	command("make api --json").passes(t, `^{"files":[],"next":"",`+
 		`"skipped":["internal/tags","internal/productlines"],"refused":[]}`+"\n$")
 	command("make api").passes(t, "^Already there: internal/tags\nAlready there: internal/productlines\n$")
@@ -179,11 +179,31 @@ func TestMakeAPIWritesNoCodeFromTheDocument(t *testing.T) {
 	}
 }
 
-func TestMakeAPIReportsAProjectWithoutRoutes(t *testing.T) {
-	emptyFolder(t)
-	file(t, "go.mod", "module shop\n")
-	file(t, "openapi.json", document(map[string]string{"/v1/tags": withField(`{"type": "string"}`)}))
-	command("make api").rejects(t, "Not written: /v1/tags: openat bootstrap/routes.go")
+func TestMakeAPIWritesNoDomainWhoseVersionItCannotOpen(t *testing.T) {
+	inShop(t, "")
+	file(t, "openapi.json", document(map[string]string{"/v3/tags": withField(`{"type": "string"}`)}))
+
+	for body, want := range map[string]string{
+		"\tapp.Versions(last)\n": "app.Versions(last) of bootstrap/app.go takes a number",
+		"\tbroken(\n":            "bootstrap/app.go:",
+	} {
+		file(t, "bootstrap/app.go", appFile(body))
+		command("make api").rejects(t, "Not written: /v3/tags: "+want)
+	}
+
+	file(t, "bootstrap/app.go", "package bootstrap\n")
+	command("make api").rejects(t, "bootstrap/app.go has no func configure(app *orbel.App)")
+
+	if _, err := os.Stat("internal"); err == nil {
+		t.Error("make api wrote a domain that no version serves")
+	}
+}
+
+func TestMakeAPIKeepsTheVersionsThatAreOpen(t *testing.T) {
+	inShop(t, "\tapp.Versions(3)\n")
+	file(t, "openapi.json", document(map[string]string{"/v2/tags": withField(`{"type": "string"}`)}))
+	command("make api").passes(t)
+	holds(t, "bootstrap/app.go", "\tapp.Versions(3)\n")
 }
 
 func TestTheTestOfAFieldWithOneValueExpectsNoChange(t *testing.T) {

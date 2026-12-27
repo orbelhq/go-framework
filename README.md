@@ -72,20 +72,24 @@ with every failing field, and an unknown id answers `404`, all as RFC 9457 probl
 `ETag`: sent back in `If-Match` on a `PATCH` or a `DELETE` whose route says `.Precondition()`, it answers `412` when
 someone changed the resource in between, so that no client overwrites a change it has not seen.
 
-`bootstrap/app.go` declares what every domain shares, such as the limit of each client and the seeds of the database, and
-`bootstrap/routes.go` lists the domains of each version:
+Orbel finds the domains itself: each folder of `internal/` whose `routes.go` has a `Routes` answers under `/v1`. The
+`orbel make` commands and `go generate ./...` write their list in `bootstrap/domains_gen.go`, and `bootstrap/app.go`
+holds what the project adds, such as the limit of each client and a second version:
 
 ```go
-func routes(app *orbel.App) {
-	app.Version(1, users.Routes(app))
+func configure(app *orbel.App) {
+	app.Versions(2)
+	app.Use(app.Throttle(60, time.Minute))
 }
 ```
+
+In version 2, a domain answers with its `RoutesV2`, or as in version 1 when it has none.
 
 ## Features
 
 | Feature | What you get |
 | --- | --- |
-| [Routing](https://orbelhq.com/go/2.x/routing) and [versions](https://orbelhq.com/go/2.x/versioning) | One line per domain in each version, groups with their guards, and deprecated versions |
+| [Routing](https://orbelhq.com/go/2.x/routing) and [versions](https://orbelhq.com/go/2.x/versioning) | Domains found in `internal/`, versions that repeat no code, groups with their guards, and deprecated versions |
 | [Validation](https://orbelhq.com/go/2.x/validation) | Rules in the `validate` tags of the input, [uploaded files](https://orbelhq.com/go/2.x/uploads) included |
 | [Database](https://orbelhq.com/go/2.x/database) | SQLite to start, PostgreSQL, MySQL or MariaDB with `DATABASE_URL`, with the same code; reads in a replica for a project that sets `DATABASE_READ_URL` |
 | [Requests sent twice](https://orbelhq.com/go/2.x/idempotency) | `.Idempotent()`, experimental: one write per `Idempotency-Key`, whose answer is kept in the same transaction |

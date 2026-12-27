@@ -22,5 +22,8 @@ go run ./cmd/orbel make api openapi.json
 go run ./cmd/orbel make seed enterprise_customer_sites
 go run ./cmd/orbel make seed tags
 go run ./cmd/orbel db seed
+# A domain that is gone breaks the project, and go generate writes its file again.
+rm -r internal/orders tests/feature/orders bootstrap/domains_gen.go
+go generate ./...
 golangci-lint run --config=/dev/stdin < "$core/console/golangci.yml"
 go test ./...

@@ -30,9 +30,9 @@ type version struct {
 	link string
 }
 
-// Version mounts the routes of version n under /v{n}, with one line per domain:
+// Version mounts routes in version n, under /v{n}, for an API that has no folder of domains, such as that of a test:
 //
-//	app.Version(1, users.Routes(app), products.Routes(app))
+//	app.Version(1, orbel.Routes{orbel.Get("/ping", ping)})
 func (a *App) Version(n int, domains ...Routes) {
 	a.mustDeclare("Version")
 
@@ -41,12 +41,18 @@ func (a *App) Version(n int, domains ...Routes) {
 	}
 
 	a.versions[n] = &version{}
-	a.mount(scope{version: n, prefix: "/v" + strconv.Itoa(n)}, domains)
+	a.mount(versioned(n), domains)
+}
+
+// versioned is the place of the routes of version n: under /v{n}.
+func versioned(n int) scope {
+	return scope{version: n, prefix: "/v" + strconv.Itoa(n)}
 }
 
 // Routes mounts routes without a version, at the path that they give: a webhook, whose address another service holds.
+// The function that gives them is not named Routes, which is the entry that Domains serves in each version.
 //
-//	app.Routes(webhooks.Routes(app)) // POST /webhooks/stripe
+//	app.Routes(payments.Webhooks(app)) // POST /webhooks/stripe
 func (a *App) Routes(domains ...Routes) {
 	a.mustDeclare("Routes")
 	a.mount(scope{}, domains)
@@ -124,7 +130,7 @@ func (a *App) Deprecate(n int, since, sunset time.Time) {
 
 	declared := a.versions[n]
 	if declared == nil {
-		a.refuse("the version %d is deprecated before it is declared", n)
+		a.refuse("the version %d is not open: call app.Versions(%d) before what names it", n, n)
 
 		return
 	}

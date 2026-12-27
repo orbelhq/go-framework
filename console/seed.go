@@ -2,23 +2,19 @@ package console
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/orbelhq/go-framework/v3/internal/domains"
 	"github.com/orbelhq/go-framework/v3/internal/noun"
 	"github.com/orbelhq/go-framework/v3/internal/strictlint"
 )
 
-const (
-	// appFile declares what every domain shares, and the seeds.
-	appFile = "bootstrap/app.go"
-	// seeds is the folder of the seeds of a project, which is their package.
-	seeds = "database/seeds"
-)
+// seeds is the folder of the seeds of a project, which is their package.
+const seeds = "database/seeds"
 
 // seeded is the result of orbel db seed: the rows of each table.
 type seeded struct {
@@ -91,7 +87,7 @@ func (p project) planSeed(wanted seed) ([]change, error) {
 		return nil, fmt.Errorf("%s exists already: nothing was written", present)
 	}
 
-	module, err := p.module()
+	module, err := domains.ModulePath(p.root.FS())
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +99,7 @@ func (p project) planSeed(wanted seed) ([]change, error) {
 
 // seeded is bootstrap/app.go with one more seed.
 func (p project) seeded(module, function string) (change, error) {
-	source, err := p.readGo(appFile)
+	source, err := p.readApp()
 	if err != nil {
 		return change{}, err
 	}
@@ -117,18 +113,11 @@ func (p project) seeded(module, function string) (change, error) {
 	return source.change()
 }
 
-// addSeed adds a seed at the end of app.Seeds(seeds.Users), or that call itself, first in the function API.
+// addSeed adds a seed at the end of app.Seeds(seeds.Users), or that call itself, first in the function configure.
 func (s *goSource) addSeed(function string) error {
 	if calls := s.appCalls("Seeds", 0); len(calls) > 0 {
 		return s.addArgument(calls[len(calls)-1], function)
 	}
 
-	declared := s.function("API")
-	if declared == nil {
-		return errors.New(appFile + " has no func API(app *orbel.App)")
-	}
-
-	s.insert(declared.Body.Lbrace+1, "\n\tapp.Seeds("+function+")\n")
-
-	return nil
+	return s.addFirst("app.Seeds(" + function + ")")
 }
