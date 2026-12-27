@@ -3,8 +3,8 @@
 ## Start
 
 `orbel.New(cfg, bootstrap.API)` opens the database, then calls the declaration of the project, which gives the `App` its
-middlewares (`Use`), the problems of its pure domains (`Problems`), its versions (`Version`), its seeds (`Seeds`) and its
-deprecated versions (`Deprecate`, `DeprecationLink`). `New` then
+middlewares (`Use`), the problems of its pure domains (`Problems`), its versions (`Versions`), its seeds (`Seeds`), its
+deprecated versions (`Deprecate`, `DeprecationLink`), then its domains (`Domains`, domains.go). `New` then
 compiles the routes once: the input of each handler into its fields and rules, its output into a status and a schema, its
 path into the tree, its middlewares into one handler. It returns every mistake of the declaration in one error, so that a
 wrong route stops the start and never answers a request.
@@ -13,8 +13,9 @@ wrong route stops the start and never answers a request.
 handler inside the middlewares. `New` makes it once the declaration ended, and no request changes it.
 
 A route is a value: `orbel.Get("/users/{id:int}", handler.Show)` holds the types of its handler, and
-`app.Version(1, users.Routes(app))` mounts the routes of each domain under `/v1`, and
-`app.Routes(webhooks.Routes(app))` those without a version. Its methods return a changed copy. Mounting makes it a
+`app.Domains` mounts the routes of each domain under `/v1`, and under the prefix of each later version that is open, from
+the entry of that version or else from the one before. `app.Version(1, routes)` mounts those of an API without folders,
+such as a test, and `app.Routes(payments.Webhooks(app))` those without a version. Its methods return a changed copy. Mounting makes it a
 `mountedRoute` (version.go), with its whole path, its segments and its chain of middlewares: the tree, the server and the
 tools hold a pointer to it, and no request copies it.
 
@@ -130,10 +131,11 @@ the same in every language. `graph_test.go` declares which package uses which, a
 | `cache` | Values kept for a while in `storage/cache`, one JSON file per key; `Remember` |
 | `config` | Reads `.env`; the process environment wins |
 | `orbeltest` | The module Testing: requests without a server, to an API whose cache and uploads live as long as the test; its database is a new SQLite file, or `app_test` on the server of `DATABASE_URL`, which `database.go` empties before each test |
-| `console` | The project command: `console.Run(bootstrap.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `templates/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `routes_file.go` and `version.go` change `bootstrap/routes.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check`, and `packages.go` the folders that may hold the Go code of a project |
+| `console` | The project command: `console.Run(bootstrap.API, os.Args[1:])`. `commands.go` lists the commands; `output.go` renders a result as text or JSON; `resource.go`, `make.go` and `templates/` write a domain, from `schema.go` and `document.go` for an OpenAPI document; `bootstrap.go` and `version.go` change `bootstrap/app.go` through its syntax tree; `golangci.yml` holds the lint rules of `orbel check`, and `packages.go` the folders that may hold the Go code of a project |
 | `internal/validation` | Compiles the rules of an input struct from its types and `validate` tags into typed fields, once (a wrong rule stops the start), validates a value and gives the JSON Schema of the same rules to the OpenAPI document and the MCP tools |
 | `internal/mcp` | JSON-RPC of the Model Context Protocol, whatever the transport: the version 2026-07-28, whose requests each carry their version, and those before it, which start with `initialize`; `version.go` holds what differs |
 | `internal/atomicfile` | Writes a file whole through a flushed temporary file and a rename |
+| `internal/domains` | Finds the domains of a project in the folders of `internal/`, and writes `bootstrap/domains_gen.go`, which imports them. It reads the source without compiling it. `make resource`, `make api` and `go generate ./...` write the file, the last one through `cmd/domains`; `orbel check` and `orbeltest.New` refuse a file that is not up to date |
 | `internal/noun` | The plural and the singular of an English noun, for table names and `make` |
 | `internal/strictlint` | Checks the limits of AGENTS.md that golangci-lint does not: nesting, lines of a function, parameters, vague names, linter directives, generated files, files that the build leaves out, code in C or assembly, and the role of each file of a domain (`roles.go`), flat or in layers, and of `bootstrap/` with its `middleware/` (`layers.go`). `CheckTables` reads the types of a whole project (`project.go`) to find who reaches the tables: `storage.go` lists the types that give them, `stores.go` follows what leads to them, `tables.go` says what each file may do, and `uses.go`, `given.go` and `module.go` check it. Its test fails on any finding; `orbel check` runs it on a project |
 

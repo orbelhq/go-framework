@@ -115,6 +115,17 @@ func TestCheckSkipsAGoFileThatCannotBeRead(t *testing.T) {
 	command("check").through(passing).passes(t, "✓ strict")
 }
 
+func TestCheckFailsOnAFileOfTheDomainsThatIsNotUpToDate(t *testing.T) {
+	inProject(t)
+	file(t, "internal/tags/routes.go", "// Package tags is one.\npackage tags\n\n// Routes gives none.\n"+
+		"func Routes() {}\n")
+
+	stale := "✗ strict\nbootstrap/domains_gen.go: not up to date with the folders of internal/: run go generate ./...\n"
+	command("check").rejects(t, stale)
+	file(t, "internal/tags/v0.go", "package tags\n\nfunc RoutesV0() {}\n")
+	command("check").rejects(t, "✗ strict\n", "tags.RoutesV0 has no version")
+}
+
 func TestCheckFailsOnAProjectItCannotWalk(t *testing.T) {
 	project := t.TempDir()
 	t.Chdir(project)

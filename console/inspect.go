@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	orbel "github.com/orbelhq/go-framework/v3"
 )
@@ -43,6 +44,8 @@ func runList(context.Context, *cli) (result, error) {
 // routes is the result of orbel routes.
 type routes struct {
 	Routes []route `json:"routes"`
+	// Pending are the entries of the domains whose version is not open.
+	Pending []string `json:"pending"`
 }
 
 type route struct {
@@ -71,11 +74,19 @@ func (r routes) text() string {
 		rows = append(rows, []string{route.Method, route.Path, route.version(), route.Handler, route.Summary})
 	}
 
-	return table(rows)
+	var text strings.Builder
+
+	text.WriteString(table(rows))
+
+	for _, entry := range r.Pending {
+		text.WriteString(lines("Not served, as its version is not open: " + entry))
+	}
+
+	return text.String()
 }
 
 func runRoutes(_ context.Context, c *cli) (result, error) {
-	var list routes
+	list := routes{Routes: []route{}, Pending: c.app.Pending()}
 
 	for declared := range c.app.Endpoints() {
 		described := route{

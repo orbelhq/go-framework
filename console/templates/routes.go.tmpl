@@ -2,8 +2,8 @@ package {{.Package}}
 
 import orbel "github.com/orbelhq/go-framework/v3"
 
-// Routes are the routes of the {{.Many}}: bootstrap/routes.go lists them in a version.
-func Routes(app *orbel.App) orbel.Routes {
+// {{.Entry}} gives the routes of the {{.Many}}, that Orbel finds and serves.
+func {{.Entry}}(app *orbel.App) orbel.Routes {
 	handler := NewHandler(NewService(app.Storage()))
 
 	return orbel.Routes{

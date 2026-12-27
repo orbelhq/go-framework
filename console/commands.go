@@ -66,7 +66,7 @@ func codeCommands() []command {
 		{name: "make api", description: "Create a domain for each POST /v1/products of an OpenAPI document: " +
 			"make api openapi.json",
 			run: runMakeAPI},
-		{name: "make resource", description: "Create a domain and its table, routed by the last version: " +
+		{name: "make resource", description: "Create a domain and its table, that the API serves at once: " +
 			"make resource Product name:string price:number",
 			run: runMakeResource},
 		{name: "make seed", description: "Create a seed of database/seeds, run after the others: make seed orders",
@@ -75,7 +75,7 @@ func codeCommands() []command {
 			run: runOpenAPI, flags: outputFlag, tool: true, needsApp: true},
 		{name: "version deprecate", description: "Deprecate an API version: version deprecate 1 --sunset=2027-07-01",
 			run: runVersionDeprecate, flags: sunsetFlag},
-		{name: "version new", description: "Start the next API version in bootstrap/routes.go, from the last one",
+		{name: "version new", description: "Open the next API version in bootstrap/app.go, which starts as the last one",
 			run: runVersionNew},
 	}
 }

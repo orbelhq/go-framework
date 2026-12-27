@@ -1,49 +1,38 @@
 package console
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 )
 
 func runVersionNew(_ context.Context, c *cli) (result, error) {
-	api, err := c.project.readRoutes()
+	app, err := c.project.readApp()
 	if err != nil {
 		return nil, err
 	}
 
-	last := api.lastVersion()
-	if err := api.copyVersion(last); err != nil {
+	last, err := app.lastVersion()
+	if err := cmp.Or(err, app.openVersions(last+1)); err != nil {
 		return nil, err
 	}
 
-	next := fmt.Sprintf("In version %d, replace only the domains that break clients; version %d keeps working.", last+1,
-		last)
+	next := fmt.Sprintf("v%[1]d answers as v%[2]d: write func RoutesV%[1]d in a domain that changes, then run go "+
+		"generate ./... v%[2]d keeps working.", last+1, last)
 
-	return c.project.updated(api, next)
+	return c.project.updated(app, next)
 }
 
-// copyVersion adds the version after the last one, with the same domains.
-func (s *goSource) copyVersion(last int) error {
-	domains := ""
-
-	for _, call := range s.appCalls("Version", last) {
-		domains = strings.TrimLeft(s.text(call.Args[0].End(), call.Rparen), ", ")
-	}
-
-	return s.addVersion(last+1, domains)
-}
-
-// updated writes bootstrap/routes.go with its edits.
-func (p project) updated(api *goSource, next string) (result, error) {
-	routes, err := api.change()
+// updated writes bootstrap/app.go with its edits.
+func (p project) updated(app *goSource, next string) (result, error) {
+	edited, err := app.change()
 	if err != nil {
 		return nil, err
 	}
 
-	return changed{Files: []string{apiFile}, Next: next}, p.write([]change{routes})
+	return changed{Files: []string{appFile}, Next: next}, p.write([]change{edited})
 }
 
 func runVersionDeprecate(_ context.Context, c *cli) (result, error) {
@@ -57,16 +46,16 @@ func runVersionDeprecate(_ context.Context, c *cli) (result, error) {
 		return nil, err
 	}
 
-	api, err := c.project.readRoutes()
+	app, err := c.project.readApp()
 	if err != nil {
 		return nil, err
 	}
 
-	if err := api.deprecate(version, sunset); err != nil {
+	if err := app.deprecate(version, sunset); err != nil {
 		return nil, err
 	}
 
-	return c.project.updated(api, deprecationNext(version, sunset))
+	return c.project.updated(app, deprecationNext(version, sunset))
 }
 
 // readDate is the date of --sunset=YYYY-MM-DD, zero without it.
@@ -94,27 +83,40 @@ func deprecationNext(version int, sunset time.Time) string {
 	return next + "."
 }
 
-// deprecate writes app.Deprecate(n, since, sunset) after app.Version(n, ...), from today. A version deprecated already
+// deprecate writes app.Deprecate(n, since, sunset) after app.Versions(last), from today. A version deprecated already
 // keeps the date it was deprecated on: only its sunset changes.
 func (s *goSource) deprecate(version int, sunset time.Time) error {
-	versions := s.appCalls("Version", version)
-	if version < 1 || len(versions) == 0 {
-		return fmt.Errorf("%s has no app.Version(%d, ...) line: give a version of the API", apiFile, version)
+	last, err := s.lastVersion()
+	if err != nil {
+		return err
+	}
+
+	if version < 1 || version > last {
+		return fmt.Errorf("the last version is %d: give a version of the API", last)
 	}
 
 	s.importStandard("time")
 
-	earlier := s.appCalls("Deprecate", version)
-	if len(earlier) == 0 {
-		s.insert(versions[0].End(), fmt.Sprintf("\n\tapp.Deprecate(%d, %s, %s)", version, dateCode(time.Now().UTC()),
-			dateCode(sunset)))
+	if earlier := s.appCalls("Deprecate", version); len(earlier) > 0 {
+		s.replace(earlier[0].Args[len(earlier[0].Args)-1], dateCode(sunset))
 
 		return nil
 	}
 
-	s.replace(earlier[0].Args[len(earlier[0].Args)-1], dateCode(sunset))
+	return s.addDeprecation(last, fmt.Sprintf("app.Deprecate(%d, %s, %s)", version, dateCode(time.Now().UTC()),
+		dateCode(sunset)))
+}
 
-	return nil
+// addDeprecation adds the call after app.Versions(last), that it adds too when the project has none: a version is open
+// before a line names it.
+func (s *goSource) addDeprecation(last int, call string) error {
+	if opening := s.appCalls("Versions", last); len(opening) > 0 {
+		s.insert(opening[0].End(), "\n\t"+call)
+
+		return nil
+	}
+
+	return s.addFirst(fmt.Sprintf("app.Versions(%d)\n\t%s", last, call))
 }
 
 // dateCode is the Go code of a date: time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC), or time.Time{} for none.

@@ -39,6 +39,15 @@ func (r resource) folder() string {
 	return path.Join("internal", r.Package)
 }
 
+// Entry is the function that gives the routes of the domain: Routes, or RoutesV2 for a domain that starts in version 2.
+func (r resource) Entry() string {
+	if r.Version == 1 {
+		return "Routes"
+	}
+
+	return fmt.Sprintf("RoutesV%d", r.Version)
+}
+
 // testFile is the test of the domain, in a package of its own.
 func (r resource) testFile() string {
 	return path.Join("tests", "feature", r.Package, r.Package+"_test.go")

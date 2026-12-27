@@ -71,26 +71,22 @@ func TestEachLayerOfADomainKeepsItsRole(t *testing.T) {
 	expectRoles(t, layeredFiles)
 }
 
-func TestTheStartOfTheAPIListsTheRoutesOnly(t *testing.T) {
-	expectRoles(t, map[string][]string{"bootstrap/routes.go": {
-		importing("bootstrap", "var all = []any{users.Routes, orders.Module, users.NewService}", store,
+// webhooksOnly ends the finding of a use of a domain by the start of the API.
+const webhooksOnly = ": it takes the Webhooks of a domain only, as Orbel finds its routes (roles)"
+
+func TestTheStartOfTheAPITakesTheWebhooksOfADomainOnly(t *testing.T) {
+	expectRoles(t, map[string][]string{"bootstrap/app.go": {
+		importing("bootstrap", "var all = []any{users.Webhooks, orders.ModuleV2, users.NewService}", store,
 			"shop/internal/orders", "shop/internal/orders/http", "shop/internal/users"),
 		"4:2: github.com/orbelhq/go-framework/v3/store is refused in the start of the API (roles)",
-		"6:2: shop/internal/orders/http is refused in the start of the API: list the module of the domain (roles)",
-		"10:46: users.NewService is refused in the start of the API: list the routes or the module (roles)",
+		"6:2: shop/internal/orders/http is refused in the start of the API: Orbel finds the module of the domain (roles)",
+		"10:33: orders.ModuleV2 is refused in the start of the API" + webhooksOnly,
+		"10:50: users.NewService is refused in the start of the API" + webhooksOnly,
 	}})
 }
 
 func TestALaterVersionOfTheAPIFollowsTheSameRoles(t *testing.T) {
 	expectRoles(t, map[string][]string{
-		"bootstrap/routes.go": {
-			importing("bootstrap", "var all = []any{users.RoutesV2, users.RoutesV10, users.ModuleV2}", "shop/internal/users"),
-		},
-		"bootstrap/app.go": {
-			importing("bootstrap", "var all = []any{users.RoutesV0, users.RoutesV2Beta}", "shop/internal/users"),
-			"7:17: users.RoutesV0 is refused in the start of the API: list the routes or the module (roles)",
-			"7:33: users.RoutesV2Beta is refused in the start of the API: list the routes or the module (roles)",
-		},
 		"internal/orders/payments.go": {
 			importing("orders", "var used = users.ResponseV2", "shop/internal/users"),
 			"7:12: users.ResponseV2 is the entry of another domain: call its service instead (roles)",
@@ -102,7 +98,7 @@ func TestAMiddlewareOfTheProjectUsesNoStorageAndNoDomain(t *testing.T) {
 	expectRoles(t, map[string][]string{"bootstrap/middleware/audit.go": {
 		importing("middleware", "var all = users.NewHandler", "database/sql", "net/http", "shop/internal/users"),
 		"4:2: database/sql is refused in the start of the API (roles)",
-		"9:11: users.NewHandler is refused in the start of the API: list the routes or the module (roles)",
+		"9:11: users.NewHandler is refused in the start of the API" + webhooksOnly,
 	}})
 }
 

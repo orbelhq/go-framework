@@ -40,6 +40,8 @@ type App struct {
 	problems  []ProblemRule
 	checks    []Check
 	throttles int
+	// pending are the entries of the domains whose version is not open.
+	pending []string
 
 	// errs are the mistakes of the declaration, which stop the start. Once the API is built, nothing is declared any more,
 	// and server answers the requests.
@@ -62,11 +64,13 @@ type Seed func(ctx context.Context, seeder *store.Seeder) error
 //
 // with, in bootstrap/app.go:
 //
-//	func API(app *orbel.App) {
+//	func configure(app *orbel.App) {
 //		app.Use(app.Throttle(60, time.Minute))
 //		app.Seeds(seeds.Users, seeds.Products)
-//		app.Version(1, users.Routes(app), products.Routes(app))
 //	}
+//
+// The function API is in bootstrap/domains_gen.go, which go generate writes: it calls configure, then serves the
+// domains of internal/.
 func New(cfg Config, declare func(app *App)) (*App, error) {
 	cfg = cfg.withDefaults()
 	if err := cfg.check(); err != nil {

@@ -185,7 +185,7 @@ func TestAWrongVersionStopsTheStart(t *testing.T) {
 			app.Deprecate(1, since, time.Time{})
 			app.DeprecationLink(1, "docs")
 		},
-		"deprecated before it is declared": func(app *orbel.App) { app.Deprecate(3, since, time.Time{}) },
+		"the version 3 is not open: call app.Versions(3)": func(app *orbel.App) { app.Deprecate(3, since, time.Time{}) },
 		"1 stops before it is deprecated": func(app *orbel.App) {
 			app.Version(1)
 			app.Deprecate(1, since,

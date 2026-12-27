@@ -3,7 +3,12 @@ package console_test
 import (
 	"reflect"
 	"testing"
+
+	orbel "github.com/orbelhq/go-framework/v3"
 )
+
+// usersV2 are the routes of a domain in version 2.
+func usersV2(*orbel.App) orbel.Routes { return nil }
 
 func TestRoutesListsTheRoutes(t *testing.T) {
 	emptyFolder(t)
@@ -31,6 +36,15 @@ func TestRoutesGivesAnAgentWhatEachRouteTakes(t *testing.T) {
 	}}; !reflect.DeepEqual(printed.Routes, want) {
 		t.Errorf("routes = %v, want %v", printed.Routes, want)
 	}
+}
+
+func TestRoutesNamesTheEntriesWhoseVersionIsNotOpen(t *testing.T) {
+	emptyFolder(t)
+
+	unopened := func(app *orbel.App) { app.Domains(orbel.Domains{"users": {2: usersV2}}) }
+	command("routes").on(unopened).passes(t, "\nNot served, as its version is not open: console_test.usersV2\n")
+	command("routes --json").on(unopened).passes(t, `{"routes":[],"pending":["console_test.usersV2"]}`)
+	command("routes --json").passes(t, `"pending":[]}`)
 }
 
 func TestListShowsTheCommands(t *testing.T) {
