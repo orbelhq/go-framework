@@ -68,6 +68,12 @@ func TestMakeResourceListsTheDomainsInTheOrderOfTheirNames(t *testing.T) {
 		"\t\t\"books\": {1: books.Routes},\n\t\t\"tags\":  {1: tags.Routes},\n\t})\n")
 }
 
+func TestMakeResourceFailsWhereItCannotWrite(t *testing.T) {
+	inShop(t, one)
+	file(t, "tests", "a file in place of the folder")
+	command("make resource Tag name:string").fails(t, 1, "tests")
+}
+
 func TestMakeResourceRefusesWhatNoCodeCanHold(t *testing.T) {
 	inShop(t, one)
 
