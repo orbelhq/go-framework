@@ -154,8 +154,9 @@ func (r rows) number(ctx context.Context, given *row) (int, error) {
 
 	var id int
 
-	err := r.storage.Connection(ctx).
-		QueryRowContext(ctx, r.numbered(statement+" RETURNING id"), given.values...).Scan(&id)
+	err := r.storage.write(ctx, func(on Connection) error {
+		return on.QueryRowContext(ctx, r.numbered(statement+" RETURNING id"), given.values...).Scan(&id)
+	})
 
 	return id, r.refusal(err)
 }

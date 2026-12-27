@@ -25,6 +25,7 @@ var schemes = map[string]Dialect{"sqlite": SQLite, "postgres": Postgres, "postgr
 type DB struct {
 	*sql.DB
 	Dialect Dialect
+	turns   turns
 }
 
 // Open connects to the database of a URL, as DATABASE_URL gives it:
@@ -93,7 +94,7 @@ func open(ctx context.Context, databaseURL string, statements bool, options []Op
 		return nil, err
 	}
 
-	return &DB{DB: db, Dialect: dialect}, nil
+	return &DB{DB: db, Dialect: dialect, turns: turnsOf(dialect)}, nil
 }
 
 // makeFolder makes the folder of a SQLite file, storage/ in a new clone, which SQLite does not.

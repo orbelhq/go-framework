@@ -31,16 +31,34 @@ type Connection interface {
 // Connection is where a query of the project runs: the transaction that the context carries, or the database. Give the
 // values as arguments, never in the text of the query.
 func (s *Storage) Connection(ctx context.Context) Connection {
-	var connection Connection = s.db.DB
-	if tx := s.transactionOf(ctx); tx != nil {
-		connection = tx
-	}
-
+	connection := s.connection(ctx)
 	if s.main != nil {
 		return readOnly{connection}
 	}
 
 	return connection
+}
+
+// connection is the transaction that the context carries, or the database, where the writes of SQLite take turns.
+func (s *Storage) connection(ctx context.Context) Connection {
+	if tx := s.transactionOf(ctx); tx != nil {
+		return tx
+	}
+
+	if s.db.Dialect == database.SQLite {
+		return turned{s.db}
+	}
+
+	return s.db.DB
+}
+
+// write runs a write that ends after its query, such as one whose row is still to read, all of it in its turn.
+func (s *Storage) write(ctx context.Context, work func(on Connection) error) error {
+	if tx := s.transactionOf(ctx); tx != nil {
+		return work(tx)
+	}
+
+	return s.db.InTurn(ctx, func() error { return work(s.db.DB) })
 }
 
 // transactionKey is the key of the transaction of a storage in a context.
@@ -79,6 +97,11 @@ func (s *Storage) Transaction(ctx context.Context, work func(ctx context.Context
 		return work(ctx)
 	}
 
+	return s.db.InTurn(ctx, func() error { return s.begin(ctx, work) })
+}
+
+// begin runs the work in a new transaction.
+func (s *Storage) begin(ctx context.Context, work func(ctx context.Context) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

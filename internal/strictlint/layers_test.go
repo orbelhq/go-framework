@@ -141,3 +141,20 @@ func TestWhatTheRequestsShareNeverChanges(t *testing.T) {
 		"7:2: *s.count is shared by the requests: never change it (roles)",
 	}, "internal/teams/client.go": {strings.Replace(remembering, "Service", "Client", 2)}})
 }
+
+func TestAnImportHidesNoDomainAndNoLibraryOfADatabase(t *testing.T) {
+	expectRoles(t, map[string][]string{
+		"internal/users/handler.go": {
+			"package users\n\nimport (\n\t. \"shop/internal/orders\"\n\t\"gorm.io/gorm\"\n\t_ \"modernc.org/sqlite\"\n)\n",
+			"4:2: shop/internal/orders is refused under the name .: its names must say their domain (roles)",
+			"5:2: gorm.io/gorm is refused in the handler (roles)",
+		},
+		"internal/users/module.go": {
+			importing("users", "", "github.com/jackc/pgx/v5"), "4:2: github.com/jackc/pgx/v5 is refused in the module (roles)",
+		},
+		"internal/users/jobs.go": {
+			importing("users", "var all = Response{}", "net/http"), "4:2: net/http is refused in the jobs (roles)",
+			"7:11: Response is refused in the jobs (roles)",
+		},
+	})
+}

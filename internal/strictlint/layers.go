@@ -28,14 +28,14 @@ func placeOf(path string) place {
 
 // layerRoles gives the role of the files of each layer; checkPure holds that of domain.
 var layerRoles = map[string]role{
-	"application": {name: "a use case", packages: []string{
-		"crypto/tls", "io/ioutil", "net", "os", "syscall", orbelPackage, sqlPackage,
-	}},
+	"application": {name: "a use case", packages: refusing(
+		"crypto/tls", "io/ioutil", "net", "os", "syscall", orbelPackage,
+	)},
 	"infrastructure": {
 		name: "the infrastructure", packages: []string{orbelPackage},
 		allowed: []string{cachePackage, databasePackage, domainPackage, nullablePackage, storePackage},
 	},
-	"http": {name: "the layer http", packages: []string{sqlPackage, databasePackage}},
+	"http": {name: "the layer http", packages: refusing(databasePackage)},
 }
 
 // lowerLayers are the layers that each one may use in its domain.
@@ -122,11 +122,12 @@ func unversioned(name string) string {
 var bootstrapPath = regexp.MustCompile(`(?:^|/)bootstrap(?:/middleware)?$`)
 
 // bootstrap is the role of the files that start the API.
-var bootstrap = role{name: "the start of the API", packages: []string{sqlPackage, databasePackage, storePackage}}
+var bootstrap = role{name: "the start of the API", packages: refusing(databasePackage, storePackage)}
 
 // checkBootstrap reports what the start of the API uses of a domain beside its routes or its module.
 func (w *walker) checkBootstrap(file *ast.File) {
 	w.checkImports(bootstrap, file)
+	w.checkDotImports(file)
 
 	for _, spec := range file.Imports {
 		if placeOf(pathOf(spec)).layer != "" {
@@ -145,6 +146,7 @@ func (w *walker) checkBootstrap(file *ast.File) {
 
 // checkSeed reports what a seed uses of a domain beside its service, its params and its model.
 func (w *walker) checkSeed(file *ast.File) {
+	w.checkDotImports(file)
 	w.checkLayers(place{}, file)
 	w.checkEntries(file)
 }

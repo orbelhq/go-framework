@@ -63,6 +63,8 @@ platform; a 32-bit one (386, arm…) does not build.
 
 `.github/rulesets/` holds the GitHub rulesets of the repository (Settings > Rules > Rulesets > Import a ruleset):
 `branches.json` protects the default branch, `main` and every `N.x` branch; `tags.json` protects the `v*` tags.
+`macos.json` requires the job macOS, only on the branches whose CI runs it: a pull request to another one would wait for
+it for ever. Add a branch once its CI runs that job.
 
 ## Releasing
 

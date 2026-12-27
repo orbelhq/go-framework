@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
@@ -47,21 +48,41 @@ func createsAt(written, file string) func(t *testing.T) {
 	}
 }
 
-func TestNewMigrationsAtTheSameTimeMakeTheFolderOnce(t *testing.T) {
+func TestNewMigrationsAtTheSameTimeMakeTheFolderOnceAndNeverShareAFile(t *testing.T) {
 	var wait sync.WaitGroup
 
 	dir := filepath.Join(t.TempDir(), "database", "migrations")
-	errs := make([]error, 8)
+	made := make([]string, 8)
 
-	for i := range errs {
-		wait.Go(func() { _, errs[i] = database.NewMigration(dir, "create_users") })
+	for i := range made {
+		wait.Go(func() { made[i] = createdOrTaken(t, dir) })
 	}
 
 	wait.Wait()
 
-	if err := errors.Join(errs...); err != nil {
+	files, err := filepath.Glob(filepath.Join(dir, "*.sql"))
+	made = slices.DeleteFunc(made, func(file string) bool { return file == "" })
+	slices.Sort(made)
+
+	if err != nil || len(files) == 0 || !slices.Equal(made, files) {
+		t.Errorf("the calls that succeed made %q, %v, want one each of %q", made, err, files)
+	}
+}
+
+// createdOrTaken is the migration that NewMigration makes, "" when another call took its file.
+func createdOrTaken(t *testing.T, dir string) string {
+	t.Helper()
+
+	file, err := database.NewMigration(dir, "create_users")
+	if errors.Is(err, fs.ErrExist) {
+		return ""
+	}
+
+	if err != nil {
 		t.Error(err)
 	}
+
+	return file
 }
 
 // editorModes are the modes of a folder and a file that an editor creates in dir, 0777 and 0666 less the umask. A

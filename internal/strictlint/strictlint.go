@@ -1,10 +1,12 @@
 // Package strictlint checks the rules of AGENTS.md that golangci-lint does not: blocks nested at most two deep, those
 // of a function literal included; twenty lines at most, but for a list of routes; three parameters at most, but for a
 // constructor of data; no vague name; no comment that silences a linter; no file that the build of the platform leaves
-// out; no code in C or assembly; each file of a domain in its role.
+// out; no code in C or assembly; each file of a domain in its role. CheckTables checks who reaches the
+// tables, by the types of the code.
 package strictlint
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -45,16 +47,11 @@ func CheckFile(files *token.FileSet, file *ast.File) []Finding {
 // names, and refuses the files in other languages that the build compiles. testdata and folders whose name starts
 // with a dot are skipped, as the go command does.
 func CheckDir(root string) ([]Finding, error) {
-	root, err := filepath.Abs(root)
-
-	if err != nil {
-		return nil, err
-	}
-
+	root, rootErr := filepath.Abs(root)
 	dir := &dirWalker{root: root, source: os.DirFS(root), files: token.NewFileSet(), packages: map[string]bool{}}
-	err = fs.WalkDir(dir.source, ".", dir.visit)
+	err := fs.WalkDir(dir.source, ".", dir.visit)
 
-	return dir.findings, err
+	return dir.findings, cmp.Or(rootErr, err)
 }
 
 // skipped tells whether the entry is a folder that the go command ignores: testdata, or one whose name starts with a
