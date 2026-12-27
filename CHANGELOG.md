@@ -15,6 +15,38 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Breaking:** `app.Endpoints()` gives an `orbel.Description` of each route, with its `Method`, its whole `Path` and its
   `Version`; `Route.Describe` and `Route.Version` are gone.
 
+## [2.11.0] - 2026-12-26
+
+### Added
+
+- `DB.InTurn` runs a write that the project makes on `app.DB()` itself after those that came before it, with SQLite.
+
+### Fixed
+
+- With SQLite, the writes run in the order in which they came, and no longer hold a connection while they wait. Under
+  many writes at once, one could wait for more than a second behind those that came later, and the reads waited with them.
+
+## [2.10.0] - 2026-12-26
+
+### Changed
+
+- `orbel check` holds each file of a domain to its role on the tables by the types of the code, and no longer by its imports
+  alone. The service opens the tables, or a file of its own that answers no request, or `infrastructure/`:
+  - The handler, the params, the response, the model, `http/` and `application/` hold neither a table, nor the storage, nor
+    the `*orbel.App` that gives them, even through a field or a method of the service.
+  - `routes.go`, `module.go`, `jobs.go` and `bootstrap/` only give the storage to what opens the tables, under its own type.
+  - The check follows what leads to the tables, however many files and packages: only the service uses it, and another domain
+    calls this service.
+  - `module.go` gives an adapter to the use cases, never to `http/`, and calls none of its methods. `http/` uses no port.
+  - A library that reaches a database, such as gorm, sqlx or pgx, has no place where the tables have none. `bootstrap/` still
+    imports its driver as `_`.
+- `orbel check` refuses the import of a domain under the name `.`, and reports a package that does not compile.
+
+### Fixed
+
+- Two `orbel make migration` at once, or two calls of `database.NewMigration`, that choose the same file no longer overwrite
+  each other: one writes it, and the other fails with an error that is `fs.ErrExist`.
+
 ## [2.9.1] - 2026-12-25
 
 ### Fixed
@@ -1247,7 +1279,9 @@ Every response follows the HTTP RFCs; a header that a middleware or a handler se
 - Strict quality gate: gofmt, go vet, golangci-lint (size, complexity, duplication, gosec), 90 % coverage,
   govulncheck, CI on Go 1.26 and 1.27.
 
-[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.9.1...main
+[Unreleased]: https://github.com/orbelhq/go-framework/compare/v2.11.0...main
+[2.11.0]: https://github.com/orbelhq/go-framework/compare/v2.10.0...v2.11.0
+[2.10.0]: https://github.com/orbelhq/go-framework/compare/v2.9.1...v2.10.0
 [2.9.1]: https://github.com/orbelhq/go-framework/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/orbelhq/go-framework/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/orbelhq/go-framework/compare/v2.7.0...v2.8.0

@@ -29,7 +29,7 @@ such as 022: they compare the modes of the generated sources with those of an ed
 | Nesting of blocks (`if`, `for`, `range`, `switch`, `select`), function literals included | 2 | `internal/strictlint` |
 | Parameters of a function or a constructor, beside the receiver and a leading `context.Context`. A constructor that only returns `T{...}` with each parameter in a field carries data, and has no limit; one that returns `&T{...}`, or that takes a pointer, a function, an interface or a channel, receives dependencies, and has it | 3 | `internal/strictlint` |
 | Vague names (`data`, `item(s)`, `temp`, `tmp`, `helper(s)`, `manager(s)`, `util(s)`, `foo`, `bar`, `baz`), as a whole name, whatever its case: `OrderItem` says its role | 0 | `internal/strictlint` |
-| Uses of a file of a domain against its role: SQL and tables outside its service, HTTP in its service, the handler of another domain | 0 | `internal/strictlint` |
+| Uses of a file of a domain against its role: SQL and tables outside its service, or what leads to them, HTTP in its service, the handler of another domain | 0 | `internal/strictlint` |
 | Go packages of the module of a project out of `bootstrap/`, `bootstrap/middleware/`, `cmd/`, `database/`, `internal/` and `tests/` | 0 | `orbel check` |
 | Linter directives (`//nolint` and `// nolint`, `//lint:ignore`, `revive:disable`, `//gocognit:ignore`, the nosec marker and `//gosec:disable` of gosec, `//line`), and generated markers | 0 | `internal/strictlint` |
 | Files that the build of the platform leaves out (build constraint, name prefix or suffix) or checks as an older Go (`//go:build go1.21`), code in C, C++, Objective-C, Fortran, SWIG or assembly, and `.syso` objects, in a package | 0 | `internal/strictlint` |

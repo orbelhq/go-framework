@@ -17,7 +17,7 @@ import (
 )
 
 // Version is the version of Orbel.
-const Version = "2.9.1"
+const Version = "2.11.0"
 
 // App is an Orbel API: its configuration, its storage, its cache, its sessions and its routes.
 type App struct {
@@ -218,7 +218,7 @@ func (a *App) Storage() *store.Storage {
 }
 
 // DB returns the database of the API, for its pool; a query goes through Storage().Connection, which knows the
-// transaction it is in.
+// transaction it is in. With SQLite, a write made here waits for the others with DB().InTurn.
 func (a *App) DB() *database.DB {
 	return a.db
 }

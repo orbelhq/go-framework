@@ -20,7 +20,8 @@ const (
 )
 
 // NewMigration writes the next migration of dir, 0002_create_posts.sql for "create_posts", and returns its path. It
-// makes dir and its missing parents.
+// makes dir and its missing parents. Of calls at once that choose the same file, one writes it, and the others fail
+// with an error that is fs.ErrExist.
 func NewMigration(dir, name string) (string, error) {
 	return WriteMigration(dir, name, migrationGuide)
 }
@@ -75,7 +76,14 @@ func createIn(parentDir, name string) (*os.Root, error) {
 func writeNext(folder *os.Root, name, sql string) (string, error) {
 	file := fmt.Sprintf("%04d_%s.sql", nextAfter(sqlFiles(folder)), name)
 
-	return file, folder.WriteFile(file, []byte("-- "+name+migrationHeader+sql), sourceFile)
+	created, err := folder.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, sourceFile)
+	if err != nil {
+		return file, err
+	}
+
+	_, err = created.WriteString("-- " + name + migrationHeader + sql)
+
+	return file, errors.Join(err, created.Close())
 }
 
 // migrationHeader follows the name of a migration on its first line.
