@@ -1,0 +1,119 @@
+# Write the core of Orbel for Go
+
+This repository is the core: the difficult work that people who build an API never see. It is not the
+[skeleton](https://github.com/orbelhq/go) that they receive. These rules have no exception. When one of them blocks
+you, stop and say so: it changes for everyone, or not at all.
+
+## Never invent
+- The rules of Orbel 4.0 decide what the core does, and your task names those that it builds. What they do not say does
+  not exist: ask. If you cannot read them, ask.
+- Open the source or the official documentation before you use a function, an option, an RFC or a package. Never write
+  one from memory.
+- Say what you ran and what it answered. What you did not run is "not checked", never "it works".
+- Do what was asked, and nothing more: no option, no hook, no file "for later".
+
+## The limits
+The CI refuses what goes over, in the code and in the tests. The way out is a better design: the tricks of the last
+column are refused too, by the CI or by the reader.
+
+| Limit | When you reach it | Never |
+| --- | --- | --- |
+| 3 parameters, without the context; 7 to create a value | Name the value that groups those that go together, or split the function by responsibility | A map of named fields, a variadic, a field set before the real call |
+| 30 lines in a function | Name one of its steps after what it does | `part1()` and `part2()`, two statements on one line |
+| 2 levels of nesting | Send the abnormal case out first, or name the inner block | The same nesting hidden in closures |
+| 10 paths, cognitive complexity of 15 | A `switch`, a type, or one function for each case | A long condition moved to a variable |
+| 200 lines in a file | It has two reasons to change: the second gets its own file | `order2.go`, a file that only holds the rest |
+
+A struct has no limit of fields. The receiver, the blank lines and the comments are not counted.
+
+No `//nolint`, `#nosec`, `_` in the place of an error, local configuration or skipped test. A file that says "Code
+generated" is checked like the others.
+
+## Where things go
+- `kernel/` is everything that a project imports, and nothing else. `kernel/kerneltest/` helps its tests.
+- `kernel/domain/` is what the business of a project uses. It knows only the standard library: no database, no HTTP, no
+  clock, no chance, and nothing else of the core.
+- `internal/<capability>/` is the rest: `routing`, `validation`, `httpapi`, `sqldb`, `queue`, `security`,
+  `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
+- `migrations/` holds the tables of the core.
+- The core knows no business, and never the skeleton.
+- The standard library first, then a well-known package, then our code. A new dependency is a decision: ask.
+
+## Design
+| Principle | Here, it means |
+| --- | --- |
+| Single responsibility | You can say what a type or a package does in one sentence, without "and" |
+| Open/closed | A new database or provider is a new type behind the same interface, not one more `if` in five files |
+| Liskov substitution | A type keeps every promise of its interface: no "not supported", no caller that asks which one it has |
+| Interface segregation | The one who calls declares the interface, with only the methods that it calls |
+| Dependency inversion | `New` receives what it needs. No global variable, no `init` |
+| Don't repeat yourself, single source of truth | A rule, a number or a name is written once. The rest reads it |
+| Rule of three | Two pieces that look alike may stay apart. The third time, name what they share |
+| Keep it simple | You can follow a request from its route to the database by reading the code |
+| You aren't gonna need it | An interface has two implementations today, or hides what is outside. Otherwise it is a struct |
+| Separation of concerns | SQL stays in `sqldb` and the stores, HTTP in `httpapi` |
+| Law of Demeter | A method talks to what it holds, not to `a.B().C()` |
+| Tell, don't ask | The object that has the data decides. Do not read its state to decide for it |
+| Command-query separation | A method changes something or answers. Never both, unless atomicity needs it: say why |
+| Composition over inheritance | A struct holds what it uses. Embedding is for a true "is a", never to save a line |
+| Least privilege | Everything is unexported, or in `internal/`, until somebody needs it. What a project can call is small, listed and documented |
+| Fail fast | A wrong setting stops the start. A wrong value is refused where it enters. No error is swallowed |
+| Least astonishment | The name says everything that the method does, side effects included |
+| Boy scout rule | Leave the code that you touch cleaner. The rest goes in another pull request |
+| No premature optimization | Choose the right algorithm first. Any other speed-up comes with a measure, before and after |
+
+## Cost
+- Know the cost of what you write, in time and in memory, for `n` rows or `n` fields. Look up by key rather than search
+  a list inside a loop: O(n), not O(n²).
+- A number of queries never depends on a number of rows. Read together what is used together.
+- Nothing grows without a limit: a list has a maximum, a large set is read in batches, a cache has a size and an end.
+- What only depends on the code, such as routes, is computed once, at the start.
+- A function that reads rows has a test that counts its queries with 10 and with 1,000 rows, and finds the same number.
+  When a cost is not linear and cannot be, a comment gives it and says why.
+
+## Go
+- [Code Review Comments](https://go.dev/wiki/CodeReviewComments) and
+  [Effective Go](https://go.dev/doc/effective_go) decide. Write Go, never PHP or Java in Go.
+- An error is a value: return it, add what you were doing with `%w`, and compare it with `errors.Is` or `errors.As`. No
+  `panic`.
+- `context.Context` is the first parameter of what waits, and what waits stops when it ends.
+- A goroutine has an owner, an end and a limit of time. The one who starts it waits for it.
+- The zero value is useful, or `New` is the only way in. No `any` that travels: read the unknown value at the edge, and
+  give it a type there. No `float64` for an amount.
+- A small interface, no `Get` before the name of a field: `order.ID()`.
+- SQL is a fixed text, and each value a parameter. It runs on SQLite, MySQL and PostgreSQL. Rows are always closed.
+
+## Names and comments
+- Plain English, whole words: `quantity`, not `qty`, and `userID`, `httpClient`. The name of the package is read before
+  the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere.
+- Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, nor a number that separates two versions.
+- The code explains itself. Before you write a comment, look for a better name. A comment says a reason that the code
+  cannot show, in one short and direct sentence.
+- One sentence on each exported name, as Go wants, that says what the name does not. No documentation file that nobody
+  asked for.
+
+## Tests
+- Write the test first, and see it fail for the right reason. A corrected bug keeps the test that shows it.
+- A test names the behavior: `TestRefusesAnExpiredToken`. It checks what the caller sees, not how it is done.
+- Test both sides of a limit, and the failure: a lost connection, a duplicate, two calls at once.
+- Never change a test to make it pass, unless the rule itself changed. Then say it.
+
+## Check
+With the [shared checks](https://github.com/orbelhq/.github) next to this repository:
+
+```bash
+git clone https://github.com/orbelhq/.github ../.github
+../.github/checks/go/check --fix
+go test -race ./...
+```
+
+Correct the cause of the first refusal, then start again until `check: OK`. A tool cannot judge the rest, so read your
+own diff before you give it:
+
+1. Can a line, a type or a parameter go away without losing anything?
+2. Does each name, function, package and RFC really exist? Where did you see it?
+3. Does each principle above hold? Name the one that you doubt.
+4. What does it cost with 1,000 times more rows?
+5. Did you go around a limit instead of improving the design?
+
+Then say what changed, what you ran, and what remains uncertain. Merging and publishing belong to a maintainer.
