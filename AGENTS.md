@@ -56,7 +56,7 @@ generated" is checked like the others.
 | Tell, don't ask | The object that has the data decides. Do not read its state to decide for it |
 | Command-query separation | A method changes something or answers. Never both, unless atomicity needs it: say why |
 | Composition over inheritance | A struct holds what it uses. Embedding is for a true "is a", never to save a line |
-| Least privilege | Everything is unexported, or in `internal/`, until somebody needs it. What a project can call is small, listed and documented |
+| Least privilege | Everything is unexported, or in `internal/`, until somebody needs it. What a project can call is small, and listed |
 | Fail fast | A wrong setting stops the start. A wrong value is refused where it enters. No error is swallowed |
 | Least astonishment | The name says everything that the method does, side effects included |
 | Boy scout rule | Leave the code that you touch cleaner. The rest goes in another pull request |
@@ -85,12 +85,14 @@ generated" is checked like the others.
 
 ## Names and comments
 - Plain English, whole words: `quantity`, not `qty`, and `userID`, `httpClient`. The name of the package is read before
-  the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere.
+  the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere. As Go wants, a receiver has
+  one or two letters, and a name that lives a few lines may be short: `i`, `r`, `ctx`.
 - Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, nor a number that separates two versions.
-- The code explains itself. Before you write a comment, look for a better name. A comment says a reason that the code
-  cannot show, in one short and direct sentence.
-- One sentence on each exported name, as Go wants, that says what the name does not. No documentation file that nobody
-  asked for.
+- The code explains itself: no comment by default, in the tests too. Before you write one, look for a better name. Keep
+  it only for a reason that the code cannot show, and that a reader would get wrong without it. It is one short, precise
+  sentence, in plain and correct English.
+- Go wants one sentence on each name that a project can use, in `kernel/`: it says what the name does not. Nowhere else.
+  No documentation file that nobody asked for.
 
 ## Tests
 - Write the test first, and see it fail for the right reason. A corrected bug keeps the test that shows it.
@@ -110,7 +112,7 @@ go test -race ./...
 Correct the cause of the first refusal, then start again until `check: OK`. A tool cannot judge the rest, so read your
 own diff before you give it:
 
-1. Can a line, a type or a parameter go away without losing anything?
+1. Can a line, a comment, a type or a parameter go away without losing anything?
 2. Does each name, function, package and RFC really exist? Where did you see it?
 3. Does each principle above hold? Name the one that you doubt.
 4. What does it cost with 1,000 times more rows?
