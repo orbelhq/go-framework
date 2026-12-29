@@ -25,7 +25,8 @@ column are refused too, by the CI or by the reader.
 | 200 lines in a file | It has two reasons to change: the second gets its own file | `order2.go`, a file that only holds the rest |
 | 120 characters in a line, comments and texts included | Name a part of it, or write a shorter sentence | A name cut short |
 
-A struct has no limit of fields. The receiver, the blank lines and the comments are not counted.
+A struct has no limit of fields. The receiver is not counted as a parameter. Blank lines and comments do not count
+towards the length of a function or a file.
 
 No `//nolint`, `#nosec`, `_` in the place of an error, local configuration or skipped test. A file that says "Code
 generated" is checked like the others.
@@ -38,7 +39,8 @@ generated" is checked like the others.
   `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
 - `migrations/` holds the tables of the core.
 - Each package has its own errors. Outside `kernel/domain/`, none of them is a refusal of the business, such as a
-  conflict. A package uses another one only when the list in the tests allows it.
+  conflict. A package uses another one only when the list in the tests allows it. The first pull request with code adds
+  that list.
 - The core knows no business, and never the skeleton.
 - The standard library first, then a well-known package, then our code. A new dependency is a decision: ask.
 
@@ -85,14 +87,18 @@ generated" is checked like the others.
   give it a type there. No `float64` for an amount.
 - A small interface, no `Get` before the name of a field: `order.ID()`.
 - Methods of the same theme stay together. When a type has several families of them, each one has its own file in the
-  package, with one theme and a clear name. This never hides a type that is too big: that one becomes several types.
+  package, with one theme and a clear name. This never excuses a type that is too big: that one becomes several types.
 - SQL is a fixed text, and each value a parameter. It runs on SQLite, MySQL and PostgreSQL. Rows are always closed.
 
 ## Names and comments
 - Plain English, whole words: `quantity`, not `qty`, and `userID`, `httpClient`. The name of the package is read before
   the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere. As Go wants, a receiver has
   one or two letters, and a name that lives a few lines may be short: `i`, `r`, `ctx`.
-- Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, nor a number that separates two versions.
+- No name is invented. Take the first word that fits: the one of a standard, then of the language, then of the business
+  (here, the words of DDD), otherwise a common word that says what the thing does. Replace a name that nobody
+  understands without opening the code. A name that a project writes or receives never changes without a decision: ask.
+- Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, even when a standard uses the word, nor a number that
+  separates two versions.
 - A number that means something is a constant with a name. A condition with several parts is a function with a name.
 - No parameter that is true or false and chooses what a function does: write two functions, each with its name.
 - A file reads from top to bottom: the most important first, then what it calls.
@@ -127,5 +133,7 @@ own diff before you give it:
 3. Does each principle above hold? Name the one that you doubt.
 4. What does it cost with 1,000 times more rows?
 5. Did you go around a limit instead of improving the design?
+6. Is each new name clear alone? Give the new names, without the code, to an agent that does not know your work, and ask
+   what each one does. Replace a name that it gets wrong.
 
 Then say what changed, what you ran, and what remains uncertain. Merging and publishing belong to a maintainer.
