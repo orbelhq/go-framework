@@ -25,7 +25,8 @@ column are refused too, by the CI or by the reader.
 | 200 lines in a file | It has two reasons to change: the second gets its own file | `order2.go`, a file that only holds the rest |
 | 120 characters in a line, comments and texts included | Name a part of it, or write a shorter sentence | A name cut short |
 
-A struct has no limit of fields. The receiver, the blank lines and the comments are not counted.
+A struct has no limit of fields. The receiver is not counted as a parameter. Blank lines and comments do not count in
+the length of a function or a file.
 
 No `//nolint`, `#nosec`, `_` in the place of an error, local configuration or skipped test. A file that says "Code
 generated" is checked like the others.
@@ -38,7 +39,7 @@ generated" is checked like the others.
   `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
 - `migrations/` holds the tables of the core.
 - Each package has its own errors. Outside `kernel/domain/`, none of them is a refusal of the business, such as a
-  conflict. A package uses another one only when the list in the tests allows it.
+  conflict. A package uses another one only when the list in the tests allows it: the first code brings that list.
 - The core knows no business, and never the skeleton.
 - The standard library first, then a well-known package, then our code. A new dependency is a decision: ask.
 
@@ -85,7 +86,7 @@ generated" is checked like the others.
   give it a type there. No `float64` for an amount.
 - A small interface, no `Get` before the name of a field: `order.ID()`.
 - Methods of the same theme stay together. When a type has several families of them, each one has its own file in the
-  package, with one theme and a clear name. This never hides a type that is too big: that one becomes several types.
+  package, with one theme and a clear name. This never excuses a type that is too big: that one becomes several types.
 - SQL is a fixed text, and each value a parameter. It runs on SQLite, MySQL and PostgreSQL. Rows are always closed.
 
 ## Names and comments
