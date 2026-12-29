@@ -23,6 +23,7 @@ column are refused too, by the CI or by the reader.
 | 2 levels of nesting | Send the abnormal case out first, or name the inner block | The same nesting hidden in closures |
 | 10 paths, cognitive complexity of 15 | A `switch`, a type, or one function for each case | A long condition moved to a variable |
 | 200 lines in a file | It has two reasons to change: the second gets its own file | `order2.go`, a file that only holds the rest |
+| 120 characters in a line, comments and texts included | Name a part of it, or write a shorter sentence | A name cut short |
 
 A struct has no limit of fields. The receiver, the blank lines and the comments are not counted.
 
@@ -36,6 +37,8 @@ generated" is checked like the others.
 - `internal/<capability>/` is the rest: `routing`, `validation`, `httpapi`, `sqldb`, `queue`, `security`,
   `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
 - `migrations/` holds the tables of the core.
+- Each package has its own errors. Outside `kernel/domain/`, none of them is a refusal of the business, such as a
+  conflict. A package uses another one only when the list in the tests allows it.
 - The core knows no business, and never the skeleton.
 - The standard library first, then a well-known package, then our code. A new dependency is a decision: ask.
 
@@ -81,6 +84,8 @@ generated" is checked like the others.
 - The zero value is useful, or `New` is the only way in. No `any` that travels: read the unknown value at the edge, and
   give it a type there. No `float64` for an amount.
 - A small interface, no `Get` before the name of a field: `order.ID()`.
+- Methods of the same theme stay together. When a type has several families of them, each one has its own file in the
+  package, with one theme and a clear name. This never hides a type that is too big: that one becomes several types.
 - SQL is a fixed text, and each value a parameter. It runs on SQLite, MySQL and PostgreSQL. Rows are always closed.
 
 ## Names and comments
