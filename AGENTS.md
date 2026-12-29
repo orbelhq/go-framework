@@ -85,7 +85,8 @@ generated" is checked like the others.
 
 ## Names and comments
 - Plain English, whole words: `quantity`, not `qty`, and `userID`, `httpClient`. The name of the package is read before
-  the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere.
+  the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere. As Go wants, a receiver has
+  one or two letters, and a name that lives a few lines may be short: `i`, `r`, `ctx`.
 - Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, nor a number that separates two versions.
 - The code explains itself: no comment by default, in the tests too. Before you write one, look for a better name. Keep
   it only for a reason that the code cannot show, and that a reader would get wrong without it. It is one short, precise
