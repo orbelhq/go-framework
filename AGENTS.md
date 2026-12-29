@@ -39,7 +39,7 @@ generated" is checked like the others.
   clock, no chance, and nothing else of the core.
 - `internal/<capability>/` is the rest: `routing`, `validation`, `httpapi`, `sqldb`, `queue`, `security`,
   `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
-- `migrations/` holds the tables of the core.
+- `migrations/` holds the models of the tables that `orbel` copies into a project.
 - Each package has its own errors. Outside `kernel/domain/`, none of them is a refusal of the business, such as a
   conflict. A package uses another one only when the list in the tests allows it. The first pull request with code adds
   that list.
