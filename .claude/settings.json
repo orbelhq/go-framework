@@ -1,0 +1,15 @@
+{
+    "hooks": {
+        "Stop": [
+            {
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "cd \"$CLAUDE_PROJECT_DIR\" && ../.github/checks/before-stop 4.x '! test -f go.mod || { ../.github/checks/go/check && go test ./...; }'",
+                        "timeout": 600
+                    }
+                ]
+            }
+        ]
+    }
+}
