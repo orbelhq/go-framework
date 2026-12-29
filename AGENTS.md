@@ -25,8 +25,8 @@ column are refused too, by the CI or by the reader.
 | 200 lines in a file | It has two reasons to change: the second gets its own file | `order2.go`, a file that only holds the rest |
 | 120 characters in a line, comments and texts included | Name a part of it, or write a shorter sentence | A name cut short |
 
-A struct has no limit of fields. The receiver is not counted as a parameter. Blank lines and comments do not count in
-the length of a function or a file.
+A struct has no limit of fields. The receiver is not counted as a parameter. Blank lines and comments do not count
+towards the length of a function or a file.
 
 No `//nolint`, `#nosec`, `_` in the place of an error, local configuration or skipped test. A file that says "Code
 generated" is checked like the others.
@@ -39,7 +39,8 @@ generated" is checked like the others.
   `observability`, `files`, `notifications`, `config`, `command`, `system`. A new package is a decision: ask.
 - `migrations/` holds the tables of the core.
 - Each package has its own errors. Outside `kernel/domain/`, none of them is a refusal of the business, such as a
-  conflict. A package uses another one only when the list in the tests allows it: the first code brings that list.
+  conflict. A package uses another one only when the list in the tests allows it. The first pull request with code adds
+  that list.
 - The core knows no business, and never the skeleton.
 - The standard library first, then a well-known package, then our code. A new dependency is a decision: ask.
 
@@ -93,6 +94,9 @@ generated" is checked like the others.
 - Plain English, whole words: `quantity`, not `qty`, and `userID`, `httpClient`. The name of the package is read before
   the word: `price.New`, not `price.NewPrice`. The same thing has the same name everywhere. As Go wants, a receiver has
   one or two letters, and a name that lives a few lines may be short: `i`, `r`, `ctx`.
+- No name is invented. Take the first word that fits: the one of a standard, then of the language, then of the business
+  (here, the words of DDD), otherwise a common word that says what the thing does. Replace a name that needs an
+  explanation. A name that a project writes or receives never changes without a decision: ask.
 - Never Manager, Helper, Util, Common, Misc, Data, Impl, Base, nor a number that separates two versions.
 - A number that means something is a constant with a name. A condition with several parts is a function with a name.
 - No parameter that is true or false and chooses what a function does: write two functions, each with its name.
